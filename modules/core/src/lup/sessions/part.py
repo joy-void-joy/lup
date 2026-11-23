@@ -138,10 +138,10 @@ class NewSession(Model):
     """The first words it's told, its first turn; nothing to start it idle."""
 
 
-class Called(Model):
-    """A session, by its name."""
+class AgentOf(Model):
+    """A session, by the agent whose it is, as the block showing the agent gives it."""
 
-    name: str
+    agent: Agent
 
 
 class SessionBegun(Done):
@@ -242,18 +242,16 @@ class Held(Part, machine=True, shared=True):
         kept = {**self.kept(), session.session: session}
         (self.registry.path / "sessions.json").write_bytes(SESSIONS.dump_json(kept))
 
-    def called(self, name: str) -> Session:
-        """Return the session called `name`, or whose id it is.
+    def agents(self, agent: Agent) -> Session:
+        """Return the session `agent` is the agent of.
 
-        Raise `RefusedError` where none is.
+        Raise `RefusedError` where lup started none of theirs.
         """
-        found = [
-            each for each in self.kept().values() if name in [each.name, each.session]
-        ]
-        if not found:
-            message = f"no session lup started is called `{name}`"
+        found = self.kept().get(agent.session)
+        if found is None:
+            message = f"lup started no session of the agent `{agent.id}`"
             raise RefusedError(message)
-        return found[-1]
+        return found
 
     @lup.command
     async def start(self, starting: NewSession, by: Operator) -> SessionBegun:
@@ -421,29 +419,33 @@ class Held(Part, machine=True, shared=True):
             message = f"the session's holder answered what lup doesn't read: {wrong}"
             raise RefusedError(message) from wrong
 
-    @lup.command
-    async def interrupt(self, called: Called, by: Operator) -> TurnInterrupted:
-        """Interrupt the turn a session has under way.
+    @lup.command(verb="interrupt", says="interrupt its turn")
+    async def interrupt(self, of: AgentOf, by: Operator) -> TurnInterrupted:
+        """Interrupt the turn an agent's session has under way.
 
         Its foreground command ends, and what waits for it is told at its next
-        turn.
+        turn. Offered on the agent's block (`Sessions.offers`): `lup interrupt
+        @agent`.
         """
         del by
-        session = self.called(called.name)
+        session = self.agents(of.agent)
         await self.ordered(session.session, Order(order="interrupt"))
         return TurnInterrupted(name=session.name)
 
-    @lup.command
-    async def end(self, called: Called, by: Operator) -> SessionFinished | IdleFinished:
-        """End a session once its turn under way finishes.
+    @lup.command(verb="stop", says="end their session")
+    async def stop(
+        self, of: AgentOf, by: Operator
+    ) -> SessionFinished | IdleFinished:
+        """End an agent's session once its turn under way finishes.
 
         Its runtime and room end then, and what its agent held reads as in `No
         agent`; a reply starts it again. One that isn't running, stopped as it
         was idle, is ended all the same, its agent's word for being finished.
-        Refuse one ended already and not started since.
+        Refuse one ended already and not started since. Offered on the agent's
+        block (`Sessions.offers`): `lup stop @agent`.
         """
         del by
-        session = self.called(called.name)
+        session = self.agents(of.agent)
         running = session.session in self.running
         if session.ended and not running:
             message = f"`{session.name}` has ended already: a reply starts it again"
@@ -661,6 +663,15 @@ class Sessions(lup.Module):
 
     name = "sessions"
     parts: lup.Parts = lup.Parts.of(Held, Rooms, SessionsPromises)
+    verbs: lup.Verbs = lup.Verbs.of(
+        lup.Verb(name="interrupt", says="Interrupt its turn under way.")
+    )
+    """Its own verb, `interrupt`, which an agent's block offers beside `stop`."""
+    offers: lup.Offerings = lup.Offerings.of(
+        lup.Offering.of("agent", Held.stop), lup.Offering.of("agent", Held.interrupt)
+    )
+    """What it offers on an agent's block, the inbox's: stopping their session,
+    and interrupting its turn; `lup stop @agent`, `lup interrupt @agent`."""
     idle: timedelta = timedelta(hours=1)
     """How long a session may stay idle before its process and room are
     stopped: about as long as the runtime's prompt cache lasts, so starting it
