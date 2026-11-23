@@ -44,7 +44,7 @@ from lup.doors.door import Accepted, RefusedError
 from lup.doors.parties import Machine, Operator
 from lup.environment.declaration import load, resolve
 from lup.environment.running.calling import Calling
-from lup.environment.running.moving import moved
+from lup.environment.running.moving import moved, unmoved
 from lup.environment.running.programs import Local
 from lup.errors import LupError
 from lup.hosting.approvals import Approved, Question
@@ -253,10 +253,18 @@ class Loader(Model):
         """Ask the operator, where the project whose worktree `lup` runs in moved since the commit they approved, whether to approve its tip, and open it again at that commit where they do: the question at start, for a project as for the home repository; say what happened, none where nothing needed asking.
 
         Asks nothing where `lup` can't ask here, or the worktree holds no
-        declaration: its project isn't one lup runs.
+        declaration: its project isn't one lup runs. Nor where the machine
+        running keeps what its parts keep under names they had before
+        (`unmoved`): asking would read what's approved where nothing is yet,
+        and start keeping it there.
         """
         if not self.interactive or not layout.declaration.is_file():
             return None
+        if unmoved(self.places.state / "data"):
+            return (
+                "the machine running keeps its data under the names its parts had "
+                "before: stop it, and the next `lup` moves that and starts it again"
+            )
         repository = await Repository.located(layout.root)
         running = await self.asking()
         try:
