@@ -7,7 +7,7 @@
 
 import { Vim, getCM } from "@replit/codemirror-vim";
 
-import type { FoldKind } from "../generated/read";
+import type { FoldKind, Verb } from "../generated/read";
 import { counted, every, foldKind, nodeAt, offsetOf, type Node } from "../document/tree";
 import { bindIndenting } from "./markdown";
 import { shells, type Shell } from "./shell";
@@ -366,7 +366,7 @@ export const commands: Readonly<Record<string, Command>> = {
             if (window === null) {
                 return;
             }
-            const choices = vimBindings
+            const choices = [...vimBindings, ...verbBindings(owner.kinds.verbs.values())]
                 .filter((bind) => bind.command !== "palette")
                 .map((bind) => ({ name: `${said(bind.keys).padEnd(14)} ${commandOf(bind.command)?.says ?? ""}`, value: bind }));
             window.pick("Run a command…", choices, (bind) => {
@@ -580,9 +580,6 @@ export const vimBindings: readonly Bind[] = [
     { keys: "<Esc>", command: "choose-none", modes: ["normal"] },
     { keys: "<C-CR>", command: "send", modes: ["normal", "insert"] },
     { keys: "<Space>c", command: "comment-whole", modes: ["normal"] },
-    { keys: "<Space>d", command: "verb:done", modes: ["normal", "visual"] },
-    { keys: "<Space>x", command: "verb:decline", modes: ["normal", "visual"] },
-    { keys: "<Space>t", command: "verb:toggle", modes: ["normal", "visual"] },
     { keys: "<Space>h", command: "hold", modes: ["normal"] },
     { keys: "<Space>s", command: "address", modes: ["normal"] },
     { keys: "<CR>", command: "enter", modes: ["normal"] },
@@ -605,6 +602,19 @@ export const vimBindings: readonly Bind[] = [
     { keys: "zr", command: "open-more", modes: ["normal"] },
     { keys: "zm", command: "close-more", modes: ["normal"] },
 ];
+
+/**
+ * Return the bindings of the verbs a project's modules declare, each Space and its letter, marking what offers it
+ * where the cursor is (`verb:` and its name), in Normal mode and over a selection; a verb with no letter, or whose
+ * letter the shell's own keys take after Space, as Space c writes a comment, gets none.
+ */
+export function verbBindings(verbs: Iterable<Verb>): Bind[] {
+    const taken = new Set(vimBindings.map((bind) => bind.keys));
+    return [...verbs].flatMap((verb) => {
+        const keys = verb.letter === null ? null : `<Space>${verb.letter}`;
+        return keys === null || taken.has(keys) ? [] : [{ keys, command: `verb:${verb.name}`, modes: ["normal", "visual"] as const }];
+    });
+}
 
 /**
  * Thread `bindings` into vim's mode: each command an action of vim's, reached by its keys in its modes.

@@ -1,7 +1,7 @@
 // The page: the server's socket, and the shell on the document's root view once the server names it.
 
 import { look, overview, Shell } from "./shell/shell";
-import { bindVim, vimBindings } from "./shell/keymap";
+import { bindVim, verbBindings, vimBindings } from "./shell/keymap";
 import { margin, placeholder } from "./shell/margin";
 import { painted } from "./shell/palette";
 import { remembered, Server } from "./server";
@@ -11,7 +11,6 @@ painted(document.documentElement);
 const parent = document.getElementById("root");
 const token = remembered(location.hash, localStorage);
 history.replaceState(null, "", location.pathname);
-bindVim(vimBindings);
 
 const said = document.createElement("div");
 said.className = "lup-said";
@@ -25,6 +24,8 @@ const server: Server = new Server(
             said.textContent = "The home repository's declaration names no document.";
             return;
         }
+        // The shell's keys, and Space and each verb's letter as the project's modules declare them, once the page knows them.
+        bindVim([...vimBindings, ...verbBindings(opened.looks.verbs.map((each) => each.kind))]);
         const element = (tag: string, className: string, ...children: HTMLElement[]): HTMLElement => {
             const made = document.createElement(tag);
             made.className = className;

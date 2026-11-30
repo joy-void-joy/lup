@@ -16,12 +16,12 @@ import { Memory, looks } from "../testing/memory";
 import { law, scenario, type Machine } from "../testing/promise";
 import { quotedIn } from "./comments";
 import { framed } from "./frame";
-import { bindVim, vimBindings } from "./keymap";
+import { bindVim, verbBindings, vimBindings } from "./keymap";
 import { hiddenOn } from "./markdown";
 import { beside, cursorFolds, type Beside } from "./margin";
 import { Shell, type ShellState } from "./shell";
 
-bindVim(vimBindings);
+bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))]);
 
 const root: Viewing = { module: "notes", view: "pile", given: { pile: "p" } };
 
@@ -1014,5 +1014,30 @@ scenario("A comment typed above another leaves the lower one drawn as it is: its
     } finally {
         opened.destroy();
         parent.remove();
+    }
+});
+
+scenario("A verb a module declares with a letter of its own marks, on Space and its letter, what offers it, and the line of keys says so", async (by) => {
+    const verb = by.any(fc.constantFrom("release", "retry"));
+    const declared = { name: verb, letter: "r", says: `${verb} it` };
+    bindVim(verbBindings([declared]));
+    const extended = { ...looks, verbs: [...looks.verbs, { module: "notes", kind: declared }] };
+    const item: Line = { ...lineOf("item", "an item"), offers: offersOf("item", [verb]) };
+    const memory = new Memory();
+    memory.set(root, answer([item]));
+    const parent = document.createElement("div");
+    const keys = document.createElement("div");
+    document.body.append(parent, keys);
+    const opened = new Shell(parent, root, extended, memory, { keys });
+    try {
+        opened.go(0);
+        opened.reframe();
+        expect(keys.textContent).toContain(`${verb} item`);
+        await press(opened, ["<Space>", "r"]);
+        expect(memory.draft.marks.map((each) => each.offer.verb)).toEqual([verb]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+        keys.remove();
     }
 });
