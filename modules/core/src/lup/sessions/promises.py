@@ -824,6 +824,32 @@ class SessionsPromises(Part):
             assert isinstance(gone, Refused)
 
     @lup.promise
+    async def ending_says_what_it_did(self, by: Testing) -> None:
+        """Ending a session running ends it; ending one stopped as it was idle ends its agent too, and answers otherwise, since nothing ran; ending one ended already is refused, naming it, until a reply starts it again, when it ends as any running."""
+        named, idled = by.any(Named).name, by.any(bool)
+
+        async def end(machine: Machined) -> Accepted | Refused:
+            return await machine.started.run(
+                "sessions", "end", {"name": named}, Operator()
+            )
+
+        async with machined(by, "idle=timedelta(minutes=30)") as machine:
+            session = await machine.begun(named)
+            await machine.hooked(session, "SessionStart", {"source": "startup"})
+            if idled:
+                await machine.podman.stopped(f"lup-{REPOSITORY}-{session}")
+            first = await end(machine)
+            assert isinstance(first, Accepted), first
+            again = await end(machine)
+            assert isinstance(again, Refused)
+            assert named in again.rejection.about
+            await machine.told(named, "one more thing")
+            await machine.holder.told("turn")
+            revived = await end(machine)
+            assert isinstance(revived, Accepted), revived
+            assert (type(first.output) is type(revived.output)) != idled
+
+    @lup.promise
     async def past_the_most_sessions_running_a_start_is_refused(
         self, by: Testing
     ) -> None:
