@@ -86,8 +86,8 @@ class Session(Model):
     model: str | None = None
     effort: str | None = None
     ended: bool = False
-    """Whether it was ended, by the operator or by its own `stop`: a reply
-    still starts it again."""
+    """Whether it was ended, by the operator or by its own `stop`, and not
+    started again since: a reply starts it again."""
     stretches: list[Stretch] = []
     """Each stretch it ran, in order."""
 
@@ -161,9 +161,16 @@ class TurnInterrupted(Done):
 
 
 class SessionFinished(Done):
-    """A session ended: a reply starts it again."""
+    """A session running, ended: a reply starts it again."""
 
-    line: ClassVar[str] = "ended {name}"
+    line: ClassVar[str] = "ended {name}'s session"
+    name: str
+
+
+class IdleFinished(Done):
+    """An agent whose session wasn't running, ended: a reply starts it again."""
+
+    line: ClassVar[str] = "{name} wasn't running; what they held is in No agent"
     name: str
 
 
@@ -427,20 +434,31 @@ class Held(Part, machine=True, shared=True):
         return TurnInterrupted(name=session.name)
 
     @lup.command
-    async def end(self, called: Called, by: Operator) -> SessionFinished:
+    async def end(self, called: Called, by: Operator) -> SessionFinished | IdleFinished:
         """End a session once its turn under way finishes.
 
-        Its runtime and room end then; a reply starts it again.
+        Its runtime and room end then, and what its agent held reads as in `No
+        agent`; a reply starts it again. One that isn't running, stopped as it
+        was idle, is ended all the same, its agent's word for being finished.
+        Refuse one ended already and not started since.
         """
         del by
         session = self.called(called.name)
+        running = session.session in self.running
+        if session.ended and not running:
+            message = f"`{session.name}` has ended already: a reply starts it again"
+            raise RefusedError(message, about=[session.name])
         self.keep(session.model_copy(update={"ended": True}))
-        if session.session in self.running:
+        if running:
             await self.ended(session)
         await Inboxes.agent_ended(
             Ending(repository=session.repository, agent=Agent.of(session.session))
         )
-        return SessionFinished(name=session.name)
+        return (
+            SessionFinished(name=session.name)
+            if running
+            else IdleFinished(name=session.name)
+        )
 
     async def ended(self, session: Session) -> None:
         """End a running session: its holder told to end, which closes its runtime's input, its room stopped, and calls from it refused from then on."""
@@ -600,6 +618,8 @@ class Held(Part, machine=True, shared=True):
                 )
             except RefusedError:
                 return
+            started = self.kept().get(session.session, session)
+            self.keep(started.model_copy(update={"ended": False}))
             await Inboxes.agent_started(
                 Ending(repository=session.repository, agent=Agent.of(session.session))
             )
