@@ -11,6 +11,7 @@ parts.
 
 # lup: defer(issue=27, why="moves what machines that ran before the renames kept, and moves nothing once each has started since")
 
+import shutil
 from pathlib import Path
 
 from lup.doors.parts import Parts
@@ -29,24 +30,48 @@ def renamed() -> dict[str, str]:
     }
 
 
+def holds(directory: Path) -> bool:
+    """Say whether a directory holds any file, however deep: starting a part makes its directories, so one holding none is as good as not there."""
+    return any(each.is_file() for each in directory.rglob("*"))
+
+
+def unmoved(data: Path, names: dict[str, str] | None = None) -> list[str]:
+    """Return each name in `names`, by default `renamed()`, whose directory under `data` is still to be moved to the one it names, which holds nothing yet."""
+    return [
+        before
+        for before, kept in (renamed() if names is None else names).items()
+        if (data / before).is_dir() and not holds(data / kept)
+    ]
+
+
 def moved(data: Path, names: dict[str, str] | None = None) -> list[str]:
-    """Move each directory under `data` kept under a name in `names`, by default `renamed()`, to the one it names, where that isn't there yet; return the names they're kept under, of those moved.
+    """Move each directory under `data` still to be moved (`unmoved`) to the one it names, in place of one holding no file there; return the names they're kept under, of those moved. A directory is left where the one it names holds something already, since what each kept may say the same thing differently.
+
+    Nothing may be running on either directory: a machine of the older names
+    would make its own again, and what it kept after would be read by none.
 
     >>> import tempfile
+    >>> names = {"hosting.Approvals": "machine.Approvals", "hosting.Secrets": "machine.Secrets"}
     >>> with tempfile.TemporaryDirectory() as made:
     ...     data = Path(made)
-    ...     (data / "hosting.Approvals").mkdir()
-    ...     (data / "hosting.Secrets").mkdir()
+    ...     for each in names:
+    ...         (data / each / "records").mkdir(parents=True)
+    ...         _ = (data / each / "records" / "harmon.json").write_text("older")
+    ...     (data / "machine.Approvals" / "records").mkdir(parents=True)
     ...     (data / "machine.Secrets").mkdir()
-    ...     names = {"hosting.Approvals": "machine.Approvals", "hosting.Secrets": "machine.Secrets"}
-    ...     moved(data, names), sorted(each.name for each in data.iterdir())
-    (['machine.Approvals'], ['hosting.Secrets', 'machine.Approvals', 'machine.Secrets'])
+    ...     _ = (data / "machine.Secrets" / "harmon.json").write_text("kept since")
+    ...     unmoved(data, names), moved(data, names), unmoved(data, names)
+    ...     sorted(each.name for each in data.iterdir())
+    ...     (data / "machine.Approvals" / "records" / "harmon.json").read_text()
+    (['hosting.Approvals'], ['machine.Approvals'], [])
+    ['hosting.Secrets', 'machine.Approvals', 'machine.Secrets']
+    'older'
     """
-    moving = {
-        before: kept
-        for before, kept in (renamed() if names is None else names).items()
-        if (data / before).is_dir() and not (data / kept).exists()
-    }
-    for before, kept in moving.items():
-        (data / before).rename(data / kept)
-    return list(moving.values())
+    every = renamed() if names is None else names
+    moving = unmoved(data, every)
+    for before in moving:
+        kept = data / every[before]
+        if kept.exists():
+            shutil.rmtree(kept)
+        (data / before).rename(kept)
+    return [every[before] for before in moving]
