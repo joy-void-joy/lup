@@ -4,7 +4,7 @@
 
 import { foldEffect, foldedRanges, foldState, unfoldEffect } from "@codemirror/language";
 import { history } from "@codemirror/commands";
-import { EditorState, Facet, StateEffect, StateField, Transaction, type ChangeSpec, type Extension, type Range } from "@codemirror/state";
+import { EditorState, Facet, Prec, StateEffect, StateField, Transaction, type ChangeSpec, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, highlightActiveLine, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
 
@@ -163,6 +163,15 @@ export class Shell {
             state: EditorState.create({
                 doc: "",
                 extensions: [
+                    // The tree follows what the operator types in a comment before anything drawn on it is drawn again:
+                    // the plugins drawing the text, its margin and its decorations update in order, after this one.
+                    Prec.highest(
+                        ViewPlugin.define(() => ({
+                            update(update: ViewUpdate): void {
+                                shell.comments.changed(update);
+                            },
+                        })),
+                    ),
                     vim(),
                     // vim hides the browser's own selection, and draws its visual mode's through this layer.
                     drawSelection(),
@@ -178,7 +187,6 @@ export class Shell {
                     ),
                     markdown(),
                     EditorView.updateListener.of((update) => {
-                        shell.comments.changed(update);
                         if (!shell.#made) {
                             return;
                         }

@@ -994,3 +994,25 @@ scenario("The header says what cites the line the cursor is on, the nearest anch
         parent.remove();
     }
 });
+
+scenario("A comment typed above another leaves the lower one drawn as it is: its first line says whom it reaches, at each key typed", async (by) => {
+    const upper = by.any(fc.constantFrom("a", "first line"));
+    const lower = by.any(fc.constantFrom("b", "second line"));
+    const block: Markdown = { block: "markdown", id: "text", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], anchors: [], text: `${upper}\n${lower}`, tone: "plain" };
+    const { shell: opened, parent } = shellOn([block]);
+    const firsts = (): string[] => [...parent.querySelectorAll(".lup-comment-first")].map((line) => line.textContent ?? "");
+    try {
+        await press(opened, ["G", "o", ..."both", "<Esc>"]);
+        expect(firsts()).toEqual(["both"]);
+        await press(opened, ["g", "g", "o"]);
+        for (const key of "which?") {
+            await press(opened, [key]);
+            expect(firsts()).toContain("both");
+        }
+        await press(opened, ["<Esc>"]);
+        expect(firsts()).toEqual(["which?", "both"]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
