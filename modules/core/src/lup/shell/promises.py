@@ -107,6 +107,13 @@ class Clearing(Model):
     number: int
 
 
+class Dropping(Model):
+    """The note to drop, and why."""
+
+    number: int
+    why: lup.Words = ""
+
+
 class NoteDone(Done):
     """A note acted on: seen, cleared, or commented on."""
 
@@ -129,6 +136,8 @@ class NotesPart(Part):
     """What each comment it took said, in the order they came."""
     cleared: list[int] = []
     """The number of each note cleared, in the order they were."""
+    dropped: list[Dropping] = []
+    """Each note dropped, and why, in the order they were."""
     sighted: list[int] = []
     """The number of each note that's been on the operator's screen, in the
     order they were."""
@@ -150,6 +159,7 @@ class NotesPart(Part):
                     sighted=Offer.of(NotesPart.see, Clearing(number=number)),
                     offers=[
                         Offer.of(NotesPart.clear, Clearing(number=number)),
+                        Offer.of(NotesPart.drop, Dropping(number=number)),
                         Offer.of(NotesPart.comment, NoteOf(number=number)),
                     ],
                 )
@@ -252,6 +262,24 @@ class NotesPart(Part):
         """Clear a note."""
         self.cleared.append(clearing.number)
         return NoteDone(number=clearing.number)
+
+    @lup.command(verb="decline", says="drop it")
+    async def drop(self, dropping: Dropping, by: lup.Operator) -> NoteDone:
+        """Drop a note, saying why."""
+        del by
+        self.dropped.append(dropping)
+        return NoteDone(number=dropping.number)
+
+    @lup.view
+    async def drops(self, of: PileOf) -> Blocks:
+        """Show each note dropped and why, a line each, in order."""
+        return Blocks.of(
+            *(
+                Line(id=str(at), spans=[Span(text=f"{each.number}: {each.why}")])
+                for at, each in enumerate(self.dropped)
+            ),
+            summary=[Span(text=f"{of.pile} · {len(self.dropped)} dropped")],
+        )
 
     @lup.command(verb="tell", says="comment on it")
     async def comment(self, commented: Commented[NoteOf], by: lup.Operator) -> NoteDone:
@@ -612,6 +640,42 @@ class ShellPromises(Part):
         await page.leave()
 
     @lup.promise
+    async def a_comment_on_a_block_marked_goes_as_the_marks_words(
+        self, by: Testing
+    ) -> None:
+        """A comment written on a block marked with a verb whose command takes words said with it goes as those words, a decline's reason, rather than on its own; the review says it goes with the mark, and a comment kept back goes on its own later."""
+        words = f"said {by.any(Words).words}".strip()
+        started = await by.started(noted(2))
+        page = await opened(started)
+        said = [
+            Write(comment=Comment(id="why", on=quoted("note-1"), words=words)),
+            Write(
+                comment=Comment(id="kept", on=quoted("note-2"), words=words, held=True)
+            ),
+            *(
+                Mark(
+                    marked=Marked(
+                        id=f"m{number}",
+                        on=quoted(f"note-{number}"),
+                        offer=Offer.of(NotesPart.drop, Dropping(number=number)),
+                    )
+                )
+                for number in [1, 2]
+            ),
+        ]
+        review = Blocks()
+        for each in said:
+            await page.say(each)
+            review = await reviewed(page)
+        assert ("to with drop it", ["why"]) in parts_in(review).items()
+        await page.say(Send())
+        sent = await delivered(page)
+        assert sorted(sent.went) == ["m1", "m2", "why"]
+        assert await taken(started) == []
+        assert await dropped(started) == [f"1: {words}", "2: "]
+        await page.leave()
+
+    @lup.promise
     async def a_block_offers_one_action_under_each_verb(self, by: Testing) -> None:
         """A block offering two actions under one verb fails as it's made, naming the verb, since Space and the verb's key does one thing on it."""
         del by
@@ -941,6 +1005,18 @@ async def gone(started: Started) -> list[int]:
     assert isinstance(answered.output, Blocks)
     return [
         int("".join(span.text for span in each.spans))
+        for each in answered.output.blocks
+        if isinstance(each, Line)
+    ]
+
+
+async def dropped(started: Started) -> list[str]:
+    """Return each note the pile dropped and why, as its `drops` view shows it."""
+    answered = await started.view("notes", "drops", PileOf(pile="p"), Operator())
+    assert isinstance(answered, Accepted)
+    assert isinstance(answered.output, Blocks)
+    return [
+        "".join(span.text for span in each.spans)
         for each in answered.output.blocks
         if isinstance(each, Line)
     ]
