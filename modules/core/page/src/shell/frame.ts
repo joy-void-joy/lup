@@ -6,7 +6,7 @@
 import { getCM } from "@replit/codemirror-vim";
 
 import { foldKind, nodeAt, ownLines, type Node } from "../document/tree";
-import { said, vimBindings } from "./keymap";
+import { said, verbBindings } from "./keymap";
 import { standings } from "./palette";
 import type { Shell } from "./shell";
 
@@ -94,10 +94,7 @@ export function keysHere(shell: Shell): Keyed[] {
 
 /** Return each verb's key that marks something where `shell`'s cursor is, saying what it does there, or that it unmarks it. */
 function offeredHere(shell: Shell): Keyed[] {
-    return vimBindings.flatMap((bind) => {
-        if (!bind.command.startsWith("verb:")) {
-            return [];
-        }
+    return verbBindings(shell.kinds.verbs.values()).flatMap((bind) => {
         const verb = bind.command.slice("verb:".length);
         const node = shell.marks.offeringHere(verb);
         const offer = node?.block?.offers.find((each) => each.verb === verb) ?? null;
