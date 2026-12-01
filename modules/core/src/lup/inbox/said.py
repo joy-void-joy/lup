@@ -12,11 +12,11 @@ from typing import Annotated, ClassVar, Literal
 from annotated_types import Ge, Lt
 from pydantic import AwareDatetime, BaseModel, JsonValue
 
-from lup.command_line.filled import Repository, Words
-from lup.doors.done import Done
-from lup.doors.parties import Agent, Party
+from lup.core.command_line.filled import Repository, Words
+from lup.core.doors.done import Done
+from lup.core.doors.parties import Agent, Party
+from lup.core.types import Model
 from lup.inbox.records import FRICTIONS, Decision, Item, Ruling, Tone
-from lup.types import Model
 
 type Cited = Annotated[int, Ge(1), Lt(2**63)]
 """A number something is cited by, `@12`: from 1, and within what the store keeps a number as. Its bounds are annotated-types', which pydantic checks and hypothesis draws within, wherever the number sits."""
@@ -318,7 +318,7 @@ class Finishing(Model):
     agent: Agent
     told_by_runtime: bool = False
     """Whether their runtime tells whoever spawned them of the end itself,
-    waking them with what they last said (`lup.runtimes.Runtime.tells_subagent_ends`):
+    waking them with what they last said (`lup.core.runtimes.Runtime.tells_subagent_ends`):
     where it does, lup's word of it neither wakes them nor repeats the words."""
 
 

@@ -23,9 +23,9 @@ from typing import TYPE_CHECKING
 
 from markdown_it import MarkdownIt
 
+from lup.core.shell.blocks import Anchor, Markdown, broken
+from lup.core.types import Model
 from lup.inbox.records import Item
-from lup.shell.blocks import Anchor, Markdown, broken
-from lup.types import Model
 
 if TYPE_CHECKING:
     from markdown_it.token import Token

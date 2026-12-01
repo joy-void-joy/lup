@@ -1,7 +1,7 @@
 """`remote`'s promises: what the operator can count on of a room's push and fetch made with their credentials.
 
 Pushing and fetching are what only git can say, so these run it for real
-(`lup.testing.RealGit`), in a temporary directory: a forge's bare repository,
+(`lup.core.testing.RealGit`), in a temporary directory: a forge's bare repository,
 the remote, and the project's clone of it, whose git directory the part holds,
 its `config` naming the forge as `origin`. ssh is stood in for, never run: the
 forge is reached by its path (`README.md` here, *Promises*).
@@ -16,12 +16,12 @@ from pydantic import JsonValue
 
 import lup
 from lup import Agent, Machine, Model, Part
-from lup.testing import Accepted, RealGit, Refused, Repository, Scripted, Testing
+from lup.core.testing import Accepted, RealGit, Refused, Repository, Scripted, Testing
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from lup.testing import Started
+    from lup.core.testing import Started
 
 GIT = RealGit()
 
@@ -42,7 +42,7 @@ default withholds."""
 GUARDED = """
 import lup
 from lup import Modules, Part, Parts, Project, RefusedError
-from lup.publishing.events import Publishing
+from lup.core.publishing.events import Publishing
 
 
 class Guard(Part):

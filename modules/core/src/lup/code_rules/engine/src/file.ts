@@ -137,7 +137,7 @@ export interface Narrowing {
 
 export interface DeclaredClass {
     node: ClassNode;
-    // Its fully qualified name: `lup.types.Model`.
+    // Its fully qualified name: `lup.core.types.Model`.
     fullName: string;
     // The bases its header lists, in order.
     bases: Base[];
@@ -1279,7 +1279,7 @@ export class File {
 
     // The functions serving one of lup's tools, each with the tool's name, its method's:
     // a method behind `@lup.tool`, marked or not (`@lup.tool(reads=True)`), on a part
-    // (`lup/doors/README.md`, *The doors*); and each function of this file one of them
+    // (`lup/core/doors/README.md`, *The doors*); and each function of this file one of them
     // names, which serves the same tool.
     private serving(): Map<ParseNode, string> {
         if (this.served) {
@@ -1445,7 +1445,7 @@ export class File {
 const emptyBuilders = ['builtins.list', 'builtins.dict', 'builtins.set'];
 
 // The door putting a method behind a tool: `@lup.tool`, which `lup` re-exports.
-const toolDoor = 'lup.doors.tool.tool';
+const toolDoor = 'lup.core.doors.tool.tool';
 
 // What a call's answer is counted in, beside `max` or `limit` in a parameter's or an
 // option's name saying how many of it the call returns at most: `max_results`,

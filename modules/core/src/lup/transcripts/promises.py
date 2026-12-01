@@ -15,7 +15,7 @@ lazy from pydantic import JsonValue
 
 import lup
 from lup import Blocks, Modules, Operator, Part, Project
-from lup.testing import Accepted, Started, Testing
+from lup.core.testing import Accepted, Started, Testing
 from lup.transcripts import Searching, Showing
 
 SESSION = "5f0b9a1e-3c2d-4e8f-9a7b-1c2d3e4f5a6b"

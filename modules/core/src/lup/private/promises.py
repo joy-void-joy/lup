@@ -12,7 +12,7 @@ from typing import Literal
 
 import lup
 from lup import Agent, Codebase, Model, Part
-from lup.testing import (
+from lup.core.testing import (
     Accepted,
     Answering,
     RealGit,

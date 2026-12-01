@@ -13,10 +13,10 @@ There's no merge and no approval: either would show the operator's name on a dec
 
 ## How it acts
 
-`Forge` is each project's part, in a container of its own, from the commit the operator approved, holding their GitHub login alone (`GitHubLogin`): the token `gh auth token` prints on their machine as the part starts (`lup/hosting/README.md`, *Lending*), so a login they renew is the one the next start uses. Each tool:
+`Forge` is each project's part, in a container of its own, from the commit the operator approved, holding their GitHub login alone (`GitHubLogin`): the token `gh auth token` prints on their machine as the part starts (`lup/machine/README.md`, *Lending*), so a login they renew is the one the next start uses. Each tool:
 - **writes to the project's own repository,** named by the remote it lands on (`Landing.remote`), as `remote` says where that is (`Remotes.hosted`), an alias of the operator's ssh configuration resolved as ssh resolves it; a remote that isn't on GitHub writes nowhere. A repository a call names is read only where it's `owner/name` as GitHub spells one, so nothing else reaches `gh --repo`.
 - **is held to `GitHub.actions`** before `gh` runs, and refused beyond them, saying that allowing it is the operator's call.
-- **tells what it would post at `Publishing` first** (`lup/publishing/README.md`): a refusal there posts nothing.
+- **tells what it would post at `Publishing` first** (`lup/core/publishing/README.md`): a refusal there posts nothing.
 - **runs `gh` with every value as `--flag=value` and a body on its input,** never through a shell, its login in `GH_TOKEN`, never on disk, and its own configuration in memory.
 
 Closing or reopening posts its comment first, then closes or reopens, so a close that fails leaves the comment said, which the answer reports; each checks first that the number is an issue in the state it changes, a pull request's closing being the operator's. A comment is edited by its link, found on its thread in the project's own repository, so a comment elsewhere the login could edit is never reached. An edit keeps GitHub's edit history, which only the operator can clear: the tools that edit say to tell them where an edit takes out something that shouldn't be public.

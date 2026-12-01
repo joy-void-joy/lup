@@ -19,7 +19,16 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import Field, TypeAdapter
 
 import lup
-from lup import Agent, Model, Modules, Operator, Part, Project
+from lup import (
+    Agent,
+    CallFinished,
+    CallStarting,
+    Model,
+    Modules,
+    Operator,
+    Part,
+    Project,
+)
 from lup.code_rules import (
     Examples,
     FileReport,
@@ -29,8 +38,7 @@ from lup.code_rules import (
     RuleInfo,
     Span,
 )
-from lup.sessions import CallFinished, CallStarting
-from lup.testing import (
+from lup.core.testing import (
     Accepted,
     Answering,
     Heeded,

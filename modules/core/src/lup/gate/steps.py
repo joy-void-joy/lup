@@ -10,8 +10,8 @@ from typing import Annotated, override
 
 from pydantic import Field
 
-from lup.declaration.grammar import Named
-from lup.types import Model
+from lup.core.declaration.grammar import Named
+from lup.core.types import Model
 
 
 class Step(Model):

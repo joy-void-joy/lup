@@ -25,9 +25,11 @@ from typing import Literal, Self
 from pydantic import Field, PositiveInt, TypeAdapter, model_validator
 
 import lup
-from lup.doors.door import RefusedError
-from lup.doors.parties import Agent, Codebase, Operator
-from lup.doors.parts import Declared, GitHubLogin, Part, Program, Runtime
+from lup.core.doors.door import RefusedError
+from lup.core.doors.parties import Agent, Codebase, Operator
+from lup.core.doors.parts import Declared, GitHubLogin, Part, Program, Runtime
+from lup.core.publishing.events import Post, Publishing, Written
+from lup.core.types import Model
 from lup.github.answers import (
     BranchQuery,
     CommentAnswer,
@@ -41,9 +43,7 @@ from lup.github.answers import (
     terms,
 )
 from lup.landing.module import Landing
-from lup.publishing.events import Post, Publishing, Written
 from lup.remote.remotes import Naming, Remotes
-from lup.types import Model
 lazy from lup.github.module import GitHub
 
 COMMENT_EDIT = """

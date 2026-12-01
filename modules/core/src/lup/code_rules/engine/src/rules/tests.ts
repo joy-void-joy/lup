@@ -37,7 +37,7 @@ export const tests = {
                     code: python`
                         import lup
                         from lup import Agent, Part, Project
-                        from lup.testing import Refused, Testing
+                        from lup.core.testing import Refused, Testing
 
 
                         class MergingPromises(Part):
@@ -54,7 +54,7 @@ export const tests = {
                     rewritten: python`
                         import lup
                         from lup import Agent, Part, Project
-                        from lup.testing import Refused, Testing
+                        from lup.core.testing import Refused, Testing
 
 
                         class MergingPromises(Part):
@@ -74,7 +74,7 @@ export const tests = {
                 python`
                     import lup
                     from lup import Agent, Operator, Part, Project
-                    from lup.testing import Accepted, Testing
+                    from lup.core.testing import Accepted, Testing
 
 
                     class InboxPromises(Part):
@@ -123,7 +123,7 @@ export const tests = {
 
                         import lup
                         from lup import Machine, Part, Project
-                        from lup.testing import Accepted, Testing
+                        from lup.core.testing import Accepted, Testing
 
 
                         class ApprovalPromises(Part):
@@ -142,7 +142,7 @@ export const tests = {
 
                         import lup
                         from lup import Machine, Part, Project
-                        from lup.testing import Accepted, Testing
+                        from lup.core.testing import Accepted, Testing
 
 
                         class ApprovalPromises(Part):
@@ -164,7 +164,7 @@ export const tests = {
 
                     import lup
                     from lup import Machine, Part, Project
-                    from lup.testing import Accepted, Testing
+                    from lup.core.testing import Accepted, Testing
 
 
                     class OpeningPromises(Part):
@@ -210,7 +210,7 @@ export const tests = {
                     code: python`
                         import lup
                         from lup import Operator, Part, Project
-                        from lup.testing import Testing
+                        from lup.core.testing import Testing
 
 
                         class SetupPromises(Part):
@@ -226,7 +226,7 @@ export const tests = {
                     rewritten: python`
                         import lup
                         from lup import Operator, Part, Project
-                        from lup.testing import Testing
+                        from lup.core.testing import Testing
 
 
                         class SetupPromises(Part):
@@ -245,7 +245,7 @@ export const tests = {
                 python`
                     import lup
                     from lup import Machine, Operator, Part, Project
-                    from lup.testing import Refused, Testing
+                    from lup.core.testing import Refused, Testing
 
 
                     class BuildingPromises(Part):

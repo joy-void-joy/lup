@@ -6,8 +6,10 @@ layers a module's parts are written in, and the profiles a repository's sessions
 run on), and the doors a module's methods are
 reached through (`lup.tool`, `lup.service`, `lup.command`, `lup.on`,
 `lup.promise`), with the parties a method's `by` names, the fields the command
-line fills from where it's typed (`Repository`, `Common`), lup's events,
-and the parts a module is made of (`Part`, listed in its `Parts`, holding its
+line fills from where it's typed (`Repository`, `Common`), lup's events (a
+part's own start and stop, and a session's: `CallFinished` and the rest),
+what a module declares for its sessions' rooms (`Packages`, `SecretFiles`), and
+the parts a module is made of (`Part`, listed in its `Parts`, holding its
 `Secret`s, its `Data` and what lasts while it runs, its `Runtime`, what
 every module declares, `Declared`, and what the operator's machine lends it,
 `GitDirectory`, `SshAgent` and `GitHubLogin`); the shell's
@@ -19,21 +21,26 @@ what a session is told at its start; and the steps a module declares the gate
 runs (`Step`, listed in its `Steps`), with the gate itself, `Gate`, and landing
 a branch, `Landing`; and the templates `lup new` and `lup init` offer
 (`Template`, listed in the core's `Templates`). The core's environment side
-(`lup.environment`) isn't among it, and nothing here imports it.
+(`lup.core.environment`) isn't among it, and nothing here imports it.
 
-Running a program is `lup.programs` (`lup.programs.run`), kept under its own
-name: alone, its names would read as lup's own (`lup.run`).
+What it gives is the core's, from its directory (`lup/core/`), and the gate's
+and landing's, each from its own: every module of lup's is a directory named
+after it, here (`modules/core/README.md`, *Layout*).
+
+Running a program is `lup.programs` (`lup.programs.run`), the core's
+(`lup.core.programs`), kept under its own name: alone, its names would read as
+lup's own (`lup.run`).
 
 `Core`, `Gate`, `Landing` and `lup.programs` are imported when first used:
 each module lists its promises, which import `lup` itself.
 """
 
-from lup.command_line.asking import Ask, Hidden
-from lup.command_line.filled import Common, Declaration, Repository, Words
-from lup.declaration.errors import ProjectError
-from lup.declaration.grammar import Layer, Named, Selection
-from lup.declaration.module import Module, Modules
-from lup.declaration.profiles import (
+from lup.core.command_line.asking import Ask, Hidden
+from lup.core.command_line.filled import Common, Declaration, Repository, Words
+from lup.core.declaration.errors import ProjectError
+from lup.core.declaration.grammar import Layer, Named, Selection
+from lup.core.declaration.module import Module, Modules
+from lup.core.declaration.profiles import (
     Chosen,
     Lend,
     Lending,
@@ -42,14 +49,27 @@ from lup.declaration.profiles import (
     RuntimeDefaults,
     chosen,
 )
-from lup.declaration.project import Project
-from lup.doors.command import command
-from lup.doors.done import Done
-from lup.doors.door import DoorError, RefusedError
-from lup.doors.events import Event, Starting, Stopping
-from lup.doors.on import on
-from lup.doors.parties import Agent, Codebase, Machine, Operator, Party
-from lup.doors.parts import (
+from lup.core.declaration.project import Project
+from lup.core.doors.command import command
+from lup.core.doors.done import Done
+from lup.core.doors.door import DoorError, RefusedError
+from lup.core.doors.events import (
+    CallFinished,
+    CallStarting,
+    ConversationEnded,
+    ConversationStarted,
+    Event,
+    SessionEnded,
+    SessionEvent,
+    SessionStarted,
+    Starting,
+    Stopping,
+    TurnEnded,
+    TurnStarted,
+)
+from lup.core.doors.on import on
+from lup.core.doors.parties import Agent, Codebase, Machine, Operator, Party
+from lup.core.doors.parts import (
     Data,
     Declared,
     Finished,
@@ -64,12 +84,13 @@ from lup.doors.parts import (
     State,
     UnrunError,
 )
-from lup.doors.service import UncarriedError, heeded, service, within
-from lup.doors.tool import tool
-from lup.errors import LupError
-from lup.gate.steps import Step, Steps
-from lup.setup.templates import Template, Templates
-from lup.shell.blocks import (
+from lup.core.doors.service import UncarriedError, heeded, service, within
+from lup.core.doors.tool import tool
+from lup.core.errors import LupError
+from lup.core.running.packages import Package, Packages
+from lup.core.running.secret_files import SecretFile, SecretFiles
+from lup.core.setup.templates import Template, Templates
+from lup.core.shell.blocks import (
     Anchor,
     BlockError,
     Blocks,
@@ -87,8 +108,8 @@ from lup.shell.blocks import (
     Ticking,
     Viewing,
 )
-from lup.shell.draft import Commented, Commenting
-from lup.shell.kinds import (
+from lup.core.shell.draft import Commented, Commenting
+from lup.core.shell.kinds import (
     FoldKind,
     Folds,
     MarkKind,
@@ -100,14 +121,15 @@ from lup.shell.kinds import (
     Verb,
     Verbs,
 )
-from lup.shell.view import view
-from lup.store.records import Edge, Node, Recorded
-from lup.testing.promise import promise
-from lup.told.door import guidance
-from lup.told.guidance import GuidanceError
-from lup.types import JsonObject, Model, MutableModel, Settings
-lazy from lup import programs
-lazy from lup.core import Core
+from lup.core.shell.view import view
+from lup.core.store.records import Edge, Node, Recorded
+from lup.core.testing.promise import promise
+from lup.core.told.door import guidance
+from lup.core.told.guidance import GuidanceError
+from lup.core.types import JsonObject, Model, MutableModel, Settings
+from lup.gate.steps import Step, Steps
+lazy from lup.core import programs
+lazy from lup.core.module import Core
 lazy from lup.gate.module import Gate
 lazy from lup.landing.module import Landing
 lazy from lup.transcripts.module import Transcripts
@@ -118,12 +140,16 @@ __all__ = [
     "Ask",
     "BlockError",
     "Blocks",
+    "CallFinished",
+    "CallStarting",
     "Chosen",
     "Code",
     "Codebase",
     "Commented",
     "Commenting",
     "Common",
+    "ConversationEnded",
+    "ConversationStarted",
     "Core",
     "Data",
     "Declaration",
@@ -167,6 +193,8 @@ __all__ = [
     "Offering",
     "Offerings",
     "Operator",
+    "Package",
+    "Packages",
     "Part",
     "Parts",
     "Party",
@@ -181,7 +209,12 @@ __all__ = [
     "Runtime",
     "RuntimeDefaults",
     "Secret",
+    "SecretFile",
+    "SecretFiles",
     "Selection",
+    "SessionEnded",
+    "SessionEvent",
+    "SessionStarted",
     "Settings",
     "Span",
     "SshAgent",
@@ -196,6 +229,8 @@ __all__ = [
     "Tone",
     "Tones",
     "Transcripts",
+    "TurnEnded",
+    "TurnStarted",
     "UncarriedError",
     "UnrunError",
     "Verb",
