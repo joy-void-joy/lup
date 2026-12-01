@@ -1,7 +1,7 @@
 """What a check makes of a file: lup's findings, pyright's and ruff's together, those an `ignore` keeps set apart, and the `# lup:` comments that are wrong.
 
 Every finding is kept the same way, whichever owns it: an `ignore` naming its
-rule on the line it covers (`README.md` here, *`# lup:` comments*). So the
+rule on the line it covers. So the
 check is the one place deciding whether a finding stands, and the gate runs no
 `ruff check` or `pyright` of its own, which would fail on a finding an `ignore`
 keeps.

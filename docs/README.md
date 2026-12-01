@@ -33,4 +33,4 @@ Each module's doc is in its directory:
 - `lup docs github`: the tools sessions act on GitHub through, with the operator's own login, within what the declaration allows.
 - `lup docs private`: what never leaves under the operator's name, the list the machine alone holds, refused at `Publishing` and failed at the gate.
 - `modules/lup/src/lup/core/publishing/README.md`: publishing, what's about to leave under the operator's name, told to every part hearing it before it leaves, which may refuse it.
-- `modules/lup/src/lup/code_rules/README.md`: the code rules, what they catch and when each is told, the engine reading pyright's own tree, and `# lup:` comments.
+- `lup docs code-rules`: the code rules, what they catch and when each is told, the engine reading pyright's own tree, and `# lup:` comments.

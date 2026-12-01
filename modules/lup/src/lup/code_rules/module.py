@@ -1,4 +1,4 @@
-"""`CodeRules`, the module: which of lup's rules a project runs, where they don't read, the gate's `rules` step, and the commands checking a worktree's files (`README.md` here)."""
+"""`CodeRules`, the module: which of lup's rules a project runs, where they don't read, the gate's `rules` step, and the commands checking a worktree's files."""
 
 import asyncio
 import hashlib
@@ -832,13 +832,7 @@ over prose, is told even where it passes."""
 
 
 class CodeRules(Module):
-    """Patterns rarely right, told as they're written.
-
-    lup's code rules: patterns that are rarely the right choice, told to an
-    agent as they write them, kept with `# lup: ignore`, and checked at the
-    gate with pyright's and ruff's findings. Each rule reads pyright's own typed tree, through an engine built where it
-    first runs. Tests are exempt from lup's rules, not from pyright's or ruff's.
-    """
+    """Patterns rarely right, told as they're written."""
 
     name = "code-rules"
     rules: Rules = Rules.all().drop(
@@ -851,10 +845,19 @@ class CodeRules(Module):
     """Every rule of the engine's table but `runtime-mention`, so a rule a later
     release adds runs unless a project drops it."""
     exempt: Exempt = Exempt.of("**/tests/**", "**/test_*.py", "**/conftest.py")
+    """Where lup's rules for code don't read, as patterns from the worktree's
+    root: tests, whose shapes are a test's own. pyright and ruff still read
+    them."""
     tests: Tests = Tests.of(
         "**/tests/**", "**/test_*.py", "**/conftest.py", "**/promises.py"
     )
+    """Where lup's rules for tests read: a test's files and a module's promises.
+    They catch what makes a promise break when something nobody relied on
+    changes: a message's words asserted, an answer compared whole, or the whole
+    argument list a stand-in heard."""
     steps: Steps = Steps.of(RULES)
+    """The gate's `rules` step, `lup code-rules check .`, whose fix is `lup
+    code-rules fix .`."""
     parts: Parts = Parts.of(
         Checker, Findings, Guide, CodeRulesPromises, FindingsPromises
     )

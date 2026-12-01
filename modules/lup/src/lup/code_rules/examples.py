@@ -1,4 +1,4 @@
-"""Every rule's examples, checked against the engine, pyright and ruff: the rules' specification, which a change to a rule keeps (`README.md` here, *The engine*).
+"""Every rule's examples, checked against the engine, pyright and ruff: the rules' specification, which a change to a rule keeps.
 
 Each rule's examples are code it flags, each rewritten the steer's way, and
 near misses it leaves alone. They're written as a small package of their own
