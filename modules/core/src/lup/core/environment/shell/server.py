@@ -261,6 +261,30 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 await page.tell(Drafted(draft=draft))
             await page.tell(Reviewed(review=self.kept.review))
 
+    async def replying(self, draft: Draft, comment: Comment) -> Draft:
+        """Return `draft`, `comment` just written in it for the first time, with what its block offers to be marked by a reply marked (`Offer.replied`), as a reply clears the item it answers; unchanged where the block offers none, can't be read, or holds a mark already. The mark goes with the comment (`Marked.comment`)."""
+        quote = comment.on
+
+        def same(mark: Marked) -> bool:
+            """Say whether `mark` is on the block `comment` is on."""
+            keys = {"viewing": True, "block": True}
+            return mark.on.model_dump_json(include=keys) == quote.model_dump_json(
+                include=keys
+            )
+
+        if any(same(each) for each in draft.marks):
+            return draft
+        placed = await self.placed(quote)
+        if isinstance(placed, str):
+            return draft
+        offer = next((each for each in placed.block.offers if each.replied), None)
+        if offer is None:
+            return draft
+        mark = Marked(
+            id=f"{comment.id}-reply", on=quote, offer=offer, comment=comment.id
+        )
+        return draft.marked(mark)
+
     async def going(self, draft: Draft) -> list[Going]:
         """Say where each comment of `draft` goes at a send, and what each mark does, or why it can't, each block read once: those held back too, which the review lists unticked where they'd go; a comment going as a mark's words goes with the mark."""
         read: dict[str, Placed | str] = {}
@@ -478,12 +502,29 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 with_it = [] if ridden_by is None else [ridden_by.comment.id]
                 await settled([mark.id, *with_it], Outcome(reason=reason))
 
+            # A reply's mark runs before its reply, in one task: a reply may take
+            # what it's on out of the view it was read in, as answering a question
+            # does from what waits, which the mark then couldn't find.
+            going = [
+                each
+                for each in draft.comments
+                if not each.held and each.id not in ridden
+            ]
+            marked = [each for each in draft.marks if not each.held]
+            replies = [each.id for each in going]
+            before = {each.comment: each for each in marked if each.comment in replies}
+
+            async def replying(comment: Comment) -> None:
+                mark = before.get(comment.id)
+                if mark is not None:
+                    await marking(mark)
+                await commenting(comment)
+
             async with asyncio.TaskGroup() as sending:
-                for comment in draft.comments:
-                    if not comment.held and comment.id not in ridden:
-                        sending.create_task(commenting(comment))
-                for mark in draft.marks:
-                    if not mark.held:
+                for comment in going:
+                    sending.create_task(replying(comment))
+                for mark in marked:
+                    if mark.comment not in replies:
                         sending.create_task(marking(mark))
             said = [
                 *(
@@ -715,7 +756,16 @@ class Session(MutableModel, arbitrary_types_allowed=True):
                     self.unwatched(watch)
                 case Write(comment=comment):
                     kept = self.dashboard.kept
-                    await self.dashboard.changed(kept.draft.written(comment), by=self)
+                    first = all(each.id != comment.id for each in kept.draft.comments)
+                    draft = kept.draft.written(comment)
+                    marked = (
+                        await self.dashboard.replying(draft, comment)
+                        if first
+                        else draft
+                    )
+                    # A mark the reply made is told to the page writing it too.
+                    by = self if marked is draft else None
+                    await self.dashboard.changed(marked, by=by)
                 case Mark(marked=marked):
                     kept = self.dashboard.kept
                     await self.dashboard.changed(kept.draft.marked(marked), by=self)

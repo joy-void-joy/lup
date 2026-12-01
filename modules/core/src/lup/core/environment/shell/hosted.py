@@ -24,7 +24,6 @@ import secrets
 import socket
 import webbrowser
 from datetime import timedelta
-from urllib.parse import urldefrag
 lazy from pathlib import Path
 
 from tenacity import AsyncRetrying, RetryCallState, retry_if_result, wait_exponential
@@ -206,11 +205,14 @@ async def started(
 
 
 def opened(places: DashboardPlaces) -> str | None:
-    """Open the dashboard the machine serves in the operator's browser, and say what to tell them; none where it serves none."""
+    """Open the dashboard the machine serves in the operator's browser, and say what to tell them, its address with its token whole, which they may open in another browser than the one it opened in; none where it serves none.
+
+    Said in their terminal alone, the token reaches no room.
+    """
     address = places.address()
     if not address.is_file():
         return None
     told = address.read_text()
     if webbrowser.open(told):
-        return f"the dashboard is open in your browser, at {urldefrag(told).url}"
+        return f"the dashboard is open in your browser, at {told}"
     return f"open the dashboard at {told}"

@@ -272,6 +272,8 @@ export class Marks {
                 within: within(section),
             },
             offer,
+            // The operator's own mark, which no comment takes out with it.
+            comment: null,
             reason: null,
             held: false,
         };
