@@ -151,6 +151,10 @@ class Stating(ABC):
     def read(self, running: Running) -> BaseModel:
         """Return the state as it stands on lup as it runs, at once: it's read between two slices, where nothing else may run."""
 
+    @abstractmethod
+    def where(self) -> str:
+        """Name where it's read, alike for every invariant reading it there, so it's read once a slice however many do."""
+
 
 class Held(Model, Stating, arbitrary_types_allowed=True):
     """A part's field typed `State[…]`, read as the part made here holds it, a copy, so what a slice changes in place leaves the state read before it as it was."""
@@ -174,6 +178,11 @@ class Held(Model, Stating, arbitrary_types_allowed=True):
             message = f"`{named}.{self.name}` holds no model"
             raise DoorError(message, about=[named])
         return copy.deepcopy(value)
+
+    @override
+    def where(self) -> str:
+        """Name the field: `counter.CounterPart.tally`."""
+        return f"{self.serves.named()}.{self.name}"
 
 
 class Answered(Model, Stating, arbitrary_types_allowed=True):
@@ -207,6 +216,11 @@ class Answered(Model, Stating, arbitrary_types_allowed=True):
             message = f"`{state.taken.qualified}` answers no state"
             raise DoorError(message)
         return answered
+
+    @override
+    def where(self) -> str:
+        """Name the door: `inbox.InboxPart.everywhere`."""
+        return f"{self.entry.serves.named()}.{self.entry.name}"
 
 
 class Invariant(Model, arbitrary_types_allowed=True):
@@ -247,10 +261,16 @@ class Calling(MutableModel, arbitrary_types_allowed=True):
     broken: BrokenInvariantError | None = None
     """The first invariant a slice of it broke, raised from the call when it ends."""
 
+    def read(self) -> list[BaseModel]:
+        """Return each invariant's state as it stands, each place read once however many invariants read it there: the inbox's invariants share one read of every inbox."""
+        places = {each.state.where(): each.state for each in self.invariants}
+        read = {where: state.read(self.running) for where, state in places.items()}
+        return [read[each.state.where()] for each in self.invariants]
+
     def before(self) -> None:
         """Read each invariant's state before a slice of the call runs."""
         self.run.slices.append(self.call)
-        self.states = [each.state.read(self.running) for each in self.invariants]
+        self.states = self.read()
 
     def after(self) -> None:
         """Check each invariant over the slice that just ran, keeping the first it broke."""
@@ -261,10 +281,12 @@ class Calling(MutableModel, arbitrary_types_allowed=True):
                     before=before,
                     call=self.call,
                     answered=self.answered,
-                    after=each.state.read(self.running),
+                    after=after,
                 ),
             )
-            for each, before in zip(self.invariants, self.states, strict=True)
+            for each, before, after in zip(
+                self.invariants, self.states, self.read(), strict=True
+            )
         ]
         broken = next(
             (
