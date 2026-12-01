@@ -6,6 +6,9 @@ another. A project's declaration doesn't select them; the home repository's adds
 this module.
 """
 
+from datetime import timedelta
+from pathlib import Path
+
 from lup.declaration.module import Module
 from lup.doors.parts import Parts
 from lup.hosting.approvals import Approvals
@@ -28,16 +31,28 @@ from lup.hosting.promises import (
 )
 from lup.hosting.secrets import Secrets
 from lup.hosting.trees import Trees
-from lup.shell.kinds import FoldKind, Folds, Tone, Tones
+from lup.rooms.part import Rooms
+from lup.sessions.part import Sessions
+from lup.sessions.promises import SessionsPromises
+from lup.shell.kinds import (
+    FoldKind,
+    Folds,
+    Offering,
+    Offerings,
+    Tone,
+    Tones,
+    Verb,
+    Verbs,
+)
 
 
 class Hosting(Module):
     """What runs on your machine, and what you approved to run.
 
-    Starting every container lup runs, and, as they're built, carrying calls,
-    keeping approvals and secrets, and brokering credentials. Typed `lup
-    machine …`: its name says what it's for, where its package's and its
-    class's say how it runs.
+    Starting every container lup runs, carrying calls, keeping approvals and
+    secrets, brokering credentials, and holding every session lup starts in a
+    room of its own (`lup/sessions/`, `lup/rooms/`). Typed `lup machine …`: its
+    name says what it's for, where its package's and its class's say how it runs.
     """
 
     name = "machine"
@@ -49,6 +64,8 @@ class Hosting(Module):
         Approvals,
         Carrying,
         Projects,
+        Sessions,
+        Rooms,
         HostingPromises,
         TreesPromises,
         ApprovalsPromises,
@@ -60,6 +77,7 @@ class Hosting(Module):
         BuildingPromises,
         MachinewidePromises,
         AimingPromises,
+        SessionsPromises,
     )
     tones: Tones = Tones.of(
         Tone(name="up", colour="ok"),
@@ -79,3 +97,33 @@ class Hosting(Module):
     )
     """A project `status` shows, its containers under it, or the machine's own
     parts."""
+    verbs: Verbs = Verbs.of(
+        Verb(name="spawn", says="Start a session in this project."),
+        Verb(name="interrupt", says="Interrupt its turn under way."),
+    )
+    """Its own verbs: `spawn`, which starts a session where it's typed (`lup
+    spawn tab-fix --prompt "fix the tabs"`, `Sessions.spawn`), and
+    `interrupt`, which an agent's block offers beside `stop`."""
+    offers: Offerings = Offerings.of(
+        Offering.of(Sessions.stop), Offering.of(Sessions.interrupt)
+    )
+    """What it offers on an agent's block, the inbox's: stopping their session,
+    and interrupting its turn; `lup stop @agent`, `lup interrupt @agent`."""
+    session_idle: timedelta = timedelta(hours=1)
+    """How long a session may stay idle before its process and room are
+    stopped: about as long as the runtime's prompt cache lasts, so starting it
+    again costs little."""
+    most_sessions: int = 32
+    """The most sessions running at once on the machine, against a loop of
+    spawns rather than as a budget."""
+    most_sessions_per_repository: int = 16
+    """The most sessions of one repository running at once."""
+    told_beside_a_hook: int = 9_000
+    """The most characters of items a hook tells an agent whole: past it, each
+    is named for `inbox` to read whole. Claude Code takes 10,000 characters of
+    a hook's context, and Codex writes what's past about 10,000 bytes to a
+    file."""
+    rooms_keep: Path | None = None
+    """Where rooms keep what they share across sessions, each project's
+    history and each account's logins: lup's data (`~/.local/share/lup`),
+    shared with the second lup, where none is set."""
