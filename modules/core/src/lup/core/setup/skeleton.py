@@ -22,26 +22,88 @@ module's distribution, and, each `-` a `_`, its package: lowercase ASCII
 letters and digits, words joined by a single `-`, starting with a letter."""
 
 
-def declared(own: Skeleton | None) -> str:
-    """Return the text of a project's declaration: lup's default modules, and the project's own module where it has one.
+class Chosen(Model):
+    """One of lup's modules a declaration selects: its class, by its name, and the Python module it's imported from."""
+
+    package: str
+    """The Python module its class is defined in: `lup.gate.module`."""
+    called: str
+    """Its class's name: `Gate`."""
+
+
+class Selected(Model):
+    """The modules a project's declaration selects: those chosen, the core and what it requires among them; or lup's defaults, as they change, where none are."""
+
+    only: list[Chosen] | None = None
+    """Every module it selects, in order, the core first; none for lup's
+    defaults."""
+
+    def written(self, indent: str = "") -> str:
+        """Return the selection as a declaration writes it, each module chosen on a line of its own, `indent` deeper than the line it starts on, as ruff's format leaves it.
+
+        >>> print(Selected(only=[Chosen(package="lup.core.module", called="Core")]).written())
+        Modules.only(
+            Core(),
+        )
+        >>> Selected().written()
+        'Modules.default()'
+        """
+        if self.only is None:
+            return "Modules.default()"
+        made = "".join(f"\n{indent}    {each.called}()," for each in self.only)
+        return f"Modules.only({made}\n{indent})"
+
+    def imports(self) -> str:
+        """Return the lines importing each module chosen, in order of where it's imported from; none for lup's defaults."""
+        chosen = sorted(self.only or [], key=lambda each: each.package)
+        return "".join(f"from {each.package} import {each.called}\n" for each in chosen)
+
+
+def declared(own: Skeleton | None, selected: Selected | None = None) -> str:
+    """Return the text of a project's declaration: the modules `selected` names, lup's defaults where it's none, and the project's own module where it has one.
 
     >>> "Project()" in declared(None)
     True
+    >>> core = Chosen(package="lup.core.module", called="Core")
+    >>> "Core()," in declared(None, Selected(only=[core]))
+    True
     """
-    if own is None:
+    chosen = selected or Selected()
+    if own is None and chosen.only is None:
         return '''"""The project's declaration: the modules its sessions use, lup's defaults until it selects others."""
 
 from lup import Project
 
 project = Project()
 '''
-    return f'''"""{own.name}'s declaration: the modules its sessions use, lup's defaults and its own."""
+    if own is None:
+        return f'''"""The project's declaration: the modules its sessions use."""
+
+from lup import Modules, Project
+{chosen.imports()}
+project = Project(
+    modules={chosen.written("    ")}
+)
+'''
+    said = "lup's defaults and its own" if chosen.only is None else "lup's and its own"
+    if chosen.only is None:
+        return f'''"""{own.name}'s declaration: the modules its sessions use, {said}."""
 
 from lup import Modules, Project
 
 from {own.package()} import {own.called()}
 
 project = Project(modules=Modules.default().add({own.called()}()))
+'''
+    return f'''"""{own.name}'s declaration: the modules its sessions use, {said}."""
+
+from lup import Modules, Project
+{chosen.imports()}
+from {own.package()} import {own.called()}
+
+project = Project(
+    modules={chosen.written("    ")}.add({own.called()}())
+)
 '''
 
 

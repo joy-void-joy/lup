@@ -3,9 +3,10 @@
 Both are lup's own program acting on the operator's machine, never a
 project's code: they read nothing of the repository's declaration but whether
 its file is there, and `lup` answers them in the process it's typed in, over
-lup's default modules (`lup.core.environment.command_line.main`). They run git and
-uv through the fields declaring them, so a promise stands each in, and refuse
-with nothing written where either is missing (`README.md` here).
+every module lup ships (`lup.core.environment.command_line.main`), any of which
+a declaration they write may select. They run git and uv through the fields
+declaring them, so a promise stands each in, and refuse with nothing written
+where either is missing (`README.md` here).
 """
 
 import importlib.metadata
@@ -18,17 +19,18 @@ from typing import TYPE_CHECKING, Annotated, ClassVar
 from pydantic import ValidationError
 
 import lup
-from lup.core.command_line.asking import Ask
+from lup.core.command_line.asking import MODULES, Ask
 from lup.core.command_line.names import typed_methods
 from lup.core.declaration.layout import RepositoryLayout
 from lup.core.declaration.module import Module
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Operator
-from lup.core.doors.parts import Checked, Finished, Part, Parts, Program
+from lup.core.doors.parts import Checked, Declared, Finished, Part, Parts, Program
 from lup.core.programs.git import Git
 from lup.core.running.plan import CORE, typed
-from lup.core.setup.skeleton import Skeleton, declared
+from lup.core.setup.presets import CUSTOM, DEFAULTS, Presets
+from lup.core.setup.skeleton import Chosen, Selected, Skeleton, declared
 from lup.core.setup.templates import EMPTY, Laid, Template, Templates
 from lup.core.types import Model
 lazy from lup.machine.module import Hosting
@@ -48,20 +50,54 @@ def ignoring(root: Path, lines: list[str]) -> None:
     ignore.write_text(ended + "".join(f"{each}\n" for each in adding))
 
 
+NONE = "none"
+"""The word `lup init` takes for no template: it lays the declaration alone."""
+
+
 class Initializing(Model):
-    """Where to set lup up: a repository that exists, and the template laid in it, where one is."""
+    """Where to set lup up: a repository that exists, the template laid in it, where one is, and the modules its declaration selects."""
 
     directory: Path = Path()
     """A directory in the repository's worktree, whose root lup is set up at:
     where `lup` is typed, unless given."""
-    template: str | None = None
+    template: Annotated[
+        str,
+        Ask(
+            "Lay a template too?",
+            among="templates",
+            choices={NONE: "nothing but the declaration"},
+        ),
+    ] = NONE
     """The template laid in the repository, by its name among those the core
     offers (`Core.templates`): `empty` makes a module of its own named after
-    the worktree's root. None lays nothing but the declaration."""
+    the worktree's root. `none` lays nothing but the declaration."""
+    modules: Annotated[
+        str,
+        Ask(
+            "Which modules?",
+            among="presets",
+            choices={CUSTOM: "pick each one yourself"},
+            when={"template": [NONE, EMPTY.name]},
+        ),
+    ] = DEFAULTS.name
+    """The modules the declaration selects, by a preset's name among those the
+    core offers (`Core.presets`), or `custom`, those `picked` names; lup's
+    defaults unless given. A template laid as a tree brings its own
+    declaration, so takes none."""
+    picked: Annotated[
+        list[str] | None,
+        Ask(
+            "Which ones?",
+            among=MODULES,
+            when={"modules": CUSTOM},
+        ),
+    ] = None
+    """With `custom`, the modules the declaration selects beside the core and
+    what it requires, by name; lup's defaults where none are given."""
 
 
 class Making(Model):
-    """A project to make, set up for lup, from a template."""
+    """A project to make, set up for lup, from a template, selecting some of lup's modules."""
 
     name: Annotated[
         str,
@@ -76,10 +112,35 @@ class Making(Model):
     the command holds it to."""
     directory: Path = Path()
     """Where its directory is made: where `lup` is typed, unless given."""
-    template: str = EMPTY.name
+    template: Annotated[str, Ask("Start from a template?", among="templates")] = (
+        EMPTY.name
+    )
     """The template it starts from, by its name among those the core offers
     (`Core.templates`): `empty`, a module of its own named after it, unless
     given."""
+    modules: Annotated[
+        str,
+        Ask(
+            "Which modules?",
+            among="presets",
+            choices={CUSTOM: "pick each one yourself"},
+            when={"template": EMPTY.name},
+        ),
+    ] = DEFAULTS.name
+    """The modules its declaration selects, by a preset's name among those the
+    core offers (`Core.presets`), or `custom`, those `picked` names; lup's
+    defaults unless given. A template laid as a tree brings its own
+    declaration, so takes none."""
+    picked: Annotated[
+        list[str] | None,
+        Ask(
+            "Which ones?",
+            among=MODULES,
+            when={"modules": CUSTOM},
+        ),
+    ] = None
+    """With `custom`, the modules its declaration selects beside the core and
+    what it requires, by name; lup's defaults where none are given."""
 
 
 class Missing(Done):
@@ -155,6 +216,9 @@ class Setup(Part):
     """Setting a repository up for lup: `lup init` and `lup new`, the operator's, run where they're typed."""
 
     module: Module
+    declared: Declared
+    """The modules lup ships, which `lup` answers these over: those a
+    declaration it writes may select."""
     git: Program = Program(
         name="git",
         optional=True,
@@ -183,20 +247,22 @@ class Setup(Part):
     async def init(self, initializing: Initializing, by: Operator) -> SetUp:
         """Set up the repository you're in for lup.
 
-        It writes its declaration of lup's default modules, and adds lup's core
-        as its dependency, through uv; given a template, it lays the template
-        in the repository too, its declaration selecting the template's
-        modules. Refuse where git or uv is missing, where the directory is in no
-        git worktree, where the template isn't one the core offers, or where a
-        declaration or a file the template lays is there already, which it never
-        overwrites: nothing is written then.
+        It writes its declaration of the modules picked, lup's defaults unless
+        another preset is named, and adds lup's core as its dependency, through
+        uv; given a template, it lays the template in the repository too, its
+        declaration selecting the template's modules. Refuse where git or uv is
+        missing, where the directory is in no git worktree, where the template
+        or the modules aren't ones the core offers, or where a declaration or a
+        file the template lays is there already, which it never overwrites:
+        nothing is written then.
         """
         del by
         template = (
             None
-            if initializing.template is None
+            if initializing.template == NONE
             else self.templated(initializing.template)
         )
+        selected = self.selected(template, initializing.modules, initializing.picked)
         layout = await RepositoryLayout.found(initializing.directory, self.git)
         if layout is None:
             message = (
@@ -210,8 +276,12 @@ class Setup(Part):
                 "declaration"
             )
             raise RefusedError(message)
-        laid = None if template is None else self.laid(template, layout.root.name)
-        done = await self.prepared(layout, laid)
+        laid = (
+            None
+            if template is None
+            else self.laid(template, layout.root.name, selected)
+        )
+        done = await self.prepared(layout, laid, selected)
         if laid is not None:
             await self.joined(layout.root, laid)
         return done
@@ -222,16 +292,18 @@ class Setup(Part):
 
         Its directory, a git repository and a uv workspace, what `init` writes,
         and what its template lays, `empty`'s module of its own unless another
-        is named, which its declaration selects. Refuse where git or uv is
-        missing, where the template isn't one the core offers, where the
-        directory is there already, or where the name would shadow a command of
-        lup's or a package Python finds: nothing is written then. Where a step
-        fails after, the directory it made is removed.
+        is named, which its declaration selects beside the modules picked,
+        lup's defaults unless another preset is named. Refuse where git or uv
+        is missing, where the template or the modules aren't ones the core
+        offers, where the directory is there already, or where the name would
+        shadow a command of lup's or a package Python finds: nothing is written
+        then. Where a step fails after, the directory it made is removed.
         """
         del by
         template = self.templated(making.template)
+        selected = self.selected(template, making.modules, making.picked)
         own = self.own(making.name)
-        laid = self.laid(template, own.name)
+        laid = self.laid(template, own.name, selected)
         root = (making.directory / making.name).absolute()
         if root.exists():
             message = f"{root} is there already: `lup init` sets up a repository there"
@@ -256,6 +328,69 @@ class Setup(Part):
             raise RefusedError(message)
         return template
 
+    def selected(
+        self, template: Template | None, preset: str, picked: list[str] | None
+    ) -> Selected:
+        """Return the modules a declaration written for `template`, or for none, selects: the preset named `preset` among those the core offers (`Core.presets`), or, `custom`, those `picked` names, or lup's defaults where it names none; each beside the core and what it requires, in the order lup lists its modules.
+
+        Refuse a preset the core doesn't offer, a module lup doesn't ship, one
+        whose module it requires isn't picked too, and modules picked for a
+        template laid as a tree, whose own declaration selects its modules.
+        """
+        if template is not None and template.tree() is not None:
+            if preset != DEFAULTS.name or picked is not None:
+                message = (
+                    f"`{template.name}` brings its own declaration, which selects "
+                    "its modules: `--modules` is for a declaration lup writes"
+                )
+                raise RefusedError(message)
+            return Selected()
+        presets = self.module.held(Presets)
+        if preset == CUSTOM:
+            named = picked
+        else:
+            found = next((each for each in presets if each.name == preset), None)
+            if found is None:
+                offered = ", ".join(f"`{each.name}`" for each in presets)
+                message = (
+                    f"`{preset}` isn't a set of modules lup offers: {offered}, "
+                    f"or `{CUSTOM}`"
+                )
+                raise RefusedError(message)
+            named = found.modules
+        if named is None:
+            return Selected()
+        shipped = [each.name for each in self.declared.modules]
+        unknown = [each for each in named if each not in shipped]
+        if unknown:
+            message = (
+                f"lup ships no module named {', '.join(f'`{each}`' for each in unknown)}: "
+                f"{', '.join(f'`{each}`' for each in shipped)}"
+            )
+            raise RefusedError(message)
+        always = [CORE, *(each.name for each in self.module.requires)]
+        chosen = [
+            each
+            for each in self.declared.modules
+            if each.name in always or each.name in named
+        ]
+        names = [each.name for each in chosen]
+        lacking = [
+            f"`{each.name}` requires `{need.name}`"
+            for each in chosen
+            for need in each.requires
+            if need.name not in names
+        ]
+        if lacking:
+            message = f"{', '.join(lacking)}: pick it too, or leave out what needs it"
+            raise RefusedError(message)
+        return Selected(
+            only=[
+                Chosen(package=type(each).__module__, called=type(each).__name__)
+                for each in chosen
+            ]
+        )
+
     def own(self, name: str) -> Skeleton:
         """Return a module of the project's own named `name`, refusing a name a project can't take."""
         try:
@@ -267,14 +402,14 @@ class Setup(Part):
             )
             raise RefusedError(message) from unnamed
 
-    def laid(self, template: Template, name: str) -> Laid:
-        """Return what `template` lays in a project named `name`: its tree copied as it is, or a module of the project's own named after it, refusing a name that module can't take."""
+    def laid(self, template: Template, name: str, selected: Selected) -> Laid:
+        """Return what `template` lays in a project named `name`: its tree copied as it is, or a module of the project's own named after it, its declaration selecting it beside the modules `selected` names, refusing a name that module can't take."""
         tree = template.tree()
         if tree is not None:
             return Laid.copied(template, tree)
         own = self.own(name)
         self.named(own)
-        return Laid.written(own)
+        return Laid.written(own, selected)
 
     async def built(self, root: Path, own: Skeleton, laid: Laid) -> Made:
         """Make the project named after `own` at `root`, its directory made, laying `laid` in it."""
@@ -308,8 +443,13 @@ class Setup(Part):
         )
         self.succeeded(checking, "uv add")
 
-    async def prepared(self, layout: RepositoryLayout, laid: Laid | None) -> SetUp:
-        """Write what `init` writes in `layout`'s worktree: lup's core as its dependency, first, where uv can refuse it, then what `laid` lays, where given, and the declaration, `laid`'s or one of lup's default modules.
+    async def prepared(
+        self,
+        layout: RepositoryLayout,
+        laid: Laid | None,
+        selected: Selected | None = None,
+    ) -> SetUp:
+        """Write what `init` writes in `layout`'s worktree: lup's core as its dependency, first, where uv can refuse it, then what `laid` lays, where given, and the declaration, `laid`'s or one selecting the modules `selected` names, lup's defaults where it's none.
 
         Refuse, with nothing written, where a file `laid` lays is there
         already.
@@ -344,7 +484,7 @@ class Setup(Part):
                 layout.pyproject.unlink(missing_ok=True)
             self.succeeded(added, "uv add")
         if laid is None:
-            layout.declaration.write_text(declared(None))
+            layout.declaration.write_text(declared(None, selected))
             modules: list[Path] = []
         else:
             for path, held in laid.files.items():
