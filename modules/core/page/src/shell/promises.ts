@@ -1062,3 +1062,47 @@ scenario("Once Space is pressed the line of keys lists each key that may follow 
         parent.remove();
     }
 });
+
+/** A file's change, of path `path`, from `before` to `after`, closed under its header. */
+function diffOf(path: string, before: string, after: string): Block {
+    return {
+        block: "diff",
+        id: path,
+        version: null,
+        offers: [],
+        reaches: null,
+        sighted: null,
+        standing: null,
+        aside: [],
+        path,
+        before: { kind: "text", text: before },
+        after: { kind: "text", text: after },
+        says: [],
+        marks: [],
+        open: false,
+    } as Block;
+}
+
+scenario("A file's added and removed lines are drawn as such, and ]f and ]c go to the next file and the next change, ]c opening the file", async (by) => {
+    const kept = by.any(fc.constantFrom("same", "kept line"));
+    const first = diffOf("a.py", `${kept}\nold\n`, `${kept}\nnew\n`);
+    const second = diffOf("b.py", "", "added\n");
+    const { shell: opened, parent } = shellOn([lineOf("top", "the review"), first, second]);
+    try {
+        opened.go(0);
+        await press(opened, ["]", "f"]);
+        expect(nodeAt(opened.document.root, opened.view.state.selection.main.head).key).toBe("root/a.py");
+        expect(opened.isOpen(opened.document.node("root/a.py") ?? opened.document.root)).toBe(false);
+        await press(opened, ["]", "c"]);
+        expect(opened.isOpen(opened.document.node("root/a.py") ?? opened.document.root)).toBe(true);
+        const head = opened.view.state.selection.main.head;
+        expect(opened.view.state.doc.lineAt(head).text.trim()).toBe("old");
+        const drawn = [...parent.querySelectorAll(".lup-removed, .lup-added")].map((line) => `${line.classList.contains("lup-added") ? "+" : "-"}${(line.textContent ?? "").trim()}`);
+        expect(drawn).toEqual(["-old", "+new"]);
+        await press(opened, ["]", "c"]);
+        expect(nodeAt(opened.document.root, opened.view.state.selection.main.head).key).toBe("root/b.py");
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
