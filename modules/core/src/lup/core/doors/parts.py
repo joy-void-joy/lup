@@ -525,9 +525,7 @@ class Part(MutableModel, arbitrary_types_allowed=True):
     @classmethod
     def reaches(cls, method: Method) -> bool:
         """Say whether the class's code may call `method`, a service: it's one of its own, or of a part its header says it calls, or of a class either derives from."""
-        return any(
-            method in served(each).values() for each in [cls, *cls.calls]
-        )
+        return any(method in served(each).values() for each in [cls, *cls.calls])
 
     @classmethod
     def fields_typed(cls, kind: type[Model]) -> list[str]:

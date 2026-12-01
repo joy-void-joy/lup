@@ -931,3 +931,193 @@ class EventsPromises(Part):
         heeded = await started.happened(Rang(refuse=refuse))
         assert heeded.told == (["first"] if refuse else ["first", "after"])
         assert heeded.refused == ("refused" if refuse else None)
+
+
+class Whom(Model):
+    """Who called a service: the agent's id and their session's, or the repository whose code it is."""
+
+    caller: str
+
+
+class Rung(lup.Event):
+    """A bell a part's own code rings: an event a part fires."""
+
+    fired: ClassVar[bool] = True
+
+
+class Desk(Part):
+    """A desk in each session's room, saying who calls it."""
+
+    @lup.service
+    async def whom(self, asking: Asking, by: Agent | Codebase) -> Whom:
+        """Say who calls."""
+        del asking
+        caller = by.id if isinstance(by, Agent) else by.repository
+        return Whom(caller=caller)
+
+
+class Clerk(Part, calls=[Desk]):
+    """A clerk in each session's room, calling the desk, which its header names."""
+
+    @lup.tool
+    async def asked(self, asking: Asking, by: Agent) -> Whom:
+        """Ask the desk who's calling."""
+        del by
+        return await Desk.whom(asking)
+
+    @lup.tool
+    async def rung(self, asking: Asking, by: Agent) -> str:
+        """Ring a bell from the room."""
+        del asking, by
+        await lup.heeded(Rung())
+        return "rung"
+
+
+class Stray(Part):
+    """A part in each session's room calling the desk, which its header doesn't name."""
+
+    @lup.tool
+    async def strayed(self, asking: Asking, by: Agent) -> Whom:
+        """Ask the desk, unannounced."""
+        del by
+        return await Desk.whom(asking)
+
+
+class Desking(Module):
+    """A desk, its clerk, and a stray."""
+
+    name = "desking"
+    parts: Parts = Parts.of(Desk, Clerk, Stray)
+
+
+class Shown(Part):
+    """A part showing a view the operator may read, which a room never answers."""
+
+    @lup.view
+    async def shown(self, asking: Asking) -> lup.Blocks:
+        """Show nothing."""
+        del asking
+        return lup.Blocks()
+
+
+class Offered(Part):
+    """A part with a command offered under a verb, on blocks the dashboard shows."""
+
+    @lup.command(verb="done", says="merge it")
+    async def offered(self, merging: Merging, by: Agent | Operator) -> Merged:
+        """Merge a branch."""
+        del by
+        return Merged(branch=merging.branch)
+
+
+class Hearing(Part):
+    """A part hearing an event a part fires."""
+
+    @lup.on(Rung)
+    async def heard(self, rung: Rung) -> None:
+        """Hear the bell."""
+        del rung
+
+
+class Typed(Part):
+    """A part with a view and a command answered where `lup` is typed, which run in that process wherever the part would."""
+
+    @lup.view(here=True)
+    async def typed(self, asking: Asking) -> lup.Blocks:
+        """Show nothing, where typed."""
+        del asking
+        return lup.Blocks()
+
+
+class ShownForTheProject(Shown, project=True):
+    """The same view, on the project's own part."""
+
+
+class OfferedForTheProject(Offered, project=True):
+    """The same command, on the project's own part."""
+
+
+class HearingForTheProject(Hearing, project=True):
+    """The same hook, on the project's own part."""
+
+
+class Unserved(Part, calls=[KeeperPart]):
+    """A part saying it calls the keeper, which the project may not serve."""
+
+
+class Placing(Module):
+    """One part, as a promise places it."""
+
+    name = "placing"
+    parts: Parts = Parts()
+
+
+class RoomsPromises(Part):
+    """What a module's code can count on of where its parts run: each session's own room for a part holding nothing, the project's container for one that's its own, and the parts each may call."""
+
+    @lup.promise
+    async def a_part_holding_nothing_runs_in_each_sessions_room(
+        self, by: Testing
+    ) -> None:
+        """A part holding nothing runs in each session's own room; one that says it's the project's own runs once for the project, and one holding something runs apart, neither in a room."""
+        assert Desk.holds().room
+        assert not ShownForTheProject.holds().room
+        assert ShownForTheProject.holds().project
+        assert not KeeperPart.holds().room
+
+    @lup.promise
+    async def a_room_part_calls_as_the_agent_answering(self, by: Testing) -> None:
+        """In a session's room, a service a part's code calls is by the agent whose call it's answering, a subagent's where one called, since the room's code is theirs."""
+        session, conversation = by.any(str), by.any(str) if by.any(bool) else None
+        started = await by.started(declared(Desking()), room=session)
+        agent = Agent.of(session, conversation)
+        asked = await started.call("asked", Asking(), agent)
+        assert isinstance(asked, Accepted)
+        assert asked.output == Whom(caller=agent.id)
+
+    @lup.promise
+    async def a_part_calls_only_the_parts_its_header_names(self, by: Testing) -> None:
+        """A part's code calls a service of a part its header names (`calls=[…]`), and a call to any other part's is refused at the call, wherever it runs."""
+        session = by.any(str)
+        room = session if by.any(bool) else None
+        started = await by.started(declared(Desking()), room=room)
+        agent = Agent.of(session)
+        named = await started.call("asked", Asking(), agent)
+        unnamed = await started.call("strayed", Asking(), agent)
+        assert isinstance(named, Accepted)
+        assert isinstance(unnamed, Refused)
+
+    @lup.promise
+    async def a_part_calling_a_part_nothing_serves_fails_the_load(
+        self, by: Testing
+    ) -> None:
+        """A part saying it calls a part the project's modules don't serve fails the load, naming its module; with the module serving it, it loads."""
+        with raises(ProjectError) as raised:
+            await by.started(declared(Placing(parts=Parts.of(Unserved))))
+        assert "placing" in raised.raised().about
+        await by.started(declared(Placing(parts=Parts.of(Unserved)), Keeper()))
+
+    @lup.promise
+    async def a_room_part_the_operator_would_reach_fails_the_load(
+        self, by: Testing
+    ) -> None:
+        """A part in each session's room whose method the operator may call, that a verb offers on the dashboard's blocks, or that hears an event a part fires, fails the load, naming its module, since a room answers its agent alone; the same part, the project's own, loads, and so does one answered where `lup` is typed."""
+        for unreached in [Shown, Offered, Hearing]:
+            with raises(ProjectError) as raised:
+                await by.started(declared(Placing(parts=Parts.of(unreached))))
+            assert "placing" in raised.raised().about
+        for reached in [
+            ShownForTheProject,
+            OfferedForTheProject,
+            HearingForTheProject,
+            Typed,
+        ]:
+            await by.started(declared(Placing(parts=Parts.of(reached))))
+
+    @lup.promise
+    async def an_event_fired_in_a_room_is_refused(self, by: Testing) -> None:
+        """A part's code in a session's room firing an event is refused: no part there hears one, and a room's code tells the project's parts through their services alone."""
+        session = by.any(str)
+        started = await by.started(declared(Desking()), room=session)
+        rung = await started.call("rung", Asking(), Agent.of(session))
+        assert isinstance(rung, Refused)

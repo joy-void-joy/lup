@@ -8,7 +8,12 @@ from lup.core.declaration.module import Module
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
 from lup.core.declaration.promises import DeclarationPromises, ProfilesPromises
 from lup.core.doors.parts import Parts
-from lup.core.doors.promises import DoorsPromises, EventsPromises, PartsPromises
+from lup.core.doors.promises import (
+    DoorsPromises,
+    EventsPromises,
+    PartsPromises,
+    RoomsPromises,
+)
 from lup.core.lifecycle.part import Lifecycle
 from lup.core.lifecycle.promises import LifecyclePromises
 from lup.core.programs.git.promises import GitPromises
@@ -65,6 +70,7 @@ class Core(Module):
         ProfilesPromises,
         DoorsPromises,
         PartsPromises,
+        RoomsPromises,
         EventsPromises,
         RunningPromises,
         WithinPromises,

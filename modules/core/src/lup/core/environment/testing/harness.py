@@ -732,6 +732,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
         programs: Mapping[str, Scripted | Responding | Acting] | None = None,
         *,
         machine: bool = False,
+        room: str | None = None,
         git: Path | None = None,
     ) -> Started:
         """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class made once and started.
@@ -744,7 +745,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
         heard = Heard()
         stand = StandIn(scripts=dict(programs or {}), heard=heard)
         reached = await self.reached(
-            project, secrets, repository, stand, machine=machine, git=git
+            project, secrets, repository, stand, machine=machine, room=room, git=git
         )
         planner = Planner(project=project)
         return Started(
@@ -774,9 +775,10 @@ class Harness(Testing, arbitrary_types_allowed=True):
         runs: Runs | None = None,
         *,
         machine: bool = False,
+        room: str | None = None,
         git: Path | None = None,
     ) -> Reached:
-        """Start lup on `project`, as the code of `repository`, and return its doors as this harness reaches them, every invariant its modules hold checked over each call.
+        """Start lup on `project`, as the code of `repository`, or as the parts of the room of the session `room` names, and return its doors as this harness reaches them, every invariant its modules hold checked over each call.
 
         Each secret a class holds is `secrets`'s, or drawn where they're left
         out. What the operator's machine lends is given, never drawn, since a
@@ -812,6 +814,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
             runtime=Path(lasting.name),
             runs=runs or StandIn(heard=Heard()),
             machine=machine,
+            room=room,
             git=git or Path(lent.name),
             ssh=SshAgent(socket=Path(lent.name) / "agent.sock", home=Path(lent.name)),
         )

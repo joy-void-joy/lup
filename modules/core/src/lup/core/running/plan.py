@@ -171,7 +171,20 @@ class Plan(Model):
         return [each for each in self.parts if each.holds.room]
 
     def roomed(self) -> list[Package]:
-        """Return the packages its sessions' rooms hold: what its modules add, then the package of each program a part run in the room runs, which is where it runs it."""
+        """Return the packages its sessions' rooms hold: what its modules add, then the package of each program a part run in the room runs, which is where it runs it.
+
+        >>> writing = PartPlan(
+        ...     module="papers",
+        ...     part="Writing",
+        ...     holds=Holds(room=True),
+        ...     packages=["tectonic"],
+        ... )
+        >>> papers = PartPlan(
+        ...     module="papers", part="Papers", holds=Holds(project=True), packages=["lean"]
+        ... )
+        >>> [each.name for each in Plan(parts=[writing, papers]).roomed()]
+        ['tectonic']
+        """
         named = [each.name for each in self.packages]
         added = [
             Package(name=package, why=f"`{part.named()}` runs it, in the room")
