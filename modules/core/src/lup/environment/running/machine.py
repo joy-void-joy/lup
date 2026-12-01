@@ -221,8 +221,8 @@ class Inward(MutableModel, Carrier, arbitrary_types_allowed=True):
 def homed(host: Host) -> Project:
     """Return the home repository's declaration with the machine's layer over it, as the operator's own settings say it (`~/.config/lup/lup_project.local.py`): what `Private.values` among them, which no room mounts, sets for every project.
 
-    The home repository's own local layer isn't read: it sits in the git
-    directory rooms write, and the machine runs what it loads.
+    The home repository's own local layer isn't read: the machine's layer is
+    the operator's word on what the machine runs.
     """
     project = load(host.root / host.declaration)
     layer = MachineLayout(configuration=LupSettings().xdg_config_home).layer

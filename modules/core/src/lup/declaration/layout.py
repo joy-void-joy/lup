@@ -1,10 +1,12 @@
-"""Where lup finds what it reads outside a module's own code: a repository's declaration and its own local layer, and the machine's layer.
+"""Where lup finds what it reads outside a module's own code: a repository's declaration, the machine's layer, and the repository's own local layer.
 
-A repository's declaration sits at a worktree's root. Its local layer, which git
-ignores, sits in its main worktree (a clone's root, or a bare repository's own
-directory), so every worktree of the repository shares it. The machine's layer
-sits in lup's directory of the operator's configuration, and applies to every
-repository on this machine (`README.md` here, *Layers*).
+A repository's declaration sits at a worktree's root. The machine's layer sits
+in lup's directory of the operator's configuration, and applies to every
+repository on this machine; a repository's own local layer sits beside it, under
+the repository's name, so every worktree of the repository shares it and no
+room, which writes the repository but never mounts the operator's
+configuration, can write what their own `lup` loads (`README.md` here,
+*Layers*).
 
 Git says where a worktree's root and its main worktree are, asked through git's
 companion (`found`, `lup.programs.git`): by lup's own code, through
@@ -113,23 +115,9 @@ class RepositoryLayout(Model):
         """The declaration's file: `lup_project.py` at the root, unless `[tool.lup]` names another."""
         return self.root / Pyproject.read(self.pyproject).tool.lup.declaration
 
-    @property
-    def local(self) -> Path:
-        """The repository's own local layer, named after its declaration (`lup_project.local.py`), in its main worktree."""
-        return local_layer(self.main, self.declaration)
-
-
-def local_layer(main: Path, declaration: Path) -> Path:
-    """Return a repository's own local layer, named after its declaration, in its main worktree `main`, which every worktree shares.
-
-    >>> local_layer(Path("/src/app.git"), Path("lup_project.py"))
-    PosixPath('/src/app.git/lup_project.local.py')
-    """
-    return main / declaration.with_suffix(f".local{declaration.suffix}").name
-
 
 class MachineLayout(Model):
-    """Where this machine keeps the layer that applies to every repository on it."""
+    """Where this machine keeps the layer that applies to every repository on it, and each repository's own."""
 
     configuration: Path
     """The operator's configuration directory, `$XDG_CONFIG_HOME`."""
@@ -138,3 +126,12 @@ class MachineLayout(Model):
     def layer(self) -> Path:
         """The machine's layer, written as a repository's local layer is."""
         return self.configuration / "lup" / "lup_project.local.py"
+
+    def local(self, repository: str, declaration: Path) -> Path:
+        """Return the local layer of the repository lup names `repository`, after its main worktree, whose declaration is `declaration`: named after it, under the repository's name beside the machine's layer.
+
+        >>> MachineLayout(configuration=Path("/home/me/.config")).local("app.git", Path("lup_project.py"))
+        PosixPath('/home/me/.config/lup/repositories/app.git/lup_project.local.py')
+        """
+        named = declaration.with_suffix(f".local{declaration.suffix}").name
+        return self.configuration / "lup" / "repositories" / repository / named

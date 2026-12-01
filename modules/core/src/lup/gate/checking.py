@@ -204,7 +204,7 @@ class Gating(Part):
         )
         recorded = GateLayout(common=worktree.common)
         tree = await worktree.staged()
-        key = keyed(tree, layout.local)
+        key = keyed(tree, layout.main.name, layout.declaration)
         if not checking.again and passed(recorded, key) is not None:
             return PassedBefore(tree=tree)
         ran = [
@@ -283,15 +283,29 @@ class Gating(Part):
         )
 
 
-def keyed(tree: str, local: Path) -> str:
-    """Return what a pass on files git would commit as `tree` is recorded by: those files, and the layers of the declaration outside them, the repository's own at `local` and the machine's, which change what runs.
+def keyed(tree: str, repository: str, declaration: Path) -> str:
+    """Return what a pass on files git would commit as `tree` is recorded by: those files, and the layers of the declaration outside them, which change what runs: the local layer of the repository lup names `repository`, whose declaration is `declaration`, and the machine's, each as it is where the gate runs (`digested`).
 
     A landing reads a branch's pass by it too, so a pass recorded in a room is
     found wherever the same files are checked.
     """
     machine = MachineLayout(configuration=GateSettings().xdg_config_home)
+    return digested(tree, [machine.local(repository, declaration), machine.layer])
+
+
+def digested(tree: str, layers: list[Path]) -> str:
+    """Return the digest of `tree` and each of `layers`' bytes in turn, nothing for one that isn't there.
+
+    >>> import tempfile
+    >>> with tempfile.TemporaryDirectory() as scratch:
+    ...     layer = Path(scratch) / "lup_project.local.py"
+    ...     before = digested("t", [layer])
+    ...     _ = layer.write_text("project = None")
+    ...     before == digested("t", [layer])
+    False
+    """
     digest = hashlib.sha256(tree.encode())
-    for layer in [local, machine.layer]:
+    for layer in layers:
         digest.update(b"\0")
         digest.update(layer.read_bytes() if layer.is_file() else b"")
     return digest.hexdigest()

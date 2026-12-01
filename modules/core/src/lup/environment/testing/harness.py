@@ -795,7 +795,7 @@ def loaded(files: Repository) -> Project:
         machine = MachineLayout(configuration=configuration)
         for path, text in [
             (layout.declaration, files.declaration),
-            (layout.local, files.local),
+            (machine.local(layout.main.name, layout.declaration), files.local),
             (machine.layer, files.machine),
         ]:
             if text is not None:
