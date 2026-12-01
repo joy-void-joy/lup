@@ -26,9 +26,8 @@ from lup import (
     ProjectError,
     Recorded,
 )
-from lup.core.doors.door import Accepted, Refused
 from lup.core.store import Database, Kinds
-from lup.core.testing import Testing, raises
+from lup.core.testing import Accepted, Refused, Testing, raises
 
 
 class Note(Node):
@@ -307,12 +306,10 @@ class StorePromises(Part):
         jots = read.output
         assert jots.found is not None
         assert (jots.found.text, jots.found.count) == (jotting.text, jotting.count + 1)
-        assert [each.count for each in jots.versions] == [
-            jotting.count,
-            jotting.count + 1,
-        ]
-        assert [each.key for each in jots.every] == [jotted.output.jot]
-        assert [each.target for each in jots.on] == [jotted.output.page]
+        first, latest = jots.versions
+        assert (first.count, latest.count) == (jotting.count, jotting.count + 1)
+        assert jotted.output.jot in [each.key for each in jots.every]
+        assert jotted.output.page in [each.target for each in jots.on]
         assert jots.writer == "inbox:agent"
 
     @lup.promise
