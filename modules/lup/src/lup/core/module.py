@@ -37,6 +37,7 @@ from lup.core.shell.kinds import (
 )
 from lup.core.shell.pages import Dashboarding, Pages
 from lup.core.shell.promises import PagesPromises, ShellPromises
+from lup.core.store.part import Store
 from lup.core.store.promises import StorePromises
 from lup.core.testing.promises import TestingPromises
 from lup.core.told.promises import GuidancePromises
@@ -75,6 +76,7 @@ class Core(Module):
         ShellPromises,
         Pages,
         PagesPromises,
+        Store,
         StorePromises,
         ProgramsPromises,
         GitPromises,
