@@ -15,6 +15,7 @@ import { press } from "../testing/keys";
 import { Memory, looks } from "../testing/memory";
 import { law, scenario, type Machine } from "../testing/promise";
 import { quotedIn } from "./comments";
+import { keysHere } from "./frame";
 import { framed } from "./frame";
 import { bindVim, verbBindings, vimBindings } from "./keymap";
 import { hiddenOn } from "./markdown";
@@ -1039,5 +1040,25 @@ scenario("A verb a module declares with a letter of its own marks, on Space and 
         opened.destroy();
         parent.remove();
         keys.remove();
+    }
+});
+
+scenario("Once Space is pressed the line of keys lists each key that may follow and what it does here, and after the command, the keys it listed before", async (by) => {
+    const verb = by.any(fc.constantFrom("done", "decline"));
+    const item: Line = { ...lineOf("item", "an item"), offers: offersOf("item", [verb]) };
+    const { shell: opened, parent } = shellOn([item]);
+    try {
+        opened.go(0);
+        const before = keysHere(opened);
+        await press(opened, ["<Space>"]);
+        const after = keysHere(opened);
+        expect(after).toContainEqual({ keys: verb === "done" ? "d" : "x", does: `${verb} item` });
+        expect(after).toContainEqual({ keys: "f", does: "choose one of a kind" });
+        expect(after.at(-1)).toEqual({ keys: "Esc", does: "cancel" });
+        await press(opened, ["<Esc>"]);
+        expect(keysHere(opened)).toEqual(before);
+    } finally {
+        opened.destroy();
+        parent.remove();
     }
 });

@@ -214,6 +214,13 @@ export class Shell {
         this.comments.start();
         this.marks.start();
         let inserting = false;
+        // A key leading others, as Space, and the command it begins ending, say again what the keys do.
+        getCM(this.view)?.on("vim-keypress", () => {
+            (this.owner ?? this).reframe();
+        });
+        getCM(this.view)?.on("vim-command-done", () => {
+            (this.owner ?? this).reframe();
+        });
         getCM(this.view)?.on("vim-mode-change", (event: { mode: string }) => {
             const was = inserting;
             inserting = event.mode === "insert" || event.mode === "replace";

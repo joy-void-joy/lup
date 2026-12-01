@@ -104,6 +104,8 @@ function nearest(shell: Shell, kind: FoldKind): boolean {
 /** One of the shell's commands: what it does, as the palette of commands says it, and what runs it. */
 export interface Command {
     readonly says: string;
+    /** What it does in a few words, as the line of keys lists it after a key leading it, as Space; none says it whole. */
+    readonly short?: string;
     readonly run: (shell: Shell, given: Given) => void;
 }
 
@@ -112,6 +114,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Open or close what's chosen, or the innermost fold the cursor is in, as `za` does. */
     "fold-toggle": {
         says: "open or close the fold the cursor is in, or every fold chosen or selected",
+        short: "open or close",
         run: (shell) => {
             folded(shell, reached(shell));
         },
@@ -119,6 +122,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Open what's chosen, or the innermost fold the cursor is in. */
     "fold-open": {
         says: "open the fold the cursor is in, or every fold chosen or selected",
+        short: "open",
         run: (shell) => {
             folded(shell, reached(shell), true);
         },
@@ -126,6 +130,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Close what's chosen, or the innermost fold the cursor is in. */
     "fold-close": {
         says: "close the fold the cursor is in, or every fold chosen or selected",
+        short: "close",
         run: (shell) => {
             folded(shell, reached(shell), false);
         },
@@ -133,6 +138,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Choose the nearest fold of the kind typed after the key, then open or close it: `zf` and its letter. */
     "fold-nearest": {
         says: "open or close the nearest fold of a kind",
+        short: "open or close one of a kind",
         run: (shell, given) => {
             const kind = typed(shell, given);
             if (kind !== null && nearest(shell, kind)) {
@@ -144,6 +150,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Choose the nearest fold of the kind typed after the key around the cursor, in place of what was chosen. */
     "choose-nearest": {
         says: "choose the nearest fold of a kind; in visual mode, every one selected",
+        short: "choose one of a kind",
         run: (shell, given) => {
             const kind = typed(shell, given);
             const selected = shell.visual();
@@ -160,6 +167,7 @@ export const commands: Readonly<Record<string, Command>> = {
      */
     "choose-every": {
         says: "choose every fold of a kind within what's chosen, or everywhere; in visual mode, every one selected",
+        short: "choose every one of a kind",
         run: (shell, given) => {
             const kind = typed(shell, given);
             if (kind === null) {
@@ -229,6 +237,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Keep the comment or the mark at the cursor back from sends, or let it go: Space h, there or on its line in the review. */
     "hold": {
         says: "keep a comment or a mark back from sends, or let it go",
+        short: "keep back",
         run: (shell) => {
             held(shell);
         },
@@ -253,30 +262,35 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Enter pane mode, to move between the outline, the document and the window: Space w w, or Esc twice. */
     "panes": {
         says: "move between the outline, the document and the window, in pane mode",
+        short: "pane mode",
         run: (shell) => {
             (shell.owner ?? shell).panes?.enter();
         },
     },
     "pane-left": {
         says: "go to the pane on the left",
+        short: "pane left",
         run: (shell) => {
             (shell.owner ?? shell).panes?.go(shell, "h");
         },
     },
     "pane-down": {
         says: "go to the pane below",
+        short: "pane below",
         run: (shell) => {
             (shell.owner ?? shell).panes?.go(shell, "j");
         },
     },
     "pane-up": {
         says: "go to the pane above",
+        short: "pane above",
         run: (shell) => {
             (shell.owner ?? shell).panes?.go(shell, "k");
         },
     },
     "pane-right": {
         says: "go to the pane on the right",
+        short: "pane right",
         run: (shell) => {
             (shell.owner ?? shell).panes?.go(shell, "l");
         },
@@ -284,6 +298,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Choose whom the comment at the cursor, or on its line in the review, reaches, or write one to whom's chosen: Space s. */
     "address": {
         says: "choose whom a comment reaches",
+        short: "send to",
         run: (shell) => {
             (shell.owner ?? shell).comments.address(shell.owner === null ? null : shell.lineId());
         },
@@ -303,6 +318,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Comment on the innermost block at the cursor whole, rather than on one of its lines: Space `c`. */
     "comment-whole": {
         says: "comment on the block the cursor is in, whole",
+        short: "comment on it whole",
         run: (shell) => {
             shell.comments.commentWhole();
         },
@@ -310,6 +326,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the next block that offers something to do, as an item, a concern or a landing, on the closed fold's line where one hides it: `]]`. */
     "item-next": {
         says: "go to the next thing that offers something to do",
+        short: "next to do",
         run: (shell) => {
             went(shell, true, (node) => (node.block?.offers.length ?? 0) > 0, "thing to do", false);
         },
@@ -317,6 +334,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the thing to do before the cursor: `[[`. */
     "item-previous": {
         says: "go to the thing to do before",
+        short: "to do before",
         run: (shell) => {
             went(shell, false, (node) => (node.block?.offers.length ?? 0) > 0, "thing to do", false);
         },
@@ -324,6 +342,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the next block that waits on the operator, opening what folds over it: `]a`. */
     "waiting-next": {
         says: "go to the next thing waiting on you",
+        short: "next waiting on you",
         run: (shell) => {
             went(shell, true, (node) => node.block?.standing === "waiting", "thing waiting on you", true);
         },
@@ -331,6 +350,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the thing waiting on the operator before the cursor: `[a`. */
     "waiting-previous": {
         says: "go to the thing waiting on you before",
+        short: "waiting before",
         run: (shell) => {
             went(shell, false, (node) => node.block?.standing === "waiting", "thing waiting on you", true);
         },
@@ -338,6 +358,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the next comment after the cursor, opening what folds over it: `]n`. */
     "comment-next": {
         says: "go to the next comment",
+        short: "next comment",
         run: (shell) => {
             jumped(shell, true);
         },
@@ -345,6 +366,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the comment before the cursor, opening what folds over it: `[n`. */
     "comment-previous": {
         says: "go to the comment before",
+        short: "comment before",
         run: (shell) => {
             jumped(shell, false);
         },
@@ -387,6 +409,7 @@ export const commands: Readonly<Record<string, Command>> = {
     },
     "open-all": {
         says: "open every fold",
+        short: "open all",
         run: (shell) => {
             shell.level(true);
         },
@@ -394,6 +417,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Close every fold, as `zM` does. */
     "close-all": {
         says: "close every fold",
+        short: "close all",
         run: (shell) => {
             shell.level(false);
         },
@@ -401,6 +425,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Open the next level of folds, as `zr` does: every fold whose kind's level is the shallowest still closed. */
     "open-more": {
         says: "open the next level of folds",
+        short: "open a level",
         run: (shell) => {
             const closed = levels(shell, false);
             if (closed.length > 0) {
@@ -411,6 +436,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Close the deepest level of folds open, as `zm` does. */
     "close-more": {
         says: "close the deepest level of folds open",
+        short: "close a level",
         run: (shell) => {
             const open = levels(shell, true);
             if (open.length > 0) {
