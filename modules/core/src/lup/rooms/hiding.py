@@ -341,7 +341,6 @@ class Search(Model):
                 if holding is None:
                     return 0
                 try:
-                    # lup: ignore("os-file-ops", why="pathlib has no call relative to a directory's descriptor, which is what keeps a link a room swaps in on the way from aiming the machine elsewhere")
                     seen = os.stat(path.name, dir_fd=holding, follow_symlinks=False)
                 except FileNotFoundError:
                     return 0
