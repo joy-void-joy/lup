@@ -117,7 +117,7 @@ def holding_of(changes: list[Change], plan: Plan | None) -> list[Change]:
     ]
 
 
-class Approvals(Part, machine=True, shared=True):
+class Approvals(Part, machine=True, shared=True, calls=[Trees]):
     """The machine's part keeping which commit of each project the operator approved to run, and what to ask them before another does."""
 
     records: Data

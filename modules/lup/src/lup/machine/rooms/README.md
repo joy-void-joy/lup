@@ -4,7 +4,7 @@ The container a session works in (`DESIGN.md`, *Who it's for*, *Defaults*): the 
 
 ## The image
 
-Arch Linux's image, pinned with the day of its archive its packages come from, as a project's containers' is, and every package the project's declaration selects. `Core.packages` holds the standard machine: the second lup's, which its sessions used for months, and what agents in rooms reached for and didn't find (`man`, `time`, `tmux`). Any module adds its own (`lup.Packages.of(lup.Package(name=…, why=…))`, the core's kinds, in `lup/core/running/packages.py`), and the plan carries them all, so the machine builds a room's image without loading the declaration. A definition is built once, tagged by its digest.
+Arch Linux's image, pinned with the day of its archive its packages come from, as a project's containers' is, and every package the project's declaration selects, with the package of each program a part run in the room declares (`Plan.roomed`). `Core.packages` holds the standard machine: the second lup's, which its sessions used for months, and what agents in rooms reached for and didn't find (`man`, `time`, `tmux`). Any module adds its own (`lup.Packages.of(lup.Package(name=…, why=…))`, the core's kinds, in `lup/core/running/packages.py`), and the plan carries them all, so the machine builds a room's image without loading the declaration. A definition is built once, tagged by its digest.
 
 ## What a room holds
 
@@ -19,6 +19,7 @@ Arch Linux's image, pinned with the day of its archive its packages come from, a
 - **git through lup:** the room's git configuration (`GIT_CONFIG_GLOBAL`, among the session's own files) sends each URL the repository's `config` gives a remote through `git-remote-lup`, on its `PATH` there too, so a push or a fetch is made with the operator's credentials by the project's `remote` part (`lup/remote/README.md`), and anything else is reached as nobody. The machine reads those URLs from `config`, which no room writes.
 - **The operator as who commits:** the same configuration names them, `user.name` and `user.email` as their own git reads them in the repository (its `config`, then theirs, `includeIf` among it), read by the machine as the room starts (`Rooms.identified`), since a room reads none of their configuration and git refuses a commit naming nobody. Set there rather than in the environment, so `git -c user.name=…` still overrides it.
 - **The room's directory of sockets** at `/run/lup`: the machine's, which says the room's calls are its session's agent's, and the session's holder's.
+- **The project's parts run in each session's room,** started by the room's first program from the worktree's own code in its environment, answering on the room's socket as the session's (`lup/core/running/README.md`, *A container*): what they keep in a field typed `Data` under a directory of the session's own among the project's rooms' own, kept across the room's restarts, and what lasts while it runs under `/run/lup/runtime`, in memory.
 - **The machine's network,** so a server started in a room opens in the operator's browser.
 
 ## What a room hides

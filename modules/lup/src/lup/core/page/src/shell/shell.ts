@@ -22,6 +22,7 @@ import { standings } from "./palette";
 import { framed } from "./frame";
 import { Outline } from "./outline";
 import { Panes } from "./panes";
+import { told } from "./ticking";
 import { said, say, Window } from "./window";
 
 /** Where views are read from and the draft is kept: the core, through the server, or the harness. */
@@ -490,16 +491,24 @@ export class Shell {
                 return false;
             }
             const start = offsetOf(node);
-            if (start < range.from || start > range.to) {
-                return false;
-            }
-            for (let at = node.parent; at !== null; at = at.parent) {
-                if (foldKind(at) !== null && !this.isOpen(at)) {
-                    return false;
-                }
-            }
-            return true;
+            return start >= range.from && start <= range.to && this.shows(node);
         });
+    }
+
+    /** Say whether `node` shows: whether no closed fold holds it. */
+    shows(node: Node): boolean {
+        return this.hiding(node) === null;
+    }
+
+    /** Return the outermost closed fold holding `node`, whose summary line is where it reads as; none where it shows. */
+    hiding(node: Node): Node | null {
+        let outermost: Node | null = null;
+        for (let at = node.parent; at !== null; at = at.parent) {
+            if (foldKind(at) !== null && !this.isOpen(at)) {
+                outermost = at;
+            }
+        }
+        return outermost;
     }
 
     /** Leave vim's visual mode, the cursor where it is. */
@@ -616,6 +625,34 @@ class Aside extends WidgetType {
     }
 }
 
+/** A span that ticks, drawn as it says now in place of what it said as its view was answered, in its tone. */
+class Ticks extends WidgetType {
+    constructor(
+        readonly text: string,
+        readonly className: string,
+        readonly colour: string | null,
+    ) {
+        super();
+    }
+
+    override eq(other: Ticks): boolean {
+        return other.text === this.text && other.className === this.className && other.colour === this.colour;
+    }
+
+    override toDOM(): HTMLElement {
+        const said = document.createElement("span");
+        said.className = this.className;
+        said.textContent = this.text;
+        if (this.colour !== null) {
+            said.style.color = `var(--lup-${this.colour})`;
+        }
+        return said;
+    }
+}
+
+/** How often, in milliseconds, what ticks is said again. */
+const TICK = 30_000;
+
 /** The shell an editor shows, for the keymap's commands to find it by its editor. */
 export const shells = Facet.define<Shell, Shell | null>({ combine: (values) => values[0] ?? null });
 
@@ -623,9 +660,14 @@ export const shells = Facet.define<Shell, Shell | null>({ combine: (values) => v
 const drawing = ViewPlugin.fromClass(
     class {
         decorations: DecorationSet;
+        /** What says again, every so often, what ticks: the time since a moment, as the page says it now. */
+        readonly #ticking: ReturnType<typeof setInterval>;
 
         constructor(view: EditorView) {
             this.decorations = this.drawn(view);
+            this.#ticking = setInterval(() => {
+                view.dispatch({ effects: redrawn.of(null) });
+            }, TICK);
         }
 
         update(update: ViewUpdate): void {
@@ -634,11 +676,16 @@ const drawing = ViewPlugin.fromClass(
             }
         }
 
+        destroy(): void {
+            clearInterval(this.#ticking);
+        }
+
         drawn(view: EditorView): DecorationSet {
             const shell = view.state.facet(shells);
             if (shell === null) {
                 return Decoration.none;
             }
+            const now = Date.now();
             const ranges: Range<Decoration>[] = [];
             const chosen = new Set(shell.chosen());
             // How each line of a file shows, by where it starts, worked out once for each file a line of is drawn.
@@ -726,7 +773,7 @@ const drawing = ViewPlugin.fromClass(
                     if (standing !== null) {
                         ranges.push(Decoration.widget({ widget: new Stands(standing), side: -1 }).range(line.from));
                     }
-                    const aside = start === line.from ? (node.block?.aside ?? []).map((span) => span.text).filter((text) => text !== "") : [];
+                    const aside = start === line.from ? (node.block?.aside ?? []).map((span) => told(span, now)).filter((text) => text !== "") : [];
                     if (aside.length > 0) {
                         ranges.push(Decoration.widget({ widget: new Aside(aside.join(" · ")), side: 1 }).range(line.to));
                     }
@@ -734,12 +781,21 @@ const drawing = ViewPlugin.fromClass(
                         node.block?.block === "line" ? node.block.spans : heading && node.block?.block === "fold" ? node.block.summary : [];
                     let at = line.from;
                     for (const span of spans) {
-                        if (span.text.length > 0) {
-                            const tone = shell.kinds.colour(span.tone ?? "plain");
-                            const weight = shell.kinds.weight(span.tone ?? "plain");
+                        const tone = shell.kinds.colour(span.tone ?? "plain");
+                        const weight = shell.kinds.weight(span.tone ?? "plain");
+                        const className = `lup-tone${weight === null ? "" : ` lup-${weight}`}`;
+                        if (span.ticking !== null) {
+                            // What ticks shows as it says now, over what it said as its view was answered.
+                            const widget = new Ticks(told(span, now), className, tone);
+                            ranges.push(
+                                span.text.length > 0
+                                    ? Decoration.replace({ widget }).range(at, at + span.text.length)
+                                    : Decoration.widget({ widget, side: 1 }).range(at),
+                            );
+                        } else if (span.text.length > 0) {
                             ranges.push(
                                 Decoration.mark({
-                                    class: `lup-tone${weight === null ? "" : ` lup-${weight}`}`,
+                                    class: className,
                                     attributes: tone === null ? {} : { style: `color: var(--lup-${tone})` },
                                 }).range(at, at + span.text.length),
                             );
@@ -782,7 +838,10 @@ export const look = EditorView.theme(
         ".lup-line": { paddingLeft: "calc(var(--lup-depth) * 2ch + 1ch)" },
         ".lup-summary": { color: "var(--lup-fold, var(--lup-fg))", fontWeight: "700" },
         ".lup-markdown": { color: "var(--lup-fold, var(--lup-fg))" },
-        ".lup-summary.lup-kind-party": {
+        // A party's band keeps its kind's colour however it stands, as the second lup's agents' banners did: how it
+        // stands is its glyph's and what its line says.
+        ".lup-line.lup-summary.lup-kind-party": {
+            color: "var(--lup-fold)",
             background: "color-mix(in srgb, var(--lup-fold) 14%, var(--lup-bg))",
             borderTop: "1px solid var(--lup-fold)",
             boxShadow: "inset 4px 0 0 var(--lup-fold)",
@@ -914,7 +973,9 @@ export const overview = EditorView.theme({
     ".lup-line.lup-summary": { fontWeight: "400" },
     ".lup-line.lup-summary:not(.lup-kind-party) .lup-bold": { fontWeight: "400" },
     ".lup-line.lup-stands-new, .lup-line.lup-stands-waiting, .lup-line.lup-stands-held": { background: "none", boxShadow: "none" },
-    ".lup-line.lup-summary.lup-kind-party": { background: "none", borderTop: "none", boxShadow: "none", fontWeight: "700" },
-    ".lup-line.lup-summary.lup-marked": { boxShadow: "inset 3px 0 0 var(--lup-border)", background: "var(--lup-float)" },
+    // Over the document's look, whichever of the two the page puts first: a party's row is no band, and a row the
+    // document shows on screen is barred, a party's too.
+    ".cm-line.lup-line.lup-summary.lup-kind-party": { color: "var(--lup-fold)", background: "none", borderTop: "none", boxShadow: "none", fontWeight: "700" },
+    ".cm-line.lup-line.lup-summary.lup-marked": { boxShadow: "inset 3px 0 0 var(--lup-border)", background: "var(--lup-float)" },
     ".cm-line.cm-activeLine": { background: "var(--lup-selection)" },
 });

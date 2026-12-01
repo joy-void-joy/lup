@@ -253,7 +253,7 @@ class Curled(Model, Got):
             raise OSError(message)
 
 
-class Rooms(Part, machine=True, shared=True):
+class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
     """The machine's part making each session's room: its image, its CLIs, its files and homes, and the container it runs in."""
 
     sessions: Data
@@ -378,9 +378,12 @@ class Rooms(Part, machine=True, shared=True):
                     root=room.worktree,
                     declaration=room.declaration,
                     repository=room.repository,
+                    session=room.session,
                     parts=room.serving,
                     listening=self.inside.sockets / "listening.sock",
                     calling=self.inside.calling(),
+                    data=made(rooms, "data", room.session),
+                    runtime=self.inside.sockets / "runtime",
                 ).model_dump_json(),
             ]
         )

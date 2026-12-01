@@ -559,7 +559,7 @@ def shown(rule: RuleInfo) -> str:
     )
 
 
-class Findings(Reading, room=True):
+class Findings(Reading):
     """What an agent is told of lup's rules, pyright and ruff right after each write, in their session's own room, on the worktree as it stands.
 
     It keeps, in memory for as long as the session's room runs, each written

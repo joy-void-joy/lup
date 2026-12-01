@@ -50,6 +50,36 @@ class Ticking(Model):
     first: str | None = None
     """What it says instead for its first minute, where that's other: `just in`."""
 
+    def saying(self, now: datetime) -> str:
+        """Return what it says at `now`, as the page says it then (`page/src/shell/ticking.ts`): what it says for its first minute where it says other, else its words with the time since its moment for `{}`.
+
+        >>> from datetime import UTC, timedelta
+        >>> since = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+        >>> Ticking(since=since, said="waiting {}").saying(since + timedelta(minutes=19))
+        'waiting 19m'
+        """
+        seconds = (now - self.since).total_seconds()
+        if self.first is not None and seconds < 60:
+            return self.first
+        # lup: ignore("string-replace", why="a template's one placeholder filled, as the page fills it, not text taken apart")
+        return self.said.replace("{}", passed(seconds))
+
+
+def passed(seconds: float) -> str:
+    """Say how long `seconds` is, as the page says a time since a moment: `3s`, `5m`, `2h`, `4d`.
+
+    >>> [passed(each) for each in [3, 300, 7200, 345600]]
+    ['3s', '5m', '2h', '4d']
+    """
+    whole = max(0, int(seconds))
+    if whole < 60:
+        return f"{whole}s"
+    if whole < 3600:
+        return f"{whole // 60}m"
+    if whole < 86400:
+        return f"{whole // 3600}h"
+    return f"{whole // 86400}d"
+
 
 class Gauge(Model):
     """How full what a span measures is: how much of it is used, of how much there is, as a context's tokens of its window."""
@@ -250,6 +280,19 @@ def spoken(spans: list[Span]) -> list[Run]:
     return [Run(text=each.text, tone=each.tone) for each in spans]
 
 
+class Referred(Model):
+    """Something a block's text cites, or where the block lives: how its text says it, the view showing it, and its block's id there, by which the page finds it where the document shows it (`gd`)."""
+
+    said: str = ""
+    """How the block's text cites it, `@12`; empty for where the block lives."""
+    viewing: Viewing
+    """The view showing it, which the page opens in its window where the
+    document doesn't show the block."""
+    block: str | None = None
+    """Its block's id in that view, which the page goes to where the document
+    shows it; none for the view whole."""
+
+
 class Shown(Model):
     """What every block has: the id its module keeps from one answer to the next, the version of what it shows, what it offers, and who a comment on it reaches.
 
@@ -284,6 +327,10 @@ class Shown(Model):
     while the cursor is in it: what names it and what it is, as a concern's
     @name or an item's number and kind, so its line says what it says alone.
     Its text form says it after its line."""
+    home: Referred | None = None
+    """Where it lives, one level up, which `gd` goes to with nothing cited
+    under the cursor: an item's concern, a concern's holder; none where it
+    lives nowhere else."""
     shows: ClassVar[dict[str, bool]] = {}
     """The fields saying what the block shows itself, apart from what's under
     it, each marked to include, which the version the core works out is a
@@ -387,6 +434,9 @@ class Markdown(Shown):
     the cursor's line is under, and its text form says each after its line. A
     comment says which of the block's lines it's on (`Commenting.line`), so its
     module knows what's cited there. None for a text cited whole."""
+    refers: list[Referred] = []
+    """What its text cites, each as it's written there, which `gd` follows from
+    a line saying it: an item, a concern, an agent."""
     macros: dict[str, str] = {}
     """The TeX macros its maths is drawn with, each name (`\\R`) to what it
     stands for (`\\mathbb{R}`), as a paper's preamble defines them; a comment
