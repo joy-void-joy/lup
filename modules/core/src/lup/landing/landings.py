@@ -124,6 +124,12 @@ class Landed(Model):
     at: datetime
     reviewed: Commit | None = None
     """The tip the operator said yes to, which `live` runs; none before."""
+    against: str | None = None
+    """Where it landed again on top of the tip the operator said yes to, the
+    tree git's own merge of that tip onto `onto` makes, conflict markers and
+    all, which its review is read against: what's new since their yes, a
+    conflict's resolution among it. None where its review is read against
+    `onto`, the whole branch."""
     picked: bool = True
     """Whether `live` runs it while it's on trial: the operator's toggle."""
     wanted: list[Wanted] = []
@@ -297,6 +303,19 @@ class OnTrial(Done, Effect):
 
     line: ClassVar[str] = "{branch} is on trial"
     branch: str
+
+
+class StaysOnTrial(Done, Effect):
+    """A branch landed again changing nothing beyond git's own merge of the integration branch into the tip the operator said yes to: on trial at its new tip, their yes carried over."""
+
+    line: ClassVar[str] = (
+        "{branch} landed again at {tip}, changing nothing beyond git's own merge "
+        "of {integration} into {reviewed}, which you said yes to: on trial at {tip}"
+    )
+    branch: str
+    tip: Commit
+    reviewed: Commit
+    integration: str
 
 
 class PutBack(Done, Effect):
@@ -497,6 +516,15 @@ class Landings(Part, machine=True, shared=True):
                 ),
                 None,
             )
+            reviewed = None if before is None else before.reviewed
+            against = (
+                await self.remerged(opening, onto, reviewed)
+                if reviewed is not None
+                and reviewed != tip
+                and await git.holds(reviewed, tip)
+                else None
+            )
+            carried = against == tree
             landed = Landed(
                 branch=landing.branch,
                 tip=tip,
@@ -506,10 +534,27 @@ class Landings(Part, machine=True, shared=True):
                 at=datetime.now(UTC),
                 deferrals=await deferred(git, onto, tip),
                 findings=[found for step in run.steps for found in step.findings],
-                reviewed=None if before is None else before.reviewed,
+                reviewed=tip if carried else reviewed,
+                against=None if carried else against,
                 picked=True if before is None else before.picked,
                 wanted=[] if before is None else before.wanted,
             )
+            if carried and before is not None and reviewed is not None:
+                landed = landed.model_copy(update={"item": before.item})
+                effect = await self.ran(project, trial.with_landing(landed))
+                stays = StaysOnTrial(
+                    branch=landing.branch,
+                    tip=tip,
+                    reviewed=reviewed,
+                    integration=trial.integration,
+                    **dict(effect),
+                )
+                await self.settled(project, before, stays)
+                filed = [
+                    await filed_as(project, each, landing.agent)
+                    for each in landed.findings
+                ]
+                return landed.model_copy(update={"filed": filed})
             if before is not None and before.item is not None:
                 await self.settled(project, before, f"landed again, at {tip}")
             posted = await Inboxes.post(
@@ -714,6 +759,22 @@ class Landings(Part, machine=True, shared=True):
                 [base] = await self.repository(opening).bases(tip, [dev])
                 return base
 
+    async def remerged(
+        self, opening: Opening, onto: Commit, reviewed: Commit
+    ) -> str | None:
+        """Return the tree git's own merge of `reviewed` onto `onto` makes, conflict markers and all, kept in the repository's store: what a branch landed again on top of the tip the operator said yes to is read against, so their review shows what's new since, a resolution among it. None where the two share no single base."""
+        async with apart(self.git, opening.common) as store:
+            bases = await store.repository.bases(reviewed, [onto])
+            if len(bases) != 1:
+                return None
+            [base] = bases
+            made = await store.store.merged(
+                await store.tree(base),
+                await store.tree(onto),
+                await store.tree(reviewed),
+            )
+            return await store.kept(made.tree)
+
     async def merged(
         self, opening: Opening, trial: Trial, landed: Landed, dev: Commit
     ) -> Commit:
@@ -913,7 +974,9 @@ class Landings(Part, machine=True, shared=True):
         """Show a landing's change, and how the gate went on its tip.
 
         What a step that tells said, then each file its tip changes since the
-        integration branch's tip it holds, read from each object's own bytes.
+        integration branch's commit it holds, read from each object's own bytes;
+        where it landed again on top of the tip you said yes to, only what's new
+        since, against git's own merge of that tip, a resolution among it.
         """
         del by
         trial = self.kept(naming.repository)
@@ -924,7 +987,12 @@ class Landings(Part, machine=True, shared=True):
             GateLayout(common=opening.common),
             keyed(await git.tree(landed.tip), opening.repository, opening.declaration),
         )
-        before = {str(each.path): each for each in await git.held(landed.onto)}
+        base = (
+            await git.held(landed.onto)
+            if landed.against is None
+            else await git.files(landed.against)
+        )
+        before = {str(each.path): each for each in base}
         after = {str(each.path): each for each in await git.held(landed.tip)}
         changed = sorted(
             path
@@ -941,9 +1009,23 @@ class Landings(Part, machine=True, shared=True):
             except UnicodeDecodeError:
                 return FileBytes(size=len(content))
 
+        since = (
+            []
+            if landed.against is None
+            else [
+                Line.of(
+                    "since",
+                    f"Since your yes at {landed.reviewed}: what it changes beyond "
+                    f"git's own merge of that tip with {trial.integration} at "
+                    f"{landed.onto}, a conflict's resolution among it.",
+                    "strong",
+                )
+            ]
+        )
         return Blocks.of(
             *gate_lines(run),
             *deferral_lines(landed.deferrals),
+            *since,
             *[
                 Diff(
                     id=path,

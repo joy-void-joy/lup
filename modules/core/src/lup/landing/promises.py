@@ -586,6 +586,87 @@ class LandingPromises(Part):
         assert Titled(title=Found().title) in filed
 
     @lup.promise
+    async def a_branch_landed_again_with_only_the_integration_branch_merged_in_stays_on_trial(
+        self, by: Testing
+    ) -> None:
+        """A branch on trial landed again with nothing on top of the tip the operator said yes to but a merge of the integration branch that git makes alone stays on trial at its new tip, their yes carried over: nothing waits on them, it's accepted as it stands, and its agent is told."""
+        agent = Agent.of("landing")
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            item = item_of(await landed(started, "feature", agent))
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            at.committed("dev", "other.txt", "other\n")
+            at.git("push", "--quiet", "origin", "dev")
+            at.git("checkout", "--quiet", "feature")
+            at.git("merge", "--quiet", "--no-edit", "dev")
+            await gated(started, at)
+            again = await landed(started, "feature", agent)
+            heard = await told(started, agent)
+            waits = await waiting(started)
+            accepted = await started.run(
+                "landing", "accept", Naming(branch="feature"), Operator()
+            )
+            after = at.remote_file("dev", "feature.txt")
+        assert isinstance(again, Accepted)
+        assert item_of(again) == item
+        assert item not in waits
+        assert any("feature" in each for each in heard)
+        assert isinstance(accepted, Accepted)
+        assert after == "feature"
+
+    @lup.promise
+    async def a_branch_landed_again_after_a_conflict_is_reviewed_for_its_resolution_alone(
+        self, by: Testing
+    ) -> None:
+        """A branch on trial landed again with the integration branch merged in by hand, a conflict resolved, waits on the operator's review of what's new since their yes alone, read against git's own merge of the tip they said yes to: the resolution, not the files it changed before."""
+        agent = Agent.of("landing")
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            at.committed("feature", "README.md", "feature\n")
+            await gated(started, at)
+            assert isinstance(await landed(started, "feature", agent), Accepted)
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            at.committed("dev", "README.md", "dev\n")
+            at.git("push", "--quiet", "origin", "dev")
+            at.git("checkout", "--quiet", "feature")
+            lup.programs.run(
+                "git", *at.who, "merge", "--quiet", "dev", cwd=at.project, checked=False
+            )
+            (at.project / "README.md").write_text("feature and dev\n")
+            at.git("add", "README.md")
+            at.git("commit", "--quiet", "--no-edit")
+            await gated(started, at)
+            again = await landed(started, "feature", agent)
+            unreviewed = await started.run(
+                "landing", "accept", Naming(branch="feature"), Operator()
+            )
+            reviewed = await started.view(
+                "landing", "review", Naming(branch="feature"), Operator()
+            )
+            said = await started.run(
+                "landing", "yes", reviewing(at, "feature"), Operator()
+            )
+            accepted = await started.run(
+                "landing", "accept", Naming(branch="feature"), Operator()
+            )
+            after = at.remote_file("dev", "README.md")
+        assert isinstance(again, Accepted)
+        assert isinstance(unreviewed, Refused)
+        assert isinstance(reviewed, Accepted)
+        assert isinstance(reviewed.output, Blocks)
+        paths = [each.path for each in reviewed.output.blocks if isinstance(each, Diff)]
+        assert "README.md" in paths
+        assert "feature.txt" not in paths
+        assert isinstance(said, Accepted)
+        assert isinstance(accepted, Accepted)
+        assert after == "feature and dev"
+
+    @lup.promise
     async def a_yes_is_to_the_tip_whose_review_was_read(self, by: Testing) -> None:
         """A yes names the tip whose review the operator read: where the branch landed again since, at a tip they haven't read, it's refused and nothing of the tip it landed at since runs."""
         agent = Agent.of("landing")

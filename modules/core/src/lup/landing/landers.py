@@ -69,10 +69,17 @@ class Landers(Part):
         changed = (
             "\n\nThe `# lup: defer` comments it changes:" if landed.deferrals else ""
         )
+        stands = (
+            f"{landed.branch} at {landed.tip} stays on trial, the operator's yes "
+            "carried over: it changes nothing beyond git's own merge of the "
+            "integration branch into the tip they said yes to."
+            if landed.reviewed == landed.tip
+            else f"{landed.branch} at {landed.tip} waits on the operator's review. "
+            "Their answer reaches you as a message: a yes puts it on trial, a "
+            "comment is theirs to you."
+        )
         return (
-            f"{landed.branch} at {landed.tip} waits on the operator's review. Their "
-            "answer reaches you as a message: a yes puts it on trial, a comment "
-            "is theirs to you. A commit you add from here lands with your next "
+            f"{stands} A commit you add from here lands with your next "
             f"`land`.{changed}{deferrals}"
             + "".join(f"\n\n{each}" for each in landed.filed)
         )
