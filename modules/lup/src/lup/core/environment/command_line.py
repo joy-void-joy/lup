@@ -5,7 +5,10 @@ this process at the first call, each as their container answers it
 (`lup.core.environment.running.container.answered`), by the party whoever made it
 names. It starts the parts that hold nothing and those whose every secret is
 given; a call to another is refused, saying which secret it needs or that it
-runs apart, on the operator's machine.
+runs apart, on the operator's machine. A service a part started here calls on
+one that isn't goes through `beyond`, where it's given: `lup`'s commands run
+where they're typed carry it to lup's program on the operator's machine,
+through the socket `lup` calls it on, as a container's do (`Outward`).
 
 `main` is `lup`, over the declaration of the worktree it runs in, with its
 layers. `command_line(name, *modules)` makes a project's own command: its
@@ -37,10 +40,11 @@ from lup.core.doors.command import CommandDoor
 from lup.core.doors.door import Rejection, served
 from lup.core.doors.parties import Operator
 from lup.core.doors.parts import Runs, variable
+from lup.core.doors.service import Carrier
 from lup.core.environment.declaration import Resolved, read, resolve
 from lup.core.environment.doors import Running
 from lup.core.environment.running.calling import Calling
-from lup.core.environment.running.container import REPLIES, answered
+from lup.core.environment.running.container import REPLIES, Outward, answered
 from lup.core.environment.running.loader import Loader, LoaderError, Places
 from lup.core.environment.running.planning import plan_of
 from lup.core.environment.running.programs import Local
@@ -108,6 +112,12 @@ class InProcess(MutableModel, Answerer, arbitrary_types_allowed=True):
     """The modules whose methods it offers, by name: those a project's own
     command is given, never the core's, which are lup's development side; none
     for every module the project resolves to, as `lup` offers them."""
+    beyond: Carrier | None = None
+    """What carries a service's call, made by a part started here, to a part
+    that isn't: lup's program on the operator's machine, through the socket
+    `lup` calls it on, which says who the call is by, as it does for a
+    container's (`Outward`); none where `lup` reaches no such program, and the
+    call is refused."""
 
     async def offered(self) -> Offered:
         """Return who the calls are by, and the project's plan, of the modules it offers alone."""
@@ -168,7 +178,11 @@ class InProcess(MutableModel, Answerer, arbitrary_types_allowed=True):
             return Declined(rejection=rejection)
         if self.running is None:
             self.running = await self.resolved.doors.started(
-                self.repository, self.secrets, only=self.startable(), runs=self.runs
+                self.repository,
+                self.secrets,
+                only=self.startable(),
+                beyond=self.beyond,
+                runs=self.runs,
             )
         made = call.model_copy(update={"by": self.by})
         text = await answered(
@@ -365,6 +379,7 @@ def main() -> None:
                     resolved=resolve(read(found, machine()).project),
                     repository=found.main.name,
                     runs=Local(),
+                    beyond=Outward(calling=calling),
                 )
 
             ran(
