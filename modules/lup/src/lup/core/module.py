@@ -7,6 +7,8 @@ from lup.core.command_line.promises import CommandLinePromises
 from lup.core.declaration.module import Module
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
 from lup.core.declaration.promises import DeclarationPromises, ProfilesPromises
+from lup.core.docs.part import Reading
+from lup.core.docs.promises import DocsPromises
 from lup.core.doors.parts import Parts
 from lup.core.doors.promises import DoorsPromises, EventsPromises, PartsPromises
 from lup.core.lifecycle.part import Lifecycle
@@ -82,6 +84,8 @@ class Core(Module):
         SetupPromises,
         Lifecycle,
         LifecyclePromises,
+        Reading,
+        DocsPromises,
     )
     requires: ClassVar[list[type[Module]]] = [Inbox]
     tones: Tones = Tones.of(*SHELL_TONES)

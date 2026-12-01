@@ -175,10 +175,11 @@ ignore = ["lup_project.py"]
 
 [tool.pytest]
 # lup's own declaration, whose modules' promises lup's plugin checks, and the
-# modules' sources, so `--doctest-modules` runs their docstring examples.
+# modules' sources, so `--doctest-modules` runs their docstring examples and
+# `--doctest-glob` the examples of each package's guides (`lup docs docs`).
 testpaths = ["lup_declaration.py", "modules/*/src"]
 # `importlib` lets two modules' tests share a file name.
-addopts = ["--doctest-modules", "--import-mode=importlib"]
+addopts = ["--doctest-modules", "--doctest-glob=*.md", "--import-mode=importlib"]
 # How long a check may take is lup's plugin's guard's to say: one stuck or past
 # its ceiling of the processor's time fails, one slow is listed to fix, and
 # none is failed by the clock alone, which a loaded machine moves

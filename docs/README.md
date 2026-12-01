@@ -2,6 +2,8 @@
 
 Each describes a module as it's built: what it's for, how to use it, and the reasons that aren't obvious. What lup is meant to be is `DESIGN.md`.
 
+`lup docs <package>` shows a package's page, read from its code: what the package says it's for, then everything it offers, each by its docstring's first line. `lup docs lup` lists lup's packages, and `lup docs docs documenting-a-package` says how a page is written.
+
 - `field-notes.md`: what was measured or read from a runtime's source, with its version and date.
 
 Each module's doc is in its directory:
