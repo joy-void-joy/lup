@@ -53,6 +53,8 @@ The inbox is a module of its own, `Inbox` (`lup.inbox.module`), typed `lup inbox
 - `waiting`: what waits on the operator;
 - `cited`: what's cited, `@12`, `@agent`, `@pile/path`, laid out as the views above lay it out, with what it offers under each verb: what `lup <verb> <thing>` reads before it runs the offer (`lup/command_line/README.md`, *Verbs*).
 
+In a buffer and in a concern, what the operator has cleared or declined is set aside at the end, in one fold of the `cleared` kind saying how many, closed, so it leaves its place as soon as its view is read again and stays one key away; something new in it brings it back out.
+
 An item's text is one block, each of its parts anchored at its first line by its id (`Markdown.anchors`, `lup/shell/README.md`), so a comment can run over several, and `]]` goes from item to item rather than through their paragraphs; what it says beyond its text is a block each, offering a comment on that part. `part_blocks` lays out a part alone, offering a comment on it and nothing else, since what's done to an item is done to it whole.
 
 An item of a module's own kind is laid out as its kind says: under its words, a fold of the kind's choosing, opening on the module's view, and each of its blocks offers the module's commands beside a comment.
