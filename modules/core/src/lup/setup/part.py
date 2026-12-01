@@ -28,6 +28,7 @@ from lup.doors.parts import Checked, Finished, Part, Parts, Program
 from lup.programs.git import Git
 from lup.running.plan import CORE, typed
 from lup.setup.skeleton import Skeleton, declared
+from lup.setup.templates import EMPTY, Laid, Template, Templates
 from lup.types import Model
 lazy from lup.hosting.module import Hosting
 
@@ -35,23 +36,43 @@ if TYPE_CHECKING:
     from lup.doors.door import Method
 
 
+def ignoring(root: Path, lines: list[str]) -> None:
+    """Add each of `lines` to the `.gitignore` at `root` where it isn't there already, making the file where there's none."""
+    ignore = root / ".gitignore"
+    held = ignore.read_text() if ignore.is_file() else ""
+    adding = [each for each in lines if each not in held.splitlines()]
+    if not adding:
+        return
+    ended = held if not held or held.endswith("\n") else f"{held}\n"
+    ignore.write_text(ended + "".join(f"{each}\n" for each in adding))
+
+
 class Initializing(Model):
-    """Where to set lup up: a repository that exists."""
+    """Where to set lup up: a repository that exists, and the template laid in it, where one is."""
 
     directory: Path = Path()
     """A directory in the repository's worktree, whose root lup is set up at:
     where `lup` is typed, unless given."""
+    template: str | None = None
+    """The template laid in the repository, by its name among those the core
+    offers (`Core.templates`): `empty` makes a module of its own named after
+    the worktree's root. None lays nothing but the declaration."""
 
 
 class Making(Model):
-    """A project to make, set up for lup, with a module of its own."""
+    """A project to make, set up for lup, from a template."""
 
     name: str
-    """Its name: its directory's, made in `directory`, its own module's, and,
-    each `-` a `_`, its package's; lowercase letters and digits, words joined
-    by `-` (`ProjectName`), which the command holds it to."""
+    """Its name: its directory's, made in `directory`, and its workspace's;
+    from `empty`, its own module's too, and, each `-` a `_`, its package's;
+    lowercase letters and digits, words joined by `-` (`ProjectName`), which
+    the command holds it to."""
     directory: Path = Path()
     """Where its directory is made: where `lup` is typed, unless given."""
+    template: str = EMPTY.name
+    """The template it starts from, by its name among those the core offers
+    (`Core.templates`): `empty`, a module of its own named after it, unless
+    given."""
 
 
 class Missing(Done):
@@ -81,8 +102,9 @@ class SetUp(Done):
     """The declaration written."""
     dependency: str
     """The requirement the project depends on lup's core by, which uv added."""
-    module: Path | None = None
-    """The directory of the module of the project's own made, where one was."""
+    modules: list[Path] = []
+    """The directories of the project's own modules its template laid, each a
+    member of its workspace."""
     missing: list[Missing] = []
     """The programs lup's other parts run that aren't there, or not at a
     version they take, each saying why and how to install it: none of them
@@ -146,17 +168,28 @@ class Setup(Part):
     """The repository lup's core is pinned from, at the commit installed."""
     within: str = "modules/core"
     """The core's directory in that repository."""
+    ignored: list[str] = [".venv/", "__pycache__/"]
+    """What a new project's `.gitignore` holds, beside what its template adds:
+    its environment, and Python's bytecode."""
 
     @lup.command
     async def init(self, initializing: Initializing, by: Operator) -> SetUp:
         """Set up the repository you're in for lup.
 
         It writes its declaration of lup's default modules, and adds lup's core
-        as its dependency, through uv. Refuse where git or uv is missing, where the directory is in no git
-        worktree, or where a declaration is there already, which it never
+        as its dependency, through uv; given a template, it lays the template
+        in the repository too, its declaration selecting the template's
+        modules. Refuse where git or uv is missing, where the directory is in no
+        git worktree, where the template isn't one the core offers, or where a
+        declaration or a file the template lays is there already, which it never
         overwrites: nothing is written then.
         """
         del by
+        template = (
+            None
+            if initializing.template is None
+            else self.templated(initializing.template)
+        )
         layout = await RepositoryLayout.found(initializing.directory, self.git)
         if layout is None:
             message = (
@@ -170,28 +203,28 @@ class Setup(Part):
                 "declaration"
             )
             raise RefusedError(message)
-        return await self.prepared(layout, None)
+        laid = None if template is None else self.laid(template, layout.root.name)
+        done = await self.prepared(layout, laid)
+        if laid is not None:
+            await self.joined(layout.root, laid)
+        return done
 
     @lup.command
     async def new(self, making: Making, by: Operator) -> Made:
-        """Make a project set up for lup, with a module of its own.
+        """Make a project set up for lup, from a template.
 
         Its directory, a git repository and a uv workspace, what `init` writes,
-        and a module of its own, which its declaration selects. Refuse where git or uv is missing, where the directory is there
-        already, or where the name would shadow a command of lup's or a
-        package Python finds: nothing is written then. Where a step fails
-        after, the directory it made is removed.
+        and what its template lays, `empty`'s module of its own unless another
+        is named, which its declaration selects. Refuse where git or uv is
+        missing, where the template isn't one the core offers, where the
+        directory is there already, or where the name would shadow a command of
+        lup's or a package Python finds: nothing is written then. Where a step
+        fails after, the directory it made is removed.
         """
         del by
-        try:
-            own = Skeleton(name=making.name, requires=self.requires())
-        except ValidationError as unnamed:
-            message = (
-                f"`{making.name}` isn't a project's name: lowercase letters and "
-                "digits, words joined by `-`, starting with a letter"
-            )
-            raise RefusedError(message) from unnamed
-        self.named(own)
+        template = self.templated(making.template)
+        own = self.own(making.name)
+        laid = self.laid(template, own.name)
         root = (making.directory / making.name).absolute()
         if root.exists():
             message = f"{root} is there already: `lup init` sets up a repository there"
@@ -199,15 +232,45 @@ class Setup(Part):
         root.mkdir(parents=True)
         kept = False
         try:
-            done = await self.built(root, own)
+            done = await self.built(root, own, laid)
             kept = True
         finally:
             if not kept:
                 shutil.rmtree(root, ignore_errors=True)
         return done
 
-    async def built(self, root: Path, own: Skeleton) -> Made:
-        """Make the project at `root`, its directory made, with `own` as its module."""
+    def templated(self, name: str) -> Template:
+        """Return the template named `name` among those the core offers (`Core.templates`), refusing one that isn't, saying which are."""
+        offered = self.module.held(Templates)
+        template = next((each for each in offered if each.name == name), None)
+        if template is None:
+            names = ", ".join(f"`{each.name}`" for each in offered)
+            message = f"`{name}` isn't a template lup offers: {names}"
+            raise RefusedError(message)
+        return template
+
+    def own(self, name: str) -> Skeleton:
+        """Return a module of the project's own named `name`, refusing a name a project can't take."""
+        try:
+            return Skeleton(name=name, requires=self.requires())
+        except ValidationError as unnamed:
+            message = (
+                f"`{name}` isn't a project's name: lowercase letters and "
+                "digits, words joined by `-`, starting with a letter"
+            )
+            raise RefusedError(message) from unnamed
+
+    def laid(self, template: Template, name: str) -> Laid:
+        """Return what `template` lays in a project named `name`: its tree copied as it is, or a module of the project's own named after it, refusing a name that module can't take."""
+        tree = template.tree()
+        if tree is not None:
+            return Laid.copied(template, tree)
+        own = self.own(name)
+        self.named(own)
+        return Laid.written(own)
+
+    async def built(self, root: Path, own: Skeleton, laid: Laid) -> Made:
+        """Make the project named after `own` at `root`, its directory made, laying `laid` in it."""
         await Git.initialised(root, self.git)
         self.succeeded(
             await self.uv.ran(
@@ -221,25 +284,38 @@ class Setup(Part):
             ),
             "uv init",
         )
-        for path, text in own.files().items():
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(text)
-        (root / ".gitignore").write_text(".venv/\n__pycache__/\n")
-        done = await self.prepared(RepositoryLayout(root=root, main=root), own)
-        member = await self.added(root, "--workspace", f"./{own.directory()}")
-        self.succeeded(member, "uv add")
+        ignoring(root, self.ignored)
+        done = await self.prepared(RepositoryLayout(root=root, main=root), laid)
+        await self.joined(root, laid)
+        return Made.model_validate(done.model_dump())
+
+    async def joined(self, root: Path, laid: Laid) -> None:
+        """Make each of `laid`'s modules a member of the uv workspace at `root`, and add what checking their promises needs to its dev group."""
+        if not laid.modules:
+            return
+        members = [f"./{each}" for each in laid.modules]
+        self.succeeded(await self.added(root, "--workspace", *members), "uv add")
         # lup: defer(issue=14, why="lup's harness imports the dashboard's server, so checking promises takes the `dashboard` extra beside `environment`, which says it's what checking promises needs, until the harness imports it only where a promise opens a dashboard")
         checking = await self.added(
             root, "--dev", "pytest", "lup-core[environment,dashboard]"
         )
         self.succeeded(checking, "uv add")
-        return Made.model_validate(
-            {**done.model_dump(), "module": root / own.directory()}
-        )
 
-    async def prepared(self, layout: RepositoryLayout, own: Skeleton | None) -> SetUp:
-        """Write what `init` writes in `layout`'s worktree: lup's core as its dependency, first, where uv can refuse it, then its declaration, selecting `own` where given."""
+    async def prepared(self, layout: RepositoryLayout, laid: Laid | None) -> SetUp:
+        """Write what `init` writes in `layout`'s worktree: lup's core as its dependency, first, where uv can refuse it, then what `laid` lays, where given, and the declaration, `laid`'s or one of lup's default modules.
+
+        Refuse, with nothing written, where a file `laid` lays is there
+        already.
+        """
         root = layout.root
+        if laid is not None:
+            there = [str(each) for each in laid.files if (root / each).exists()]
+            if there:
+                message = (
+                    f"{', '.join(there)} in {root} is there already, and lup never "
+                    "overwrites a file of a repository it sets up"
+                )
+                raise RefusedError(message)
         dependency = await self.pinned()
         begun = False
         if not layout.pyproject.exists():
@@ -260,11 +336,21 @@ class Setup(Part):
             if begun:
                 layout.pyproject.unlink(missing_ok=True)
             self.succeeded(added, "uv add")
-        layout.declaration.write_text(declared(own))
+        if laid is None:
+            layout.declaration.write_text(declared(None))
+            modules: list[Path] = []
+        else:
+            for path, held in laid.files.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_bytes(held)
+            ignoring(root, laid.ignored)
+            layout.declaration.write_text(laid.declaration)
+            modules = [root / each for each in laid.modules]
         return SetUp(
             root=root,
             declaration=layout.declaration,
             dependency=dependency,
+            modules=modules,
             missing=[
                 Missing(name=each.name, why=each.why) for each in await self.wanting()
             ],

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 import lup
-from lup import Model, Operator, Part, Project
+from lup import Model, Modules, Operator, Part, Project, Template, Templates
 from lup.testing import (
     Accepted,
     Answering,
@@ -25,6 +25,7 @@ from lup.testing import (
     Scripted,
     Testing,
 )
+lazy from lup import Core
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -45,7 +46,7 @@ class Done(Model):
     root: Path
     declaration: Path
     dependency: str
-    module: Path | None = None
+    modules: list[Path] = []
     missing: list[Missing] = []
 
 
@@ -65,10 +66,10 @@ def standing(lacking: str | None = None) -> dict[str, RealGit | Scripted]:
 
 
 @contextmanager
-def repository() -> Generator[Path]:
-    """Hold a git repository of its own, made in a temporary directory, for as long as the block runs, and give its root, its links resolved, as git names it."""
+def repository(named: str = "") -> Generator[Path]:
+    """Hold a git repository of its own, made in a temporary directory, or in a directory `named` there, for as long as the block runs, and give its root, its links resolved, as git names it."""
     with tempfile.TemporaryDirectory() as made:
-        yield GIT.made(Path(made).resolve())
+        yield GIT.made(Path(made).resolve() / named)
 
 
 def head() -> str:
@@ -111,6 +112,47 @@ def importable(source: Path) -> Generator[None]:
         ]
         for name in imported:
             del sys.modules[name]
+
+
+def grove(tree: Path, own: bytes) -> Template:
+    """Lay out a template at `tree` and return it, copied from there: a module of its own, `grove`, its declaration selecting it, a `.gitignore`, a file of its own holding `own`, and Python's bytecode beside its module."""
+    laid = {
+        "lup_project.py": (
+            b"from lup import Modules, Project\n\nfrom grove import Grove\n\n"
+            b"project = Project(modules=Modules.default().add(Grove()))\n"
+        ),
+        "modules/grove/pyproject.toml": b'[project]\nname = "grove"\nversion = "0.1.0"\n',
+        "modules/grove/src/grove/__init__.py": (
+            b'from lup import Module\n\n\nclass Grove(Module):\n    """Trees in rows."""\n\n'
+            b'    name = "grove"\n'
+        ),
+        ".gitignore": b"*.pdf\n\n.lake/\n",
+        "rows/first.txt": own,
+        "modules/grove/src/grove/__pycache__/__init__.cpython-315.pyc": b"\x00",
+    }
+    for path, held in laid.items():
+        (tree / path).parent.mkdir(parents=True, exist_ok=True)
+        (tree / path).write_bytes(held)
+    return Template(name="grove", description="trees in rows", copied=tree)
+
+
+def offering(template: Template) -> Project:
+    """Return lup's default modules, the core offering `template` beside its own."""
+    return Project(
+        modules=Modules.default().edit(
+            Core(templates=Templates.default().add(template)),
+            why="a template the promise lays out",
+        )
+    )
+
+
+def tree(root: Path) -> dict[Path, bytes]:
+    """Return each file under `root` but git's, by its path from there, with what it holds."""
+    return {
+        each.relative_to(root): each.read_bytes()
+        for each in root.rglob("*")
+        if each.is_file() and ".git" not in each.relative_to(root).parts
+    }
 
 
 class SetupPromises(Part):
@@ -218,13 +260,13 @@ class SetupPromises(Part):
             done = Done.model_validate_json(answered.answer())
             project = Path(made) / "orchard"
             assert done.root == project
-            assert done.module is not None
-            assert done.module.is_relative_to(project)
+            [module] = done.modules
+            assert module.is_relative_to(project)
             for each in project.rglob("*.py"):
                 compile(each.read_text(), str(each), "exec")
             for each in project.rglob("*.toml"):
                 tomllib.loads(each.read_text())
-            with importable(done.module / "src"):
+            with importable(module / "src"):
                 declared = await by.started(
                     Repository(declaration=done.declaration.read_text())
                 )
@@ -232,7 +274,7 @@ class SetupPromises(Part):
             assert GIT.git("rev-parse", "--show-toplevel", cwd=project) == str(
                 project.resolve()
             )
-            member = f"./{done.module.relative_to(project)}"
+            member = f"./{module.relative_to(project)}"
             assert member in added(started.ran("uv"))
 
     @lup.promise
@@ -247,3 +289,97 @@ class SetupPromises(Part):
             assert entries(Path(made)) == []
             assert started.ran("git") == []
             assert started.ran("uv") == []
+
+    @lup.promise
+    async def new_refuses_a_template_it_doesnt_offer(self, by: Testing) -> None:
+        """`lup new` from a template the core doesn't offer refuses, with nothing run or written."""
+        with tempfile.TemporaryDirectory() as made:
+            started = await by.started(Project(), programs=standing())
+            given = {"name": "orchard", "directory": made, "template": "grove"}
+            answered = await started.run("core", "new", given, Operator())
+            assert isinstance(answered, Refused)
+            assert entries(Path(made)) == []
+            assert started.ran("git") == []
+            assert started.ran("uv") == []
+
+    @lup.promise
+    async def new_lays_a_templates_tree_as_it_is(self, by: Testing) -> None:
+        """`lup new` from a template laid out as a project lays it as it is, every file byte for byte but Python's bytecode, its declaration selecting its modules, each a member of the project's workspace, and its `.gitignore`'s lines among the project's."""
+        own = by.any(bytes)
+        with (
+            tempfile.TemporaryDirectory() as made,
+            tempfile.TemporaryDirectory() as kept,
+        ):
+            template = grove(Path(kept), own)
+            started = await by.started(offering(template), programs=standing())
+            given = {"name": "orchard", "directory": made, "template": "grove"}
+            answered = await started.run("core", "new", given, Operator())
+            assert isinstance(answered, Accepted)
+            done = Done.model_validate_json(answered.answer())
+            project = Path(made) / "orchard"
+            laid = tree(project)
+            assert laid[Path("rows/first.txt")] == own
+            assert all(
+                laid[path] == held
+                for path, held in tree(Path(kept)).items()
+                if "__pycache__" not in path.parts and path.name != ".gitignore"
+            )
+            assert not any("__pycache__" in each.parts for each in laid)
+            ignored = (project / ".gitignore").read_text().splitlines()
+            assert all(each in ignored for each in ["*.pdf", ".lake/"])
+            assert done.modules == [project / "modules" / "grove"]
+            with importable(project / "modules" / "grove" / "src"):
+                declared = await by.started(
+                    Repository(declaration=done.declaration.read_text())
+                )
+            assert "grove" in [each.name for each in declared.modules]
+            assert "./modules/grove" in added(started.ran("uv"))
+
+    @lup.promise
+    async def init_lays_a_template_beside_what_is_there(self, by: Testing) -> None:
+        """`lup init` given a template lays it in the repository, adding its `.gitignore`'s lines to the one there, its declaration selecting its modules; and where a file it lays is there already, refuses, with nothing written or run."""
+        clashing = by.any(bool)
+        with repository() as root, tempfile.TemporaryDirectory() as kept:
+            template = grove(Path(kept), b"rows")
+            (root / ".gitignore").write_text("build/\n")
+            if clashing:
+                (root / "rows").mkdir()
+                (root / "rows" / "first.txt").write_text("mine")
+            before = tree(root)
+            started = await by.started(offering(template), programs=standing())
+            given = {"directory": str(root), "template": "grove"}
+            answered = await started.run("core", "init", given, Operator())
+            if clashing:
+                assert isinstance(answered, Refused)
+                assert tree(root) == before
+                assert started.ran("uv") == []
+                return
+            assert isinstance(answered, Accepted)
+            done = Done.model_validate_json(answered.answer())
+            assert (root / "rows" / "first.txt").read_bytes() == b"rows"
+            ignored = (root / ".gitignore").read_text().splitlines()
+            assert all(each in ignored for each in ["build/", "*.pdf", ".lake/"])
+            assert done.modules == [root / "modules" / "grove"]
+            with importable(root / "modules" / "grove" / "src"):
+                declared = await by.started(
+                    Repository(declaration=done.declaration.read_text())
+                )
+            assert "grove" in [each.name for each in declared.modules]
+
+    @lup.promise
+    async def init_from_empty_names_its_module_after_the_worktree(
+        self, by: Testing
+    ) -> None:
+        """`lup init` from `empty` makes a module of the repository's own, named after its worktree's root, which its declaration selects."""
+        with repository("orchard") as root:
+            started = await by.started(Project(), programs=standing())
+            given = {"directory": str(root), "template": "empty"}
+            answered = await started.run("core", "init", given, Operator())
+            assert isinstance(answered, Accepted)
+            done = Done.model_validate_json(answered.answer())
+            [module] = done.modules
+            with importable(module / "src"):
+                declared = await by.started(
+                    Repository(declaration=done.declaration.read_text())
+                )
+            assert "orchard" in [each.name for each in declared.modules]
