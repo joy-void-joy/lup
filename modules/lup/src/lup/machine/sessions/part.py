@@ -492,6 +492,7 @@ class Sessions(
                 serving=[
                     each.named() for each in located.opened.plan.served_in(room)
                 ],
+                code=None if room.side == "dev" else located.opened.root,
                 kept=Kept(data=self.module.rooms_keep)
                 if self.module.rooms_keep is not None
                 else Kept(),

@@ -34,6 +34,7 @@ from lup.core.runtimes.runtime import Begin, Bridge, Fetched, Got, Placed, Runti
 from lup.core.types import Model
 from lup.machine.carrying import Carrying, Naming
 from lup.machine.containers import Bind, Containers, Image, Named, Once, Spec, imported
+from lup.machine.rooms.environments import environment
 from lup.machine.rooms.environments import launcher as placing
 from lup.machine.rooms.hiding import Found, Search, hidden
 from lup.machine.rooms.layout import InRoom, Kept, digest
@@ -72,6 +73,11 @@ class RoomFor(Model):
     history, each account's logins."""
     serving: list[str] = []
     """The parts run in the room, each `module.Part`: none starts nothing."""
+    code: Path | None = None
+    """The project's tree the room's parts run from, written out on the
+    machine and mounted read-only at its own path: the commit the project
+    runs, for a session on its project side. None runs them from the
+    worktree's own code, as on the dev side."""
     held: bool = True
     """Whether lup holds it over its input and output; a terminal's otherwise."""
 
@@ -343,13 +349,23 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
             interpreters=interpreters,
             hiding=[*found.files, *found.unlisted, *found.environments],
         )
+        code = (
+            []
+            if room.code is None or not room.serving
+            else [
+                "--code",
+                str(room.code),
+                "--environment",
+                str(environment(environments, room.code)),
+            ]
+        )
         serving = (
             []
             if not room.serving
             else [
                 "--serving",
                 Start(
-                    root=room.worktree,
+                    root=room.worktree if room.code is None else room.code,
                     declaration=room.declaration,
                     repository=room.repository,
                     session=room.session,
@@ -369,6 +385,7 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
             "--sync",
             str(home / "sync.log"),
             *serving,
+            *code,
             str(self.inside.holder()),
             "--",
             *prepared.command,
@@ -386,6 +403,7 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
                 else []
             ),
             Bind(source=history, read_only=False),
+            *([] if room.code is None else [Bind(source=room.code)]),
         ]
         started = spec.model_copy(
             update={
