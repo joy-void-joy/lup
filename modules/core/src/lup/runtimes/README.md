@@ -9,6 +9,8 @@ A runtime (`Runtime`, `runtime.py`) is five interfaces its own classes fill (`cl
 - **`Channel`:** where the newest CLI is fetched from, each checked against its vendor's checksum, the fetching its caller's (`Got`), so no code here reaches the network.
 - **`Records`:** how its records of each conversation are read (below).
 
+Beside them, a runtime says two facts of its own: the most guidance it takes at a session's start (`ceiling`), and whether it tells a session of each of their subagents' ends itself, starting a turn of an idle one with what the subagent last said (`tells_subagent_ends`): Claude Code does, Codex doesn't, so lup does it there (`lup/inbox/README.md`, *Where each stands*; `docs/field-notes.md`, *A Codex subagent's turns*).
+
 No SDK holds either runtime: both SDKs start the CLI on a pipe, which another process of the operator's can reopen through `/proc` and type into, so lup speaks both protocols itself, reading only what it needs and leaving what it doesn't know (`docs/field-notes.md`, *A session held with no terminal*). What each runtime's settings rest on is in its module's docstring.
 
 ## Records

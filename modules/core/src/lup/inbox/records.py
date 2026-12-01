@@ -258,6 +258,9 @@ class AgentEnd(Item):
     kind: str = "inbox:agent-end"
     agent: int
     """The key of the agent who ended."""
+    wakes: bool = True
+    """Whether it wakes whoever it's for where they're idle: not where the
+    ended agent's runtime tells them of the end itself."""
 
 
 class Outcome(Item):
