@@ -387,6 +387,11 @@ class Markdown(Shown):
     the cursor's line is under, and its text form says each after its line. A
     comment says which of the block's lines it's on (`Commenting.line`), so its
     module knows what's cited there. None for a text cited whole."""
+    macros: dict[str, str] = {}
+    """The TeX macros its maths is drawn with, each name (`\\R`) to what it
+    stands for (`\\mathbb{R}`), as a paper's preamble defines them; a comment
+    under it draws its maths with them too. Its text keeps each as written, so
+    a comment quotes what the text says."""
     shows: ClassVar[dict[str, bool]] = {"text": True}
 
     def runs(self, indent: str = "") -> list[list[Run]]:
