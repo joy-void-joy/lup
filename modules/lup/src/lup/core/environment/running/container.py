@@ -1,0 +1,333 @@
+"""The program a container runs: a project's parts started, calls through their doors answered on a socket, and a call to a part running elsewhere carried out through the program on the operator's machine.
+
+Each connection is one call: a JSON message, answered with one, every message
+carrying the version of its shape, read first (`lup.core.running.wire`), and
+before the answer, where the call asks to be heard, what's said as it's
+answered (`lup.saying`), a line each. Who calls is the program's word, from
+the socket the call came in on, never the caller's.
+A service the parts' code calls is answered here where its part runs here, and
+otherwise sent to the program, which carries it to the part's container
+(`lup/core/running/README.md`, *A container*).
+"""
+
+import asyncio
+import signal
+from pathlib import Path
+from typing import TYPE_CHECKING, override
+lazy from collections.abc import Awaitable, Callable
+
+from pydantic import BaseModel, JsonValue, SkipValidation, TypeAdapter, ValidationError
+
+from lup.core.declaration.errors import ProjectError
+from lup.core.doors.door import Answer, Method, Refused, RefusedError, Rejection
+from lup.core.doors.events import Event, Heeded
+from lup.core.doors.on import OnDoor
+from lup.core.doors.parties import Codebase
+from lup.core.doors.saying import Hears, Said, heard_by, hearing, saying
+from lup.core.doors.service import Carrier
+from lup.core.environment.declaration import Resolved, load, resolve
+from lup.core.environment.running.programs import Local
+from lup.core.environment.shell.viewing import viewed
+from lup.core.errors import LupError
+from lup.core.running.wire import (
+    Answered,
+    Caller,
+    CommandCalled,
+    Crossed,
+    Declined,
+    EventCalled,
+    EventSent,
+    FormatError,
+    Reply,
+    ServiceCalled,
+    Start,
+    ToolCalled,
+    ViewCalled,
+    asks_hearing,
+    read,
+    replied,
+    said_in,
+)
+from lup.core.shell.blocks import BlockError
+from lup.core.types import Model, MutableModel
+
+if TYPE_CHECKING:
+    from lup.core.environment.doors import Running
+    from lup.core.shell.looks import Looks
+
+CALLS = TypeAdapter[Crossed](Crossed)
+REPLIES = TypeAdapter[Reply](Reply)
+
+
+async def heeded(
+    running: Running, named: str, given: JsonValue, by: Caller | None
+) -> bytes:
+    """Run the methods made here run at the event of the class named `named`, `given` as its facts, and answer what they answered (`Heeded`); refused where no method here hears an event of that name, `given` isn't one, or a project's code fired one only lup tells (`Event.fired`)."""
+    kinds = [
+        entry.method.door.event
+        for entry in running.here()
+        if isinstance(entry.method.door, OnDoor)
+        and entry.method.door.event.__name__ == named
+    ]
+    if not kinds:
+        return declined(f"no part here hears an event named `{named}`")
+    if isinstance(by, Codebase) and not kinds[0].fired:
+        return declined(
+            f"`{named}` is an event only lup tells: a part's code doesn't fire it"
+        )
+    try:
+        event = kinds[0].model_validate(given)
+    except ValidationError as wrong:
+        return declined(f"what crossed isn't a `{named}`: {wrong}")
+    heard = await running.heard(event)
+    return REPLIES.dump_json(Answered(output=heard.model_dump(mode="json")))
+
+
+async def answered(
+    running: Running, text: bytes, *, looks: Looks | None = None
+) -> bytes:
+    """Answer one message that crossed to a container running `running`: the call it carries, through its door, or why it's refused.
+
+    A message of another version of its shape, or none, is refused in words,
+    as is a call no one vouched for, which carries no `by`: only the program on
+    the operator's machine sends one here. A view is answered where `looks`,
+    the kinds its project declares, is given, and refused where what it
+    answers names a kind nobody declares, the view's fault said to whoever read
+    it. Nothing sent makes this raise.
+    """
+    try:
+        call = read(text, CALLS)
+    except FormatError as other:
+        return declined(str(other))
+    except ValidationError as wrong:
+        return declined(f"a message that crossed isn't a call through a door: {wrong}")
+    if call.by is None:
+        return declined(
+            "a call reaches a part only as the program on the operator's machine "
+            "vouched for it, saying who it's by: this one says no one"
+        )
+    match call:
+        case EventCalled(event=named, given=given):
+            return await heeded(running, named, given, call.by)
+        case ToolCalled(tool=tool, given=given):
+            outcome = await running.call(tool, given, call.by)
+        case ServiceCalled(service=service, given=given):
+            outcome = await running.serve(service, given, call.by)
+        case CommandCalled(module=module, command=command, given=given):
+            outcome = await running.run(module, command, given, call.by)
+        case ViewCalled(module=module, view=view, given=given) if looks is not None:
+            try:
+                outcome = await viewed(running, looks, module, view, given, call.by)
+            except BlockError as drawn:
+                reason = f"the view `{view}` of `{module}` can't be drawn: {drawn}"
+                outcome = Refused(rejection=Rejection(submitted=given, reason=reason))
+        case ViewCalled():
+            return declined("a view isn't answered where nothing declares its kinds")
+    return REPLIES.dump_json(replied(outcome))
+
+
+def declined(reason: str) -> bytes:
+    """Return a refusal of a message as it crosses, saying why."""
+    reply: Reply = Declined(rejection=Rejection(submitted=None, reason=reason))
+    return REPLIES.dump_json(reply)
+
+
+class Frames(MutableModel, Hears, arbitrary_types_allowed=True):
+    """The connection a call came in on, as what's said while it's answered crosses back on it: each `Said` a line, before the reply, until the reply's written or the caller hangs up."""
+
+    writer: SkipValidation[asyncio.StreamWriter]
+    open: bool = True
+    """Whether what's said is still written: not once the reply is, nor once
+    the caller has hung up, the work going on, said to nobody."""
+
+    @override
+    async def heard(self, said: Said) -> None:
+        """Write `said` on the connection, a line, where it's open; where the caller has hung up, close it to what's said from then on."""
+        if not self.open:
+            return
+        try:
+            self.writer.write(said.model_dump_json().encode() + b"\n")
+            await self.writer.drain()
+        except ConnectionError:
+            self.open = False
+
+
+async def answering(
+    text: bytes, answer: Callable[[bytes], Awaitable[bytes]], hears: Hears
+) -> bytes:
+    """Answer the message `text` with `answer`, what's said meanwhile heard by `hears` where the message asks to be heard (`asks_hearing`), and by nobody where it doesn't."""
+    with heard_by(hears if asks_hearing(text) else None):
+        return await answer(text)
+
+
+async def listening(
+    socket: Path, answer: Callable[[bytes], Awaitable[bytes]], *, limit: int
+) -> asyncio.Server:
+    """Answer each connection on `socket`, a file, a stale one replaced: one message each way, what's said as it's answered before the reply where it asks to be heard, a message past `limit` bytes refused rather than read."""
+
+    async def connected(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        frames = Frames(writer=writer)
+        try:
+            try:
+                text = await reader.readline()
+            except ValueError:
+                reply = declined(f"a message past {limit} bytes isn't read")
+            else:
+                reply = await answering(text, answer, frames)
+            frames.open = False
+            writer.write(reply + b"\n")
+            await writer.drain()
+        finally:
+            writer.close()
+
+    await asyncio.to_thread(socket.unlink, missing_ok=True)
+    return await asyncio.start_unix_server(connected, path=socket, limit=limit)
+
+
+async def asked(socket: Path, text: bytes, *, limit: int = 16 * 2**20) -> bytes:
+    """Send one message on `socket` and return the answer it gets: one connection, one message each way, an answer past `limit` bytes raising `ValueError`.
+
+    What's said as it's answered, crossing first where it asked to be heard,
+    is said here in turn (`lup.saying`), to whoever hears this, so it reaches
+    whoever made the call that crossed. Raise `FormatError` where what's said
+    is of another version of its shape.
+    """
+    reader, writer = await asyncio.open_unix_connection(socket, limit=limit)
+    try:
+        writer.write(text + b"\n")
+        await writer.drain()
+        while True:
+            line = await reader.readline()
+            said = said_in(line)
+            if said is None:
+                return line
+            await saying(said.text, relayed=said.relayed)
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
+class Outward(Model, Carrier):
+    """What carries a service's call from a container to a part running elsewhere: the program on the operator's machine, through its socket."""
+
+    calling: Path
+    """The program's socket, which this container calls out through: the
+    program says who the call is by, from the socket, so it's sent without."""
+
+    @override
+    async def heeded(self, event: Event) -> Heeded:
+        """Send `event` to the program, which tells it to the parts of the project hearing it in its other containers, and return what they answered.
+
+        Raise `RefusedError` where it's refused there, or can't be sent.
+        """
+        kind = type(event).__name__
+        sent = EventSent(event=kind, given=event.model_dump(mode="json"))
+        try:
+            text = await asked(self.calling, sent.model_dump_json().encode())
+            reply = read(text, REPLIES)
+            match reply:
+                case Answered(output=output):
+                    return Heeded.model_validate(output)
+                case Declined(rejection=rejection):
+                    raise RefusedError(rejection.reason, about=[kind])
+        except (OSError, ValueError, LupError, ValidationError) as lost:
+            message = f"`{kind}` couldn't be told to the parts hearing it: {lost}"
+            raise RefusedError(message, about=[kind]) from lost
+
+    @override
+    async def carried(self, method: Method, value: BaseModel) -> Answer | JsonValue:
+        """Send the call to the program, which carries it to the part serving it, and return what it answered as JSON.
+
+        Raise `RefusedError` where it's refused there, or can't be sent.
+        """
+        call = ServiceCalled(
+            service=method.taken.name,
+            given=value.model_dump(mode="json"),
+            hearing=hearing(),
+        )
+        name = method.taken.qualified
+        try:
+            text = await asked(self.calling, call.model_dump_json().encode())
+            reply = read(text, REPLIES)
+        except (OSError, ValueError, LupError, ValidationError) as lost:
+            message = f"`{name}` couldn't be carried to where its part runs: {lost}"
+            raise RefusedError(message, about=[name]) from lost
+        match reply:
+            case Answered(output=output):
+                return output
+            case Declined(rejection=rejection):
+                raise RefusedError(rejection.reason, about=[name])
+
+
+def secrets_in(directory: Path | None) -> dict[str, str]:
+    """Return each secret a file in `directory` holds, by the file's name, each file removed once read, and the directory with them, so a secret is handed over once; none where there's no directory."""
+    if directory is None:
+        return {}
+    files = [each for each in directory.iterdir() if each.is_file()]
+    secrets = {each.name: each.read_text() for each in files}
+    for each in files:
+        each.unlink()
+    directory.rmdir()
+    return secrets
+
+
+async def started(start: Start, resolved: Resolved) -> Running:
+    """Start the parts `start` names of the project `resolved` from its declaration, a call to a service of another part carried out through the program.
+
+    Raise `ProjectError` where a part named isn't the project's, or holds a
+    secret not given.
+    """
+    named = [each.named() for each in resolved.doors.served]
+    wanted = (
+        start.parts
+        if start.parts is not None
+        else [
+            each.named()
+            for each in resolved.doors.served
+            if not each.part.holds().anything()
+        ]
+    )
+    missing = [each for each in wanted if each not in named]
+    if missing:
+        message = (
+            f"the project has no part {', '.join(f'`{each}`' for each in missing)}"
+        )
+        raise ProjectError(message, about=missing)
+    return await resolved.doors.started(
+        start.repository,
+        secrets_in(start.secrets),
+        only=wanted,
+        beyond=Outward(calling=start.calling),
+        data=start.data,
+        runtime=start.runtime,
+        runs=Local(),
+        git=start.git,
+        ssh=start.ssh,
+    )
+
+
+async def served(start: Start, *, limit: int = 16 * 2**20) -> None:
+    """Load the project's declaration from its tree, start the parts `start` names, and answer each call that comes in on its socket until the container is stopped, a message past `limit` bytes refused.
+
+    Stopped (podman sends `SIGTERM`), it takes no new call, finishes each it's
+    answering, then runs the parts' `Stopping` before it ends: the machine
+    starts a project's next containers and routes calls to them before
+    stopping these, so a restart cuts no call.
+    """
+    resolved = resolve(load(start.root / start.declaration))
+    running = await started(start, resolved)
+
+    async def answer(text: bytes) -> bytes:
+        return await answered(running, text, looks=resolved.looks)
+
+    server = await listening(start.listening, answer, limit=limit)
+    stopping = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stopping.set)
+    try:
+        await stopping.wait()
+        server.close()
+        await server.wait_closed()
+    finally:
+        await running.stopped()
