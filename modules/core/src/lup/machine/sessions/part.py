@@ -252,7 +252,10 @@ class Sessions(Part, machine=True, shared=True):
         room doesn't start.
         """
         del by
-        named(starting.runtime)
+        try:
+            named(starting.runtime)
+        except ValueError as unknown:
+            raise RefusedError(str(unknown)) from unknown
         located = await Projects.located(Locating(repository=starting.repository))
         self.limited(starting.repository)
         session = str(uuid.uuid4())
