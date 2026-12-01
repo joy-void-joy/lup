@@ -148,7 +148,7 @@ class Noted(Done):
     tags: list[str]
 
 
-class Jotting(Part):
+class Jotting(Part, project=True):
     """Jots, made by the operator or an agent, cleared by the operator alone."""
 
     jotted: int = 0
@@ -192,7 +192,7 @@ class Jot(Module):
     parts: Parts = Parts.of(Jotting)
 
 
-class Sealing(Part):
+class Sealing(Part, project=True):
     """What only the operator runs."""
 
     @lup.command
@@ -208,7 +208,7 @@ class Seal(Module):
     parts: Parts = Parts.of(Sealing)
 
 
-class Stamping(Part):
+class Stamping(Part, project=True):
     """A command a project adds to the core, as the core's own are typed: at `lup`'s top level."""
 
     @lup.command
@@ -231,7 +231,7 @@ class Tallied(Done):
     by: str
 
 
-class Tallying(Part):
+class Tallying(Part, project=True):
     """Tallies, one run where it's typed and one carried to where the project runs."""
 
     module: Tally
@@ -266,7 +266,7 @@ class Recounted(Done):
     count: int
 
 
-class Recounting(Part):
+class Recounting(Part, project=True):
     """A verb of the module's own, run with nothing cited."""
 
     @lup.command(verb="recount", says="count them again", alone=True)
@@ -283,7 +283,7 @@ class Recount(Module):
     parts: Parts = Parts.of(Recounting)
 
 
-class Unheard(Part):
+class Unheard(Part, project=True):
     """A command offered under a verb nobody declares."""
 
     @lup.command(verb="unheard", says="do it")
@@ -325,7 +325,7 @@ class Inked(Done):
     text: str
 
 
-class Pressing(Part):
+class Pressing(Part, project=True):
     """A press, run as a program, its steps said as it works."""
 
     press: lup.Program = lup.Program(name="press")

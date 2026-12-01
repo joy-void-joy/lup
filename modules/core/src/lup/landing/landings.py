@@ -345,7 +345,12 @@ class AcceptedOnto(Done, Effect):
     """What of cleaning up after it failed, the accept standing."""
 
 
-class Landings(Part, machine=True, shared=True):
+class Landings(
+    Part,
+    machine=True,
+    shared=True,
+    calls=[Approvals, Inboxes, Projects, Remotes],
+):
     """The machine's part keeping each project's landings and what's on trial, computing what it runs, and accepting a branch onto its integration branch."""
 
     git: Program = Program(

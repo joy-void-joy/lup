@@ -143,7 +143,7 @@ class ChangeWaits(Item):
         )
 
 
-class Reviews(Part):
+class Reviews(Part, project=True):
     """The reviewing module's part: a change's review, and accepting it."""
 
     @lup.view

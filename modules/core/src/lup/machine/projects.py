@@ -248,7 +248,12 @@ class Base(Model):
         return f"FROM {self.image}\nRUN " + " \\\n    && ".join(steps) + "\n"
 
 
-class Projects(Part, machine=True, shared=True):
+class Projects(
+    Part,
+    machine=True,
+    shared=True,
+    calls=[Approvals, Carrying, Containers, Logins, Secrets, Trees],
+):
     """The machine's part running each project: planning its declaration in a container, and starting the containers its plan says."""
 
     places: Data

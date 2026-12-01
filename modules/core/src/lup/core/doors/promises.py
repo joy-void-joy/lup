@@ -83,7 +83,7 @@ class Greeted(lup.Done):
     name: str
 
 
-class EchoPart(Part):
+class EchoPart(Part, project=True):
     """Echo's methods, one behind each door a party calls."""
 
     module: Echo
@@ -683,7 +683,7 @@ class KeeperPart(Part):
         raise lup.RefusedError(message)
 
 
-class AskingPart(Part):
+class AskingPart(Part, project=True, calls=[KeeperPart]):
     """Another class, whose tools call the keeper's services as plain calls."""
 
     @lup.tool

@@ -163,12 +163,23 @@ class Plan(Model):
     command line draws a view's spans and folds in, as the page does."""
 
     def together(self) -> list[PartPlan]:
-        """Return the parts holding nothing, which run in the project's own container, but those run in each session's own room."""
+        """Return the parts the project's own container runs: those holding nothing but being the project's own, from approved code, never those run in each session's own room."""
         return [each for each in self.parts if not each.apart() and not each.holds.room]
 
     def rooms(self) -> list[PartPlan]:
         """Return the parts run in each session's own room."""
         return [each for each in self.parts if each.holds.room]
+
+    def roomed(self) -> list[Package]:
+        """Return the packages its sessions' rooms hold: what its modules add, then the package of each program a part run in the room runs, which is where it runs it."""
+        named = [each.name for each in self.packages]
+        added = [
+            Package(name=package, why=f"`{part.named()}` runs it, in the room")
+            for part in self.rooms()
+            for package in part.packages
+            if package not in named
+        ]
+        return [*self.packages, *{each.name: each for each in added}.values()]
 
     def apart(self) -> list[PartPlan]:
         """Return the parts holding something, each run apart from approved code."""

@@ -692,7 +692,7 @@ class Inboxes(Part, approved=True, shared=True):
         return found
 
 
-class Speaking(Part):
+class Speaking(Part, project=True, calls=[Inboxes]):
     """What an agent says to the operator and to other parties: their tools, each kept by `Inboxes`."""
 
     @lup.tool
