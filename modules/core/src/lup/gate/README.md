@@ -20,13 +20,13 @@ A step is a program and its arguments (`command`), run from the worktree's root 
 - `together`: it only reads the worktree, so it runs at once with the steps beside it that say so too. A step that writes what another reads, as one building a file does, runs alone. Every step's line is still reported in the declaration's order;
 - `tells`: what it prints is told even where it passes, as a step listing what's due without failing does. Otherwise a step's output is told only where it fails.
 
-Any module declares its own as a field of `Steps`, and the gate runs every module's, each module's in its order, in the order of the modules (`Declared`, `lup/doors/README.md`). A project drops, edits or replaces one as it would any selection: lup's own declaration runs `promises` on twelve workers, and adds the dashboard page's step, which only lup's repository has, since a project installs the page built.
+Any module declares its own as a field of `Steps`, and the gate runs every module's, each module's in its order, in the order of the modules (`Declared`, `lup/core/doors/README.md`). A project drops, edits or replaces one as it would any selection: lup's own declaration runs `promises` on twelve workers, and adds the dashboard page's step, which only lup's repository has, since a project installs the page built.
 
 `Gate`'s own steps check what every project lup sets up has:
 - `format`: ruff's formatter, which its fix runs;
-- `promises`: pytest, the promises of the modules the declaration resolves to and the examples in docstrings (`lup/testing/README.md`);
+- `promises`: pytest, the promises of the modules the declaration resolves to and the examples in docstrings (`lup/core/testing/README.md`);
 - `imports`: the project's import contracts, through import-linter;
-- `declaration`: loading the declaration, which every hook does, imports nothing beyond the standard library, lup and what it needs, and the project's own code (`lup.environment.weighing`). A module counts by where its file is: a heavy one is among the files of an installed distribution lup's core doesn't need, its extras left out, outside the worktree. Each is named with the chain of imports from the declaration to it, so it's imported where it's used instead (`lazy from`).
+- `declaration`: loading the declaration, which every hook does, imports nothing beyond the standard library, lup and what it needs, and the project's own code (`lup.core.environment.weighing`). A module counts by where its file is: a heavy one is among the files of an installed distribution lup's core doesn't need, its extras left out, outside the worktree. Each is named with the chain of imports from the declaration to it, so it's imported where it's used instead (`lazy from`).
 
 ## Findings
 
@@ -34,7 +34,7 @@ What a step finds without failing anyone, a flaky check, a slow one, a line no p
 
 ## `lup check`
 
-It's the `check` verb with nothing cited, and runs where it's typed (`@lup.command(verb="check", alone=True, here=True)`, `lup/command_line/README.md`): a branch's own checks, its tests among them, run in the room it's typed in, over that worktree's declaration and environment. Carried to where the project runs, it would check the commit the operator approved, never the worktree. `--directory` checks another worktree than the one it's typed in.
+It's the `check` verb with nothing cited, and runs where it's typed (`@lup.command(verb="check", alone=True, here=True)`, `lup/core/command_line/README.md`): a branch's own checks, its tests among them, run in the room it's typed in, over that worktree's declaration and environment. Carried to where the project runs, it would check the commit the operator approved, never the worktree. `--directory` checks another worktree than the one it's typed in.
 
 Every step runs, even after one fails, and the report says how each ended and how long it took, then what a failing step printed. A step's program that can't be run fails the step, saying why. Where any fails, the check is refused, so the command ends failed.
 
@@ -46,4 +46,4 @@ Only the whole tree keys a pass, never the files a step says it reads: the secon
 
 ## Promises
 
-`promises.py`, through the harness, on a scratch repository in a temporary directory, git run for real (`lup.testing.RealGit`) and each step's program stood in for (ruff laying out what it's given): every module's steps run from the root, every one even where another fails, and a failure refuses the check; a pass runs nothing again on the same files, unless asked, and a changed file runs every step, as a changed layer does (`digested`'s example); fixes run before any check; outside a worktree, nothing runs.
+`promises.py`, through the harness, on a scratch repository in a temporary directory, git run for real (`lup.core.testing.RealGit`) and each step's program stood in for (ruff laying out what it's given): every module's steps run from the root, every one even where another fails, and a failure refuses the check; a pass runs nothing again on the same files, unless asked, and a changed file runs every step, as a changed layer does (`digested`'s example); fixes run before any check; outside a worktree, nothing runs.

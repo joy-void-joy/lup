@@ -9,7 +9,7 @@ each as a friction under its subject (`README.md` here, *Findings*).
 
 from pathlib import Path
 
-from lup.types import Model, Settings
+from lup.core.types import Model, Settings
 
 
 class Finding(Model):

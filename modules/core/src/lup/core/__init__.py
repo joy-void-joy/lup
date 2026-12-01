@@ -1,0 +1,1 @@
+"""The core: what every project has, its submodules in the directories here, and `Core` in `module.py`; `import lup` is its front door, re-exporting what a project and a module use (`lup/__init__.py`)."""

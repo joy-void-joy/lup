@@ -7,10 +7,10 @@ declaration's (`Landing.integration`, `Landing.remote`).
 """
 
 import lup
-from lup.doors.parties import Agent
-from lup.doors.parts import Part
+from lup.core.doors.parties import Agent
+from lup.core.doors.parts import Part
+from lup.core.types import Model
 from lup.landing.landings import LandingAsked, Landings, Wanting
-from lup.types import Model
 lazy from lup.landing.module import Landing
 
 

@@ -2,14 +2,14 @@
 
 from typing import ClassVar
 
-from lup.declaration.module import Module
-from lup.doors.parts import Parts
+from lup.core.declaration.module import Module
+from lup.core.doors.parts import Parts
+from lup.core.shell.kinds import FoldKind, Folds
+from lup.core.store.records import Recorded
 from lup.gate.module import Gate
 from lup.landing.landers import Landers
 from lup.landing.landings import Landings, WaitsOnReview
 from lup.landing.promises import LandingPromises
-from lup.shell.kinds import FoldKind, Folds
-from lup.store.records import Recorded
 
 
 class Landing(Module):

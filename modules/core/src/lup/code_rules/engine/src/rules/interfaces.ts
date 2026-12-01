@@ -99,7 +99,7 @@ export const interfaces = {
                     code: python`
                         from abc import abstractmethod
 
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Shape(Model):
@@ -112,7 +112,7 @@ export const interfaces = {
                     rewritten: python`
                         from abc import ABC, abstractmethod
 
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Shape(Model, ABC):
@@ -253,7 +253,7 @@ export const interfaces = {
                     from abc import ABC, abstractmethod
                     from typing import overload
 
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class Asker(ABC):

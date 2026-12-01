@@ -1,11 +1,11 @@
 """`Gate`: the module running every module's steps on a worktree's files, among lup's default modules."""
 
-from lup.declaration.module import Module
-from lup.doors.parts import Parts
+from lup.core.declaration.module import Module
+from lup.core.doors.parts import Parts
+from lup.core.shell.kinds import Verb, Verbs
 from lup.gate.checking import Gating
 from lup.gate.promises import GatePromises
 from lup.gate.steps import Step, Steps
-from lup.shell.kinds import Verb, Verbs
 
 FORMAT = Step(
     name="format",
@@ -16,17 +16,17 @@ FORMAT = Step(
 """Every Python file laid out as ruff's formatter lays it out, which its fix does."""
 PROMISES = Step(name="promises", command=["pytest"], together=True)
 """The promises of the modules the declaration resolves to, and the examples in
-docstrings, as the project's pytest settings collect them (`lup/testing/README.md`)."""
+docstrings, as the project's pytest settings collect them (`lup/core/testing/README.md`)."""
 IMPORTS = Step(name="imports", command=["lint-imports"], together=True)
 """The project's import contracts, as its import-linter settings declare them."""
 DECLARATION = Step(
     name="declaration",
-    command=["python", "-m", "lup.environment.weighing"],
+    command=["python", "-m", "lup.core.environment.weighing"],
     together=True,
 )
 """Loading the declaration, which every hook does, imports nothing beyond the
 standard library, lup and what it needs, and the project's own code
-(`lup.environment.weighing`)."""
+(`lup.core.environment.weighing`)."""
 
 
 class Gate(Module):
