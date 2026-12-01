@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 import lup
 from lup.core.doors.door import RefusedError
@@ -407,19 +407,50 @@ class Inboxes(Part):
     async def post(self, given: Posting, by: Machine | Codebase) -> Posted:
         """Keep an item of a module's own kind, said by an agent to the operator in the concern the agent works in, and return its number: it waits on the operator as its kind says, laid out as its kind says, until the module settles it or the operator comments on it.
 
-        Raise `RefusedError` where its kind is the inbox's own or no module's, where its fields aren't its kind's, or, called by a project's code, where it names another repository than the project's.
+        Its kind is read as the class declaring it, else, as a project's own,
+        which the inbox has no class for, the nearest it derives from, and
+        whether it waits and how it's laid out as the module said posting it
+        are kept with it. Raise `RefusedError` where its kind is the inbox's
+        own or doesn't derive from `Item`, where it opens another module's view
+        or offers another module's command than the one its kind's name says,
+        where its fields aren't its kind's, or, called by a project's code,
+        where it names another repository than the project's.
         """
-        kind = self.database.kinds.node(given.kind)
-        if not issubclass(kind, Item) or kind in NODES:
+        kind = self.database.kinds.node(given.kind, given.ancestry)
+        if not issubclass(kind, Item) or given.kind in owned():
             message = (
                 f"`{given.kind}` isn't a module's own kind of item: a module "
-                "declares one in its `Recorded`, deriving from `Item`"
+                "declares one deriving from `Item`"
             )
-            raise RefusedError(message)
+            raise RefusedError(message, about=[given.kind])
+        if given.laid is not None:
+            strangers = [
+                each
+                for each in [
+                    given.laid.opens.module,
+                    *(offer.module for offer in given.laid.offers),
+                ]
+                if each is None or not given.kind.startswith(f"{each}:")
+            ]
+            if strangers:
+                message = (
+                    f"a `{given.kind}` opens its own module's view and offers its "
+                    "own module's commands alone, the module its kind's name says"
+                )
+                raise RefusedError(message, about=[given.kind])
         theirs(by, given.repository)
         inbox = self.inbox(given.repository)
+        posted: dict[str, JsonValue] = {
+            **given.fields,
+            "kind": given.kind,
+            "ancestry": [*given.ancestry],
+            "waits_until_answered": given.waits,
+            "layout": None
+            if given.laid is None
+            else given.laid.model_dump(mode="json"),
+        }
         with refusing():
-            kept = inbox.posted(inbox.agent(given.by), kind, given.text, given.fields)
+            kept = inbox.posted(inbox.agent(given.by), kind, given.text, posted)
         return Posted(number=kept.number or 0)
 
     @lup.service
@@ -432,7 +463,7 @@ class Inboxes(Part):
         inbox = self.inbox(given.repository)
         with refusing():
             item = inbox.item(str(given.item))
-            if type(item) in NODES:
+            if item.kind in owned():
                 message = (
                     f"@{given.item} is the inbox's own kind of item, which a "
                     "module doesn't settle"
@@ -799,6 +830,11 @@ class Speaking(Part):
         waits on the operator and the concerns you hold.
         """
         return await Inboxes.read(Spoken(agent=by, said=said))
+
+
+def owned() -> list[str]:
+    """Return the inbox's own kinds of node, which no module posts or settles."""
+    return [kind for each in NODES if (kind := each.declared()) is not None]
 
 
 def theirs(by: Machine | Codebase, repository: str) -> None:

@@ -1060,18 +1060,17 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return kept
 
     def settled(self, item: Item, text: str) -> Outcome:
-        """Keep what came of `item` for the operator's act, in `text`: told to whoever wrote it, answering it."""
-        operator = self.operator()
+        """Keep what came of `item` for the operator's act, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it."""
         outcome = self.database.kept(
             Outcome(
                 repository=self.repository,
-                by=operator.key,
+                by=None,
                 at=self.now(),
                 to=[] if item.by is None else [item.by],
                 text=text,
             )
         )
-        self.edge(Answers, item, outcome, operator)
+        self.edge(Answers, item, outcome, None)
         return outcome
 
     def withdrawn(self, by: AgentRecord, item: Item, why: str) -> None:
@@ -1199,11 +1198,11 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
 
     def new_to_operator(self) -> list[Item]:
-        """Return the news the operator hasn't had on their screen, nor cleared, oldest first: each unseen item but words filed in a concern, which mark the concern instead, and lup's word of an agent's end, whose last words they have."""
+        """Return the news the operator hasn't had on their screen, nor cleared, oldest first: each unseen item but words filed in a concern, which mark the concern instead, lup's word of an agent's end, whose last words they have, and what came of their own act on a module's item."""
         return [
             each
             for each in self.database.nodes(self.repository, Item)
-            if not isinstance(each, Filed | AgentEnd) and self.unseen(each)
+            if not isinstance(each, Filed | AgentEnd | Outcome) and self.unseen(each)
         ]
 
     def fresh(self, concern: Concern) -> bool:
