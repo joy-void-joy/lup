@@ -12,7 +12,7 @@ any part passes none, and git runs through `lup.programs`. Its reasons are in
 `README.md` here.
 """
 
-from lup.programs.git.objects import Entry, Kind, named_by
+from lup.programs.git.objects import Entry, Kind, named_by, object_id
 from lup.programs.git.running import Git, GitError
 from lup.programs.git.stores import Merged, Store, UnverifiedError
 from lup.programs.git.worktrees import Changed, Worktree
@@ -28,4 +28,5 @@ __all__ = [
     "UnverifiedError",
     "Worktree",
     "named_by",
+    "object_id",
 ]

@@ -14,7 +14,7 @@ import io
 import os
 from pathlib import PurePosixPath
 from typing import Literal
-lazy from collections.abc import Iterator
+lazy from collections.abc import Iterable, Iterator
 
 from lup.types import Model
 
@@ -31,6 +31,20 @@ class Entry(Model):
     kind: Kind
     object: str
     path: PurePosixPath
+
+
+def object_id(kind: Kind, size: int, chunks: Iterable[bytes], digest: str) -> str:
+    """Return the id git gives an object of `kind` holding `size` bytes, its content read as `chunks`, hashed with `digest` (`sha1` or `sha256`, the repository's object format): what an object read a piece at a time is named by, an id no object has where the chunks don't hold `size` bytes.
+
+    >>> object_id("blob", 1, [b"x"], "sha1")
+    'c1b0730e0133447badcfd47fd144e254807b06e1'
+    """
+    named = hashlib.new(
+        digest, f"{kind} {size}".encode() + b"\0", usedforsecurity=False
+    )
+    for chunk in chunks:
+        named.update(chunk)
+    return named.hexdigest()
 
 
 def named_by(object_id: str, kind: Kind, content: bytes) -> bool:
