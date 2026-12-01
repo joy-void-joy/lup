@@ -4,7 +4,7 @@
 import fc from "fast-check";
 import { expect } from "vitest";
 
-import { remembered } from "./server";
+import { closed, remembered } from "./server";
 import { scenario } from "./testing/promise";
 
 /** A token as the server makes one, `secrets.token_urlsafe`'s alphabet. */
@@ -30,4 +30,12 @@ scenario("The token an address hands is the one said, over any kept before", (by
     remembered(`#${before}`, storage);
     expect(remembered(`#${after}`, storage)).toBe(after);
     expect(remembered("", storage)).toBe(after);
+});
+
+scenario("A token the dashboard refuses is forgotten, so a tab opened after says it holds none rather than trying it again", (by) => {
+    const storage = fresh();
+    const stale = by.any(tokens);
+    remembered(`#${stale}`, storage);
+    closed(4401, storage);
+    expect(remembered("", storage)).toBe("");
 });
