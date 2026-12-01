@@ -433,9 +433,7 @@ class Held(Part, machine=True, shared=True):
         return TurnInterrupted(name=session.name)
 
     @lup.command(verb="stop", says="end their session")
-    async def stop(
-        self, of: AgentOf, by: Operator
-    ) -> SessionFinished | IdleFinished:
+    async def stop(self, of: AgentOf, by: Operator) -> SessionFinished | IdleFinished:
         """End an agent's session once its turn under way finishes.
 
         Its runtime and room end then, and what its agent held reads as in `No
@@ -668,7 +666,7 @@ class Sessions(lup.Module):
     )
     """Its own verb, `interrupt`, which an agent's block offers beside `stop`."""
     offers: lup.Offerings = lup.Offerings.of(
-        lup.Offering.of("agent", Held.stop), lup.Offering.of("agent", Held.interrupt)
+        lup.Offering.of(Held.stop), lup.Offering.of(Held.interrupt)
     )
     """What it offers on an agent's block, the inbox's: stopping their session,
     and interrupting its turn; `lup stop @agent`, `lup interrupt @agent`."""

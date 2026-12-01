@@ -234,15 +234,15 @@ def verbed(modules: list[Module], doors: Doors, looks: Looks) -> None:
         )
         raise ProjectError(message, about=[verb for _, verb in unknown])
     offered = [
-        f"{each.on}:{each.verb}"
+        f"{each.party}:{each.verb}"
         for module in modules
         for each in module.held(Offerings)
     ]
     doubled = [each for each in dict.fromkeys(offered) if offered.count(each) > 1]
     if doubled:
         message = (
-            f"two modules offer {listed(doubled)}, one verb on one thing: a "
-            "verb's key, and `lup <verb>`, do one thing on what's cited"
+            f"two modules offer {listed(doubled)}, one verb on one party's "
+            "class: a verb's key, and `lup <verb>`, do one thing on what's cited"
         )
         raise ProjectError(message, about=doubled)
     alone = [door.verb for _, door in commands if door.alone and door.verb is not None]

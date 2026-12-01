@@ -75,7 +75,7 @@ def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
 
 
 def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
-    """Return `party` as a fold of a list: its name, what it holds, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and, where it's an agent, what other modules offer on an agent."""
+    """Return `party` as a fold of a list: its name, what it holds, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and what other modules offer on a party of its class, until it has ended."""
     reaches = reached(inbox, party)
     held = inbox.holding(party)
     new = len(inbox.new_involving(party))
@@ -113,7 +113,9 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
                     says=each.offering.says,
                 )
                 for each in shows.offered
-                if isinstance(reaches, Agent) and each.offering.on == "agent"
+                if reaches is not None
+                and type(reaches).__name__ == each.offering.party
+                and not (isinstance(party, AgentRecord) and inbox.ended(party))
             ),
         ],
     )

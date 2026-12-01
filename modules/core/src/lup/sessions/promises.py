@@ -859,10 +859,25 @@ class SessionsPromises(Part):
 
     @lup.promise
     async def stopping_an_agent_ends_their_session(self, by: Testing) -> None:
-        """An agent's block offers stopping their session, and `lup stop @agent` runs it, as the stop key on that block does: the session ends."""
+        """An agent's block offers stopping their session and interrupting its turn, and `lup stop @agent` runs it, as the stop key on that block does: the session ends, and their block offers neither once they've ended."""
         named = by.any(Named).name
+
+        async def offered(machine: Machined) -> list[str]:
+            cited = await machine.started.view(
+                "inbox",
+                "cited",
+                {"cite": f"@{named}", "repository": REPOSITORY},
+                Operator(),
+            )
+            assert isinstance(cited, Accepted), cited
+            assert isinstance(cited.output, lup.Blocks)
+            return [each.verb for each in cited.output.blocks[0].offers]
+
         async with machined(by) as machine:
             await machine.begun(named)
+            before = await offered(machine)
+            assert "stop" in before
+            assert "interrupt" in before
             where = TypedIn(directory=Path("/"), repository=REPOSITORY)
             stopped = await machine.started.typed(
                 ["stop", f"@{named}"], Operator(), typed_in=where
@@ -872,6 +887,9 @@ class SessionsPromises(Part):
             assert stopped.call.kind == "command"
             runs = machine.started.heard.runs
             assert any(ordered(each, "end") for each in runs)
+            after = await offered(machine)
+            assert "stop" not in after
+            assert "interrupt" not in after
 
     @lup.promise
     async def past_the_most_sessions_running_a_start_is_refused(
