@@ -1,17 +1,16 @@
 // Markdown shown as Markdown, as the second lup's dashboard showed it: a view's `Markdown` blocks and the operator's
 // comments are written in it, and the document shows them as such rather than as the marks they're written with. Each
-// stretch of the text written in Markdown (`Source`), a block's own lines or a comment, is read on its own by
-// `@codemirror/lang-markdown`'s GFM parser, mounted in the editor's syntax tree where the stretch is (`language`), the
-// comments under a block's lines left out of the block's text, so a table or a list goes on past them. The sources
-// come from the document's tree as the shell lays it out (`sourcesOf`), and are carried through what the operator
-// types until it's laid out again.
+// stretch of the text written in Markdown (`Source`, `sources.ts`), a block's own lines or a comment, is read on its own
+// by `@codemirror/lang-markdown`'s GFM parser, maths among what it reads (`maths.ts`), mounted in the editor's syntax
+// tree where the stretch is (`language`), the comments under a block's lines left out of the block's text, so a table or
+// a list goes on past them.
 //
 // From the tree: emphasis, strong, code, headings and links highlighted by their tags; the marks of each hidden, but on
 // the line the cursor is on in a comment, where they're shown to be edited, as Markdown editors preview; a hidden mark
 // no place for vim's cursor, which has no width to show on it, so a motion put on one goes on past it the way it was
 // going (`pastHidden`); each line of a block of code barred; and each table's cells padded so its columns line up, by
 // decorations and never text, so a row stays one line of the document, vim moves over it as one, and a comment on it
-// quotes what it says.
+// quotes what it says. Maths is drawn by KaTeX over its LaTeX (`maths.ts`).
 //
 // A comment's lists are written as neovim's Markdown writes them: Enter opens a line at the indentation of the one it's
 // on, never with a list's bullet or number, as vim's `o` and `O` do (`brokenLine`); an indentation nothing's typed
@@ -33,10 +32,7 @@ import {
 import {
     EditorSelection,
     Prec,
-    StateEffect,
-    StateField,
     countColumn,
-    type ChangeDesc,
     type EditorState,
     type Extension,
     type Line,
@@ -47,75 +43,23 @@ import {
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { NodeType, Parser, Tree, parseMixed, type Input, type PartialParse, type SyntaxNode, type SyntaxNodeRef, type TreeFragment } from "@lezer/common";
 import { classHighlighter, tagHighlighter, tags } from "@lezer/highlight";
+import { MarkdownParser } from "@lezer/markdown";
 import { Vim, getCM } from "@replit/codemirror-vim";
 
-import { every, offsetOf, ownLines, type Node } from "../document/tree";
+import { isMaths, maths, syntax } from "./maths";
+import { commentAt, rootOf, sources, type Source, type Span } from "./sources";
 
-/** A stretch of the editor's text: from its start to its end. */
-export interface Span {
-    readonly from: number;
-    readonly to: number;
+/** Return Markdown's parser as `@codemirror/lang-markdown` reads GFM, maths among what it reads. */
+function reading(): MarkdownParser {
+    const { parser } = markdownLanguage;
+    if (!(parser instanceof MarkdownParser)) {
+        throw new TypeError("@codemirror/lang-markdown's language reads with a parser other than @lezer/markdown's");
+    }
+    return parser.configure(syntax);
 }
 
-/** A stretch of the text written in Markdown, read as one: a block's own lines, the comments under them left out; or one comment, which may be edited. */
-export interface Source extends Span {
-    readonly kind: "text" | "comment";
-    /** The stretches it's read from, in the text's order, each ending after its line break: a block's lines, or the comment whole. */
-    readonly lines: readonly Span[];
-}
-
-/**
- * Return what's written in Markdown in the document under `root`, as it's laid out: each `Markdown` block's own lines,
- * each ending after its line break, and each comment whole; none past the text's end, `root`'s size.
- */
-export function sourcesOf(root: Node): Source[] {
-    const end = root.size;
-    const clamped = (span: Span): Span => ({ from: Math.min(span.from, end), to: Math.min(span.to, end) });
-    return every(root).flatMap((node): Source[] => {
-        if (node.lines === 0) {
-            return [];
-        }
-        if (node.kind === "comment") {
-            const from = offsetOf(node);
-            const whole = clamped({ from, to: from + node.size });
-            return [{ kind: "comment", ...whole, lines: [whole] }];
-        }
-        if (node.block?.block !== "markdown") {
-            return [];
-        }
-        const lines = ownLines(node).map((line) => clamped({ from: line.from, to: line.to + 1 }));
-        const first = lines[0];
-        const last = lines.at(-1);
-        return first === undefined || last === undefined ? [] : [{ kind: "text", from: first.from, to: last.to, lines }];
-    });
-}
-
-/** Sets the sources of the text as it's laid out: in the transaction that lays it out, since the text is parsed in that transaction, by the sources it holds. */
-export const sourced = StateEffect.define<readonly Source[]>();
-
-/** Return `span` carried through `changes`: what's typed at its end goes into a comment (`grows`), and out of a block's text, whose end belongs to the comment under it. */
-function carried(span: Span, changes: ChangeDesc, grows: boolean): Span {
-    return { from: changes.mapPos(span.from, -1), to: changes.mapPos(span.to, grows ? 1 : -1) };
-}
-
-/** The sources of the text as it's laid out, each carried with the text's changes until it's laid out again. */
-export const sources = StateField.define<readonly Source[]>({
-    create: () => [],
-    update: (value, transaction) => {
-        const set = transaction.effects.findLast((each) => each.is(sourced));
-        if (set !== undefined) {
-            return set.value as readonly Source[];
-        }
-        if (!transaction.docChanged) {
-            return value;
-        }
-        return value.map((each) => ({
-            ...each,
-            ...carried(each, transaction.changes, each.kind === "comment"),
-            lines: each.lines.map((line) => carried(line, transaction.changes, each.kind === "comment")),
-        }));
-    },
-});
+/** Markdown as GFM reads it, maths among it: one parser for every editor, since it keeps nothing from one parse to the next. */
+const read = reading();
 
 const own = defineLanguageFacet();
 
@@ -205,7 +149,7 @@ class Sourced extends Parser {
                 return null;
             }
             const overlay = each.lines.map((line) => ({ from: line.from, to: Math.min(line.to, input.length) })).filter((line) => line.to > line.from);
-            return overlay.length === 0 ? null : { parser: markdownLanguage.parser, overlay };
+            return overlay.length === 0 ? null : { parser: read, overlay };
         };
         return parseMixed(nest)(whole, input, fragments, ranges);
     }
@@ -228,11 +172,6 @@ function indentationOf(text: string): string {
         at += 1;
     }
     return text.slice(0, at);
-}
-
-/** Return the comment the position `at` of `state` is in; none where it's in none. */
-function commentAt(state: EditorState, at: number): Source | null {
-    return state.field(sources, false)?.find((each) => each.kind === "comment" && at >= each.from && at <= each.to) ?? null;
 }
 
 /**
@@ -360,19 +299,6 @@ export function shifted(state: EditorState, inward: boolean): TransactionSpec | 
         state.selection.mainIndex,
     );
     return { changes, selection, userEvent: inward ? "input.indent" : "delete.dedent" };
-}
-
-/** Return the Markdown tree's root of `each`, in `tree`, where it's been read; none before it has. */
-function rootOf(tree: Tree, each: Source): SyntaxNode | null {
-    const first = each.lines[0];
-    if (first === undefined) {
-        return null;
-    }
-    let node: SyntaxNode | null = tree.topNode;
-    while (node !== null && node.name !== "Document") {
-        node = node.enter(first.from, 1);
-    }
-    return node;
 }
 
 /** The nodes that are a construct's marks, hidden where it's shown as written: emphasis', strong's, code's, a link's, a strikethrough's. */
@@ -559,7 +485,7 @@ function table(node: SyntaxNode, doc: Text, revealed: (line: number) => boolean)
 function decorated(root: SyntaxNode, doc: Text, from: number, to: number, revealed: (line: number) => boolean): Range<Decoration>[] {
     const made: Range<Decoration>[] = [];
     root.cursor().iterate((node) => {
-        if (node.to < from || node.from > to) {
+        if (node.to < from || node.from > to || isMaths(node, doc)) {
             return false;
         }
         if (node.name === "Table") {
@@ -590,7 +516,7 @@ function decorated(root: SyntaxNode, doc: Text, from: number, to: number, reveal
  * Return the decorations of the Markdown shown in `ranges` of `state`'s text, by its sources' trees as far as they're
  * read: each construct's marks hidden (`hiddenBy`), but on a line `revealed` says is, the cursor's in a comment; each
  * line of a block of code barred; each link's text saying its address on hover; and each table's cells padded so its
- * columns line up (`table`), those on a revealed line as they show there.
+ * columns line up (`table`), those on a revealed line as they show there. Nothing in maths, which `maths.ts` draws.
  */
 function decorate(state: EditorState, ranges: readonly Span[], revealed: (line: number) => boolean): Range<Decoration>[] {
     const tree = syntaxTree(state);
@@ -800,7 +726,7 @@ export function bindIndenting(): void {
     }
 }
 
-/** Return the editor's Markdown: its sources, their language and highlighting, what's shown of them, vim's cursor kept off what's hidden, and a comment's lines and lists written as neovim's Markdown writes them. */
+/** Return the editor's Markdown: its sources, their language and highlighting, what's shown of them, its maths drawn, vim's cursor kept off what's hidden, and a comment's lines and lists written as neovim's Markdown writes them. */
 export function markdown(): Extension {
-    return [sources, language().extension, syntaxHighlighting(classHighlighter), syntaxHighlighting(marked), shown, offHidden, breaking, shifting];
+    return [sources, language().extension, syntaxHighlighting(classHighlighter), syntaxHighlighting(marked), shown, maths(), offHidden, breaking, shifting];
 }

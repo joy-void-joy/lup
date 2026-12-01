@@ -116,8 +116,10 @@ class Item(Node):
 
     Who it's from is `by`; who it's for is `to`, by their keys. Whether it
     waits on whom it's for until they answer is its kind's (`waits`), and so is
-    how it's laid out beyond its words (`laid`): a module declaring its own kind
-    of item, in its `Recorded`, says both, and posts one through `Inboxes.post`.
+    how it's laid out beyond its words (`laid`): a module's own kind of item, a
+    project's among them, says both as its code posts one through
+    `Inboxes.post`, and they're kept with it, so the inbox reads them where it
+    has no class for its kind.
     """
 
     kind: str = "inbox:item"
@@ -126,14 +128,22 @@ class Item(Node):
     """The keys of the parties it's for."""
     text: str
     """What was said, as written: Markdown, its blocks its parts, cited `@12.3`."""
+    waits_until_answered: bool = False
+    """Whether it waits on whom it's for until they answer it, as the module
+    posting it said: what `waits` reads where its kind has no class of its own
+    here."""
+    layout: Laid | None = None
+    """How the operator's views lay it out beyond its words, as the module
+    posting it said: what `laid` reads where its kind has no class of its own
+    here."""
 
     def waits(self) -> bool:
-        """Say whether it waits on whom it's for until they answer it. The base never waits."""
-        return False
+        """Say whether it waits on whom it's for until they answer it: as the module posting it said; never, for the inbox's own base."""
+        return self.waits_until_answered
 
     def laid(self) -> Laid | None:
-        """Return how the operator's views lay it out beyond its words; none for its words alone, as every kind of the inbox's own is."""
-        return None
+        """Return how the operator's views lay it out beyond its words: as the module posting it said; none for its words alone, as every kind of the inbox's own is."""
+        return self.layout
 
     def beyond(self) -> list[str]:
         """Return what it says beyond its text, as Markdown, each a part of its own after its text's: the base says nothing beyond it."""

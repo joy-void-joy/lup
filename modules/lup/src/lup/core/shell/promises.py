@@ -129,7 +129,7 @@ class Released(Done):
     pile: str
 
 
-class NotesPart(Part):
+class NotesPart(Part, project=True):
     """A pile of notes, each a fold under its title, its text read as it opens, and the comments it took."""
 
     module: Notes

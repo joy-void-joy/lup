@@ -16,7 +16,7 @@ from lup.core.command_line.filled import Repository, Words
 from lup.core.doors.done import Done
 from lup.core.doors.parties import Agent, Party
 from lup.core.types import Model
-from lup.inbox.records import FRICTIONS, Decision, Item, Ruling, Tone
+from lup.inbox.records import FRICTIONS, Decision, Item, Laid, Ruling, Tone
 
 type Cited = Annotated[int, Ge(1), Lt(2**63)]
 """A number something is cited by, `@12`: from 1, and within what the store keeps a number as. Its bounds are annotated-types', which pydantic checks and hypothesis draws within, wherever the number sits."""
@@ -354,13 +354,22 @@ class Posting(Model):
     repository: str
     """The repository whose inbox keeps it."""
     kind: str
-    """Its kind, one a module declares in its `Recorded`, never the inbox's
-    own."""
+    """Its kind, a module's own, never the inbox's."""
+    ancestry: list[str] = []
+    """The kinds its kind derives from, nearest first: `inbox:item` among them,
+    which the inbox reads it as where it has no class for its kind."""
     text: str
     """Its words, as the operator reads them above what its kind lays out."""
     fields: dict[str, JsonValue] = {}
     """Its kind's own fields, as JSON; who it's by and for, when, and its
     number are the inbox's to say."""
+    waits: bool = False
+    """Whether it waits on the operator until they answer it, or the module
+    settles it, as its kind says (`Item.waits`)."""
+    laid: Laid | None = None
+    """How the operator's views lay it out beyond its words, as its kind says
+    (`Item.laid`): it opens its own module's view, and offers its own module's
+    commands, alone."""
 
     @classmethod
     def of(
@@ -372,13 +381,25 @@ class Posting(Model):
         repository: str,
         text: str,
     ) -> Posting:
-        """Return an item of `kind`, its own fields `said`'s, said by `by` in `repository`'s inbox in `text`."""
+        """Return an item of `kind`, its own fields `said`'s, said by `by` in `repository`'s inbox in `text`: whether it waits and how it's laid out as its kind says of it, which the inbox keeps with it, holding no class of a project's own kind.
+
+        Raise `ValidationError` where `said` doesn't make an item of `kind`.
+        """
+        fields: dict[str, JsonValue] = (
+            {} if said is None else said.model_dump(mode="json")
+        )
+        item = kind.model_validate(
+            {**fields, "repository": repository, "to": [], "text": text}
+        )
         return cls(
             by=by,
             repository=repository,
             kind=kind.declared() or "",
+            ancestry=kind.lineage(),
             text=text,
-            fields={} if said is None else said.model_dump(mode="json"),
+            fields=fields,
+            waits=item.waits(),
+            laid=item.laid(),
         )
 
 

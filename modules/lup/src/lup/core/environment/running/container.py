@@ -12,6 +12,7 @@ otherwise sent to the program, which carries it to the part's container
 
 import asyncio
 import signal
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 lazy from collections.abc import Awaitable, Callable
@@ -57,6 +58,12 @@ if TYPE_CHECKING:
 
 CALLS = TypeAdapter[Crossed](Crossed)
 REPLIES = TypeAdapter[Reply](Reply)
+
+CONVERSATION = ContextVar[str | None]("conversation", default=None)
+"""The conversation of the session's agent a call answered here was made by,
+where the machine carried one into a session's room: a service the room's code
+calls while answering it says so, and the machine vouches for that agent of
+the room's own session."""
 
 
 async def heeded(
@@ -106,18 +113,29 @@ async def answered(
             "a call reaches a part only as the program on the operator's machine "
             "vouched for it, saying who it's by: this one says no one"
         )
+    speaking = CONVERSATION.set(call.conversation)
+    try:
+        return await dispatched(running, call, call.by, looks)
+    finally:
+        CONVERSATION.reset(speaking)
+
+
+async def dispatched(
+    running: Running, call: Crossed, by: Caller, looks: Looks | None
+) -> bytes:
+    """Answer `call`, which the machine vouched is by `by`, through its door on `running`, or say why it's refused."""
     match call:
         case EventCalled(event=named, given=given):
-            return await heeded(running, named, given, call.by)
+            return await heeded(running, named, given, by)
         case ToolCalled(tool=tool, given=given):
-            outcome = await running.call(tool, given, call.by)
+            outcome = await running.call(tool, given, by)
         case ServiceCalled(service=service, given=given):
-            outcome = await running.serve(service, given, call.by)
+            outcome = await running.serve(service, given, by)
         case CommandCalled(module=module, command=command, given=given):
-            outcome = await running.run(module, command, given, call.by)
+            outcome = await running.run(module, command, given, by)
         case ViewCalled(module=module, view=view, given=given) if looks is not None:
             try:
-                outcome = await viewed(running, looks, module, view, given, call.by)
+                outcome = await viewed(running, looks, module, view, given, by)
             except BlockError as drawn:
                 reason = f"the view `{view}` of `{module}` can't be drawn: {drawn}"
                 outcome = Refused(rejection=Rejection(submitted=given, reason=reason))
@@ -238,13 +256,14 @@ class Outward(Model, Carrier):
 
     @override
     async def carried(self, method: Method, value: BaseModel) -> Answer | JsonValue:
-        """Send the call to the program, which carries it to the part serving it, and return what it answered as JSON.
+        """Send the call to the program, which carries it to the part serving it, and return what it answered as JSON: from a session's room, saying which of its conversations it's made for, where the call being answered named one.
 
         Raise `RefusedError` where it's refused there, or can't be sent.
         """
         call = ServiceCalled(
             service=method.taken.name,
             given=value.model_dump(mode="json"),
+            conversation=CONVERSATION.get(),
             hearing=hearing(),
         )
         name = method.taken.qualified
@@ -286,7 +305,7 @@ async def started(start: Start, resolved: Resolved) -> Running:
         else [
             each.named()
             for each in resolved.doors.served
-            if not each.part.holds().anything()
+            if not each.part.holds().anything() and not each.part.holds().room
         ]
     )
     missing = [each for each in wanted if each not in named]
@@ -303,6 +322,7 @@ async def started(start: Start, resolved: Resolved) -> Running:
         data=start.data,
         runtime=start.runtime,
         runs=Local(),
+        room=start.session,
         git=start.git,
         ssh=start.ssh,
     )

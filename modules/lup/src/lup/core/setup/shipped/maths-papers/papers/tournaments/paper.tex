@@ -1,0 +1,96 @@
+\documentclass{amsart}
+\usepackage{amssymb}
+\usepackage{hyperref}
+\usepackage{cleveref}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% Names the Lean declaration proving a statement; it prints nothing.
+\newcommand{\lean}[1]{}
+
+\title{Every tournament has a Hamiltonian path}
+
+\begin{document}
+
+\begin{abstract}
+A tournament is a complete graph whose every edge is given a direction. We
+give the short inductive proof of R\'edei's theorem: the players of any
+round-robin tournament without draws can be listed so that each beat the next.
+\end{abstract}
+
+\maketitle
+
+\section{Tournaments}\label{sec:tournaments}
+
+Picture a round-robin tournament without draws: every two players meet once,
+and one of them wins. Can the players always be listed so that each one beat
+the next? We show that they can.
+
+\begin{definition}\label{def:tournament}
+A \emph{tournament} $T = (V, E)$ is a finite set $V$ of \emph{players} together
+with a relation $E \subseteq V \times V$ such that, for any two distinct
+players $u, v \in V$, exactly one of $(u, v) \in E$ and $(v, u) \in E$ holds,
+and $(v, v) \notin E$ for every $v \in V$. We write $u \to v$ for
+$(u, v) \in E$, and say that $u$ \emph{beats} $v$.
+\end{definition}
+
+\begin{definition}\label{def:path}
+A \emph{Hamiltonian path} of a tournament $T = (V, E)$ with $n = |V|$ players is
+a listing $v_1, \dots, v_n$ of its players, each exactly once, such that
+$v_i \to v_{i+1}$ for every $i \in \{1, \dots, n - 1\}$.
+\end{definition}
+
+\begin{example}\label{ex:cycle}
+Let $V = \{a, b, c\}$ with $a \to b$, $b \to c$ and $c \to a$. The listings
+$a, b, c$ and $b, c, a$ and $c, a, b$ are Hamiltonian paths, while $a, c, b$ is
+not, since $c$ doesn't beat $b$. No player beats both others, so no listing
+can be read as a ranking by wins.
+\end{example}
+
+\begin{theorem}[R\'edei]\label{thm:redei}
+Every tournament with at least one player has a Hamiltonian path.
+\end{theorem}
+
+\section{The proof}\label{sec:proof}
+
+The proof adds one player at a time to a path already found. The one step to
+check is that a new player always fits somewhere in it.
+
+\begin{lemma}\label{lem:insert}
+Let $v_1, \dots, v_k$ be a Hamiltonian path of a tournament on the players
+$\{v_1, \dots, v_k\}$, with $k \ge 1$, and let $w$ be a player of a larger
+tournament containing it, distinct from each $v_i$. Then $w$ can be put into
+the listing so that it is a Hamiltonian path on $\{v_1, \dots, v_k, w\}$.
+\end{lemma}
+
+\begin{proof}
+If $w \to v_1$, the listing $w, v_1, \dots, v_k$ is a Hamiltonian path. So
+assume $v_1 \to w$. If $v_k \to w$, the listing $v_1, \dots, v_k, w$ is one.
+So assume as well that $w \to v_k$. Let $i$ be the largest index in
+$\{1, \dots, k - 1\}$ with $v_i \to w$, which exists since $v_1 \to w$. Then
+$i + 1 \le k$ and, by the choice of $i$, $w \to v_{i+1}$. The listing
+\[
+  v_1, \dots, v_i, w, v_{i+1}, \dots, v_k
+\]
+is a Hamiltonian path: $v_i \to w$, $w \to v_{i+1}$, and every other step is
+one of the path we started from.
+\end{proof}
+
+\begin{proof}[Proof of \cref{thm:redei}]
+We argue by induction on the number $n \ge 1$ of players. With one player, the
+listing of that player alone is a Hamiltonian path. Suppose every tournament
+with $n$ players has one, and let $T$ have $n + 1$ players. Remove any player
+$w$: the remaining $n$ players, with the matches between them, form a
+tournament, which has a Hamiltonian path by the induction hypothesis.
+\Cref{lem:insert} puts $w$ into it, giving a Hamiltonian path of $T$.
+\end{proof}
+
+\end{document}

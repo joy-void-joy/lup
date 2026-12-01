@@ -32,7 +32,7 @@ class Want(Model):
     """Why you need it accepted, as the operator reads it on its line."""
 
 
-class Landers(Part):
+class Landers(Part, project=True, calls=[Landings]):
     """What an agent finishing a piece calls: their tools, each kept by `Landings`."""
 
     module: Landing

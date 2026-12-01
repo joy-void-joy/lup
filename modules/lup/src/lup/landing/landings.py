@@ -471,7 +471,12 @@ class AcceptedOnto(Done, Effect):
     """What of cleaning up after it failed, the accept standing."""
 
 
-class Landings(Part, machine=True, shared=True):
+class Landings(
+    Part,
+    machine=True,
+    shared=True,
+    calls=[Approvals, Inboxes, Projects, Remotes],
+):
     """The machine's part keeping each project's landings and what's on trial, computing what it runs, and accepting a branch onto its integration branch."""
 
     git: Program = Program(
@@ -1808,7 +1813,7 @@ def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
             Span(text=landed.branch, tone="strong"),
             Span(text=f"  {stands}  "),
             Span(text=landed.agent.id, tone="muted"),
-            Span(text="  ", ticking=Ticking(since=landed.at, said="{} ago")),
+            Span(text="  ", ticking=Ticking(since=landed.at, said="  {} ago")),
             *wanted,
             *refused,
         ],
