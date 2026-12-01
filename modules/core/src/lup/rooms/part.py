@@ -26,6 +26,7 @@ from lup.hosting.carrying import Carrying, Naming
 from lup.hosting.containers import Bind, Containers, Image, Named, Once, Spec, imported
 from lup.programs.git.running import Git
 from lup.remote.rooms import configured, launcher
+from lup.rooms.environments import launcher as placing
 from lup.rooms.layout import InRoom, Kept, digest
 from lup.rooms.packages import Package
 from lup.running.plan import Name
@@ -248,6 +249,11 @@ class Rooms(Part, machine=True, shared=True):
         helper = helping / "git-remote-lup"
         helper.write_text(launcher(python))
         helper.chmod(0o755)
+        rooms = made(self.rooms.path, digest(room.common))
+        environments = made(rooms, "environments", room.session)
+        uv = helping / "uv"
+        uv.write_text(placing(python, environments, self.inside.uv))
+        uv.chmod(0o755)
         await configured(
             Git.pinned(room.common, through=self.git), files / "gitconfig", self.git
         )
@@ -262,6 +268,7 @@ class Rooms(Part, machine=True, shared=True):
         spec = self.spec(
             room,
             container=container,
+            rooms=rooms,
             placed=placed,
             env=prepared.env,
             clis=clis,
@@ -448,13 +455,14 @@ class Rooms(Part, machine=True, shared=True):
         room: RoomFor,
         *,
         container: str,
+        rooms: Path,
         placed: Placed,
         env: dict[str, str],
         clis: dict[str, Fetched],
         sockets: Path,
         interpreters: Path,
     ) -> Spec:
-        """Return a session's room, its runtime's command to come: the repository read-write, its git `config` and `hooks/` read-only, lup's own files, homes and CLIs, its variables.
+        """Return a session's room, its runtime's command to come: the repository read-write, its git `config` and `hooks/` read-only, its project's rooms' own directory `rooms` read-write, lup's own files, homes and CLIs, its variables.
 
         The machine's own lup is mounted whole, read-only at its own paths:
         its environment, and every directory it imports its code from beside
@@ -466,8 +474,6 @@ class Rooms(Part, machine=True, shared=True):
         tree = room.common.parent if room.common.name == ".git" else room.common
         hooks = room.common / "hooks"
         hooks.mkdir(exist_ok=True)
-        rooms = made(self.rooms.path, digest(room.common))
-        environment = made(rooms, "environments", room.session)
         cache = made(rooms, "cache")
         lup_environment = Path(sys.prefix)
         binds = [
@@ -518,7 +524,6 @@ class Rooms(Part, machine=True, shared=True):
                 "GIT_CONFIG_GLOBAL": str(placed.session / "gitconfig"),
                 "LUP_SESSION": room.session,
                 "UV_CACHE_DIR": str(cache),
-                "UV_PROJECT_ENVIRONMENT": str(environment),
                 "UV_PYTHON_DOWNLOADS": "never",
                 "UV_PYTHON_INSTALL_DIR": str(interpreters),
                 **env,

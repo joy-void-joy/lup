@@ -17,6 +17,8 @@ import csv
 import hashlib
 import io
 import json
+import os
+import shlex
 import sys
 import tarfile
 import tempfile
@@ -550,14 +552,18 @@ async def machined(by: Testing, *settings: str) -> AsyncGenerator[Machined]:
             await started.stopped()
 
 
-def mounted(command: list[str], destination: Path) -> list[list[str]]:
-    """Return each mount among podman's arguments `command` landing at `destination`, as its fields."""
-    mounts = [
+def mounts(command: list[str]) -> list[list[str]]:
+    """Return each mount among podman's arguments `command`, as its fields."""
+    return [
         next(csv.reader([each.removeprefix("--mount=")]))
         for each in command
         if each.startswith("--mount=")
     ]
-    return [each for each in mounts if f"destination={destination}" in each]
+
+
+def mounted(command: list[str], destination: Path) -> list[list[str]]:
+    """Return each mount among podman's arguments `command` landing at `destination`, as its fields."""
+    return [each for each in mounts(command) if f"destination={destination}" in each]
 
 
 def source_of(mount: list[str]) -> Path:
@@ -717,6 +723,40 @@ class SessionsPromises(Part):
             [mount] = mounted(command, directory)
             assert "ro=true" in mount
             assert source_of(mount) == directory.resolve()
+
+    @lup.promise
+    async def a_rooms_uv_places_each_projects_environment(self, by: Testing) -> None:
+        """A session's room names no project's environment for every process, which would have uv sync a scratch project's lock into the worktree's: its own `uv`, on its `PATH` before the image's, places each project's environment among the session's own, in a directory the room mounts read-write apart from the repository, so an environment's files are links into uv's cache and none sits in a worktree, where the operator's own uv would run it."""
+        async with machined(by) as machine:
+            session = await machine.begun(by.any(Named).name)
+            command = machine.room(session)
+        variables = [each.removeprefix("--env=") for each in command]
+        assert not any(each.startswith("UV_PROJECT_ENVIRONMENT=") for each in variables)
+        [path] = [
+            each.removeprefix("PATH=") for each in variables if each.startswith("PATH=")
+        ]
+        searched = [Path(each) for each in os.get_exec_path({"PATH": path})]
+        own = next(each for each in searched if (each / "uv").is_file())
+        assert any(
+            "ro=true" in each and own.is_relative_to(source_of(each))
+            for each in mounts(command)
+            if "type=bind" in each
+        )
+        launched = (own / "uv").read_text().splitlines()[-1]
+        exec_, python, isolated, script, environments, uv, rest = shlex.split(launched)
+        assert (exec_, isolated, rest) == ("exec", "-I", "$@")
+        assert Path(script).name == "environments.py"
+        assert Path(uv) == Path("/usr/bin/uv")
+        writable = [
+            source_of(each)
+            for each in mounts(command)
+            if "type=bind" in each
+            and "ro=true" not in each
+            and Path(environments).is_relative_to(source_of(each))
+        ]
+        assert writable
+        assert not Path(environments).is_relative_to(machine.common)
+        assert Path(python).is_absolute()
 
     @lup.promise
     async def a_subagents_call_to_lups_tools_is_stamped(self, by: Testing) -> None:

@@ -48,6 +48,9 @@ class InRoom(Model):
     """The room's directory of sockets: the machine's, and its holder's."""
     clis: Path = Path("/opt/lup/clis")
     """Each runtime's CLI, a directory each, read-only."""
+    uv: Path = Path("/usr/bin/uv")
+    """The image's uv, which the room's own `uv` runs in its place
+    (`lup.rooms.environments`)."""
 
     def calling(self) -> Path:
         """Return the socket the room calls the machine through."""
