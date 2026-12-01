@@ -394,6 +394,24 @@ class Started(Edge):
     kind: str = "inbox:started"
 
 
+type AgentState = Literal["running", "waiting", "idle", "ended"]
+"""How an agent stands for the operator: at work, a turn under way; waiting on
+them; idle, a turn ended with nothing open for them; or ended, their session
+stopped."""
+
+
+class Turning(Edge):
+    """A turn of an agent's starting, said of the agent: they're at work until the turn's end (`Turned`)."""
+
+    kind: str = "inbox:turning"
+
+
+class Turned(Edge):
+    """A turn of an agent's ending, said of the agent, with or without last words."""
+
+    kind: str = "inbox:turned"
+
+
 NODES: list[type[Node]] = [
     PartyRecord,
     OperatorRecord,
@@ -429,6 +447,8 @@ EDGES: list[type[Edge]] = [
     Withdrawn,
     Ended,
     Started,
+    Turning,
+    Turned,
 ]
 """The inbox's kinds of edge."""
 

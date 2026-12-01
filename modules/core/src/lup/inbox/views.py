@@ -25,7 +25,14 @@ from lup.core.shell.kinds import Offering
 from lup.core.store.records import Node
 from lup.core.types import Model
 from lup.inbox.parts import ItemPart, stretches
-from lup.inbox.records import AgentRecord, Concern, Item, PartyRecord, PileRecord
+from lup.inbox.records import (
+    AgentRecord,
+    AgentState,
+    Concern,
+    Item,
+    PartyRecord,
+    PileRecord,
+)
 from lup.inbox.said import (
     Clearing,
     ConcernOf,
@@ -61,6 +68,22 @@ class Shows(Model, arbitrary_types_allowed=True):
     offered: list[OfferedOn] = []
     """What other modules offer on the things the inbox's blocks show, as
     each module declares it (`Offerings`): stopping an agent's session."""
+    holding: list[int] = []
+    """The keys of the agents holding on the operator, a wait of theirs under
+    way: shown as waiting on them."""
+
+
+def stood(state: AgentState) -> str:
+    """Say how an agent stands as their line says it, a glyph and a word, in the inbox's tone `agent-` and `state`'s name."""
+    match state:
+        case "running":
+            return "▶ running"
+        case "waiting":
+            return "◆ waiting on you"
+        case "idle":
+            return "○ idle"
+        case "ended":
+            return "✕ ended"
 
 
 def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
@@ -86,11 +109,20 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
         f"{done} done, to clear" if done else "",
     ]
     said = ", ".join(each for each in counts if each)
+    state = (
+        inbox.state(party, shows.holding) if isinstance(party, AgentRecord) else None
+    )
     return Fold(
         id=f"party-{party.key}",
         kind="party",
+        standing="waiting" if state == "waiting" else None,
         summary=[
             Span(text=inbox.called(party), tone="strong"),
+            *(
+                []
+                if state is None
+                else [Span(text=f"  {stood(state)}", tone=f"agent-{state}")]
+            ),
             Span(text=f"  {said}" if said else "", tone="muted"),
         ],
         content=Viewing.of(
@@ -252,8 +284,23 @@ def part_blocks(inbox: Inbox, found: ItemPart, shows: Shows) -> list[Block]:
 
 
 def parties(inbox: Inbox, shows: Shows) -> Blocks:
-    """Return the list of parties: each at the top, an agent no other spawned or a pile under none, each opening on its buffer."""
-    return Blocks.of(*(party_fold(inbox, each, shows) for each in inbox.top()))
+    """Return the list of parties: each at the top, an agent no other spawned or a pile under none, each opening on its buffer; an agent ended with nothing open for the operator set aside at the end, in one fold of the `cleared` kind saying how many, closed, which a comment starting them again, or something of theirs opening, brings them back out of."""
+    top = inbox.top()
+    gone = [
+        each
+        for each in top
+        if isinstance(each, AgentRecord) and inbox.state(each, shows.holding) == "ended"
+    ]
+    live = [party_fold(inbox, each, shows) for each in top if each not in gone]
+    if not gone:
+        return Blocks.of(*live)
+    ended = Fold(
+        id="ended",
+        kind="cleared",
+        summary=[Span(text=f"ended: {len(gone)}", tone="muted")],
+        content=[party_fold(inbox, each, shows) for each in gone],
+    )
+    return Blocks.of(*live, ended)
 
 
 def settled(inbox: Inbox, concern: Concern) -> bool:
