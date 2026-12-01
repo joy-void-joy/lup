@@ -8,7 +8,7 @@ version = "0.0.0"
 description = "lup's core: the declaration's grammar, the doors a module is reached through, and the submodules every project has."
 requires-python = ">=3.15"
 # typer is lup's command line, which a shipped project's own command runs too
-# (`lup/command_line/README.md`).
+# (`lup/core/command_line/README.md`).
 dependencies = [
     # Bounds on a field's value, which pydantic checks and hypothesis draws
     # within wherever the field's type nests them: pydantic's own dependency.
@@ -17,16 +17,16 @@ dependencies = [
     "pydantic-settings>=2.11",
     "typer>=0.29",
     # The store's database: its tables declared once in Python and its queries
-    # built from them (`lup/store/README.md`), Core alone, not the ORM.
+    # built from them (`lup/core/store/README.md`), Core alone, not the ORM.
     "sqlalchemy>=2",
     # The version a program a part declares reports, tested against the
-    # specifier its `Program` field says (`lup/doors/parts.py`).
+    # specifier its `Program` field says (`lup/core/doors/parts.py`).
     "packaging>=26",
     # Where the machine keeps its parts' data, its environments and what lasts
-    # while it runs, in each platform's own places (`lup/hosting/README.md`).
+    # while it runs, in each platform's own places (`lup/machine/README.md`).
     "platformdirs>=4",
     # lup's one library for retrying what's transient: the loader waiting for
-    # the machine it started to answer (`lup/hosting/README.md`, *The loader*).
+    # the machine it started to answer (`lup/machine/README.md`, *The loader*).
     "tenacity>=9",
     # lup's one Markdown library on the Python side, CommonMark with each
     # block's source lines: `Private` finds an inbox item's number where
@@ -34,7 +34,7 @@ dependencies = [
     "markdown-it-py>=4",
     # lup's one library for asking at a terminal, vite-style: a list to pick
     # from, checkboxes, text with a hint, hidden input, for a field a command
-    # declares with `lup.Ask` (`lup/command_line/README.md`, *Asking*).
+    # declares with `lup.Ask` (`lup/core/command_line/README.md`, *Asking*).
     "questionary>=2",
 ]
 
@@ -47,7 +47,7 @@ environment = [
     # Which promise runs which line, recorded where a landing asks, so the
     # lines a branch changed that no promise runs, and the small breaks of the
     # others that none notices, are told in its review
-    # (`lup/testing/README.md`, *Mutation*).
+    # (`lup/core/testing/README.md`, *Mutation*).
     "coverage>=7.10",
 ]
 # The dashboard's server: the page, and one socket carrying what it watches.
@@ -60,17 +60,24 @@ dashboard = [
 ]
 
 # `lup`, the command line for developing with lup, over the declaration of the
-# worktree it runs in (`lup/command_line/README.md`).
+# worktree it runs in (`lup/core/command_line/README.md`).
 [project.scripts]
-lup = "lup.environment.command_line:main"
+lup = "lup.core.environment.command_line:main"
 
 # pytest runs lup's plugin wherever the core is installed, checking the promises
-# of the modules a project's declaration resolves to (`lup/testing/README.md`).
+# of the modules a project's declaration resolves to (`lup/core/testing/README.md`).
 [project.entry-points.pytest11]
-lup = "lup.environment.testing.plugin"
+lup = "lup.core.environment.testing.plugin"
 
 [tool.uv.build-backend]
 module-name = "lup"
+# The dashboard's page ships as what its build wrote into the core's
+# environment side (`lup/core/environment/page`), where it was built before the
+# wheel, never as its sources: the machine builds it from the commit it runs
+# (`lup/core/shell/README.md`). No module's TypeScript ships the packages it
+# installs. uv's build backend reads no `.gitignore`, so these are said here.
+source-exclude = ["lup/core/page", "**/node_modules"]
+wheel-exclude = ["lup/core/page", "**/node_modules"]
 
 [build-system]
 requires = ["uv_build>=0.9,<1"]

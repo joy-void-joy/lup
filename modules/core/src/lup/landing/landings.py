@@ -19,32 +19,13 @@ from pydantic import TypeAdapter
 
 import lup
 from lup.code_rules import Defer, changed_deferrals
-from lup.command_line.filled import Repository
-from lup.doors.done import Done
-from lup.doors.door import RefusedError
-from lup.doors.parties import Agent, Codebase, Operator
-from lup.doors.parts import Data, Part, Program
-from lup.gate.checking import Run, keyed, last, passed
-from lup.gate.findings import Finding
-from lup.gate.layout import GateLayout
-from lup.hosting.approvals import Approvals, Approving, Asking
-from lup.hosting.projects import Opening, Projects
-from lup.hosting.trees import Commit
-from lup.inbox.part import Inboxes
-from lup.inbox.records import Item, Laid
-from lup.inbox.said import FrictionSaid, Posting, Settling, Spoken
-from lup.landing.merging import Composed, Unmerged, apart
-from lup.programs.git import Entry, Git, Store
-from lup.remote import remotes
-from lup.remote.remotes import (
-    Fetching,
-    Lease,
-    Listing,
-    Remotes,
-    Update,
-    Updates,
-)
-from lup.shell.blocks import (
+from lup.core.command_line.filled import Repository
+from lup.core.doors.done import Done
+from lup.core.doors.door import RefusedError
+from lup.core.doors.parties import Agent, Codebase, Operator
+from lup.core.doors.parts import Data, Part, Program
+from lup.core.programs.git import Entry, Git, Store
+from lup.core.shell.blocks import (
     Blocks,
     Diff,
     FileBytes,
@@ -57,7 +38,26 @@ from lup.shell.blocks import (
     Ticking,
     Viewing,
 )
-from lup.types import Model
+from lup.core.types import Model
+from lup.gate.checking import Run, keyed, last, passed
+from lup.gate.findings import Finding
+from lup.gate.layout import GateLayout
+from lup.inbox.part import Inboxes
+from lup.inbox.records import Item, Laid
+from lup.inbox.said import FrictionSaid, Posting, Settling, Spoken
+from lup.landing.merging import Composed, Unmerged, apart
+from lup.machine.approvals import Approvals, Approving, Asking
+from lup.machine.projects import Opening, Projects
+from lup.machine.trees import Commit
+from lup.remote import remotes
+from lup.remote.remotes import (
+    Fetching,
+    Lease,
+    Listing,
+    Remotes,
+    Update,
+    Updates,
+)
 
 LUP = "lup <lup@localhost>"
 """Who a commit of `live` is by: lup's own, never pushed."""

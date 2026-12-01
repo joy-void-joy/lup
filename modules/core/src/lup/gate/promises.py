@@ -1,7 +1,7 @@
 """The gate's promises: what an agent or the operator typing `lup check` in a worktree can count on.
 
 Each runs the check through the harness on a scratch repository in a temporary
-directory, git run for real (`lup.testing.RealGit`) and each step's program
+directory, git run for real (`lup.core.testing.RealGit`) and each step's program
 stood in for as the promise scripts it (ruff laying out what it's given), and
 reads what ran, where, in what order, and whether the check was refused, never
 its words (`README.md` here, *Promises*).
@@ -25,7 +25,7 @@ from lup import (
     Step,
     Steps,
 )
-from lup.testing import (
+from lup.core.testing import (
     Accepted,
     Answering,
     RealGit,
@@ -241,7 +241,7 @@ class GatePromises(Part):
             root = Path(scratch)
             lup.programs.run("git", "init", "--quiet", cwd=root)
             declaration = root / "lup_project.py"
-            weighing = [sys.executable, "-m", "lup.environment.weighing"]
+            weighing = [sys.executable, "-m", "lup.core.environment.weighing"]
             declaration.write_text(light)
             passed = lup.programs.run(*weighing, cwd=root, checked=False)
             declaration.write_text(heavy)

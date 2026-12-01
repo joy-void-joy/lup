@@ -1,33 +1,37 @@
-# The core
+# lup's package
 
-The module every project holds: what every project has, packaged as submodules, which a project changes or replaces as it would any module but can't drop (`DESIGN.md`, *Modules*). Its distribution is `lup-core`, and it imports as `lup`.
+Every module lup ships, in one distribution, `lup-core`, imported as `lup`: the core, which every project holds, and the modules a project selects beside it (`DESIGN.md`, *Modules*).
 
 ## Layout
 
-- **`lup`**, the front door: the bases every model starts from (`lup.types`), the root of lup's errors (`lup.errors`), `Core`, and each submodule's library side re-exported, running programs under its own name (`lup.programs`). A project's declaration and a module's code import it, and nothing else of the core but the harness (`lup.testing`), which promises import.
-- **`Core`** (`lup.core`), the module itself, listing its submodules' promises in its `parts`. `lup` imports it when it's first used, since its promises import `lup`.
-- **One directory per submodule** under `src/lup/`, each with its own `README.md`: its library side at its top, its promises in its `promises.py`, its environment side under `lup.environment`, named after it. An import contract in `pyproject.toml` holds every library side away from `lup.environment`, and another holds promises to `lup` and `lup.testing`.
+**Every module is the directory named after it,** its `name` with each `-` a `_`: `lup/core/`, `lup/machine/`, `lup/code_rules/`. Everything that serves that module alone is in it, so a module is one directory to read, to skip, or to move:
+- its library side at its top, what code calling agents imports, with its `Module` in `module.py`;
+- its submodules and parts, each a directory nested in it (`lup/machine/sessions/`), each with its own `README.md`;
+- its promises, in each directory's `promises.py`;
+- its environment side, `environment/` (or `environment.py`), what runs its parts and its programs, which its library side never imports;
+- its TypeScript, each project of it a directory of its own with its `package.json`: its page side, `page/` (the dashboard is the core's, `lup/core/page/`), and any program it builds and runs, named after what it is (`lup/code_rules/engine/`).
+
+**What many modules import is the module's that defines it,** most of it the core's: a session's events, heard by any module (`lup.core.doors.events`), and what any module declares for its sessions' rooms (`lup.core.running`). The module whose part acts on it (holding sessions, making rooms) imports it as the others do.
+
+**`lup/__init__.py` is the front door,** which a project's declaration and a module's code import: `import lup`, re-exporting what they use from the core, and the gate's steps and landing. It's the one file at the top beside the modules' directories.
+
+**A module with libraries of its own** gets an extra of this distribution named after it (`lup-core[realtime]`), so a project not selecting it never installs them; a model or a tool it needs is fetched where it first runs, never at install, as the code rules build their engine. None has one yet: every library lup's modules use is the core's.
+
+**A project's package follows the same rule** under its own name: the module `lup new` writes, named after the project, is the package itself (`story_reader/`), the directory named after it, and the project's other modules are directories in it (`harmon/discord/`). A module that turns out to be general moves into lup as its directory, its imports renamed (`harmon.discord` to `lup.discord`).
+
+Held by the gate: an import contract in `pyproject.toml` keeps every module's library side from any environment side, written as patterns so a module added later is held without being named, two more keep a promise to the front door, the harness (`lup.core.testing`), modules' packages and the core's submodules' (`lup/core/testing/README.md`), and a promise of the core's holds every module of lup's to the directory named after it (`lup.core.declaration.promises`, *Layout*).
 
 lup declares itself as any project does, in `lup_declaration.py` at the repository's root, and its gate checks the promises of the modules that resolves to.
 
-## Submodules
+## Modules
 
-- **The declaration** (`lup/declaration/`, `lup.environment.declaration`): what a project writes to say which modules it's made of, the grammar every module's parts are written in, and loading and resolving it. `README.md` there.
-- **The doors** (`lup/doors/`, `lup.environment.doors`): what a module's methods are reached through (`@lup.tool`, `@lup.service`, `@lup.command`, `@lup.on`), the parties who may call them, the parts a module is made of, each made once where it runs, holding what it holds, and starting, calling and stopping them. `README.md` there.
-- **Running** (`lup/running/`, `lup.environment.running`): a declaration's plan, which the program on the operator's machine reads rather than running it, what crosses between it and a container, and the program a container runs. `README.md` there.
-- **The machine** (`lup/hosting/`, `Hosting`, typed `lup machine …`), a module of its own the home repository selects: the parts that run on the operator's machine, starting every container behind the same walls, and, as they're built, carrying calls, keeping approvals and secrets, brokering credentials, and holding sessions in rooms of their own. `README.md` there.
-- **Sessions** (`lup/sessions/`, `lup.environment.sessions`): the machine's part holding every session lup starts, the process holding each one's runtime, and the events every module hears of a session (`from lup.sessions import CallFinished`). `README.md` there.
-- **Rooms** (`lup/rooms/`): the machine's part making each session's room, and what a module declares for its sessions' rooms (`Packages`). `README.md` there.
-- **Promises** (`lup/testing/`, `lup.environment.testing`): what a module promises (`@lup.promise`, a law or a scenario), the harness a promise reaches lup through, and checking them, with the pytest plugin the gate runs them through. `README.md` there.
-- **Programs** (`lup/programs/`): running a program, lup's one runner of them, which every module's code uses: to its end, on an event loop, or beside its caller; and its companion for git (`lup/programs/git/`), which every module asks git through, each question a method reading git's answer into a model. `README.md` in each.
-- **Guidance** (`lup/told/`, `lup.environment.told`): the guidance door (`@lup.guidance`), each module's sections of what a session is told at its start, written in Python, rendering them in the declaration's order, and the room they may take under the smallest runtime's ceiling. `README.md` there.
-- **The shell** (`lup/shell/`, `lup.environment.shell`): the view door (`@lup.view`), the blocks a view answers, the kinds a module declares for them, and answering a view; the dashboard's page that draws them. `README.md` there.
-- **The command line** (`lup/command_line/`, `lup.environment.command_line`): `lup <module> <name>`, running a module's tools, commands and views by name as whoever types it may, the answerer its calls go through, and a project's own command. `README.md` there.
-- **Setting a repository up** (`lup/setup/`): `lup init`, setting lup up in a repository that exists, and `lup new <name>`, making one with a module of its own, the operator's commands at `lup`'s top level, run where they're typed. `README.md` there.
-- **The store** (`lup/store/`): the records every module keeps its state as, the kinds a module declares them in (`Recorded`), and the database keeping them. `README.md` there.
+- **The core** (`lup/core/`, `Core`), which every project holds and can't drop: the declaration and its grammar, the doors, running a project's parts, promises, programs, guidance, the shell and the dashboard's page, the command line, setting a repository up, the machine's lifecycle at the terminal, the store, the runtimes, and publishing. `README.md` there.
 - **The inbox** (`lup/inbox/`, `Inbox`, typed `lup inbox …`), a module of its own the core requires: parties, the concerns they hold, what's said between them, and where each stands, kept in the store. `README.md` there.
-- **Transcripts** (`lup/transcripts/`), a module of its own among lup's default modules: every session's record on the machine read where the runtimes keep it, indexed with what the operator said through lup, and searched (`lup transcripts search`). `README.md` there.
-- **The runtimes** (`lup/runtimes/`): Claude Code and Codex behind one interface, and reading each one's records of its conversations as lup's model of one, which the dashboard's buffer and transcripts read. `README.md` there.
-- **The gate** (`lup/gate/`), a module of its own among lup's default modules: the steps every module declares, run on a worktree's files where `lup check` is typed, and a pass recorded by the files it passed on. `README.md` there.
-- **Landing** (`lup/landing/`), a module of its own among lup's default modules, needing the gate: an agent landing their branch for the operator's review, what's on trial in what the operator's lup runs, computed on the machine, and accepting a branch onto the integration branch. `README.md` there.
-- **The code rules** (`lup/code_rules/`), a module of its own a project adds, not among lup's default modules: patterns rarely the right choice, read with pyright's own tree through an engine built where it first runs, told after each write in a session's room and checked by the gate's `rules` step with pyright's and ruff's findings, and the `# lup:` comments every module reads. `README.md` there.
+- **The machine** (`lup/machine/`, `Hosting`, typed `lup machine …`), a module of its own the home repository selects: the parts that run on the operator's machine, starting every container behind the same walls, carrying calls, keeping approvals and secrets, brokering credentials, holding sessions (`sessions/`) and making their rooms (`rooms/`). Its class is `Hosting` because `Machine` is the party a call the machine makes itself is by. `README.md` there, and in each part's directory.
+- **The gate** (`lup/gate/`), among lup's default modules: the steps every module declares, run on a worktree's files where `lup check` is typed, and a pass recorded by the files it passed on. `README.md` there.
+- **Landing** (`lup/landing/`), among lup's default modules, needing the gate: an agent landing their branch for the operator's review, what's on trial in what the operator's lup runs, and accepting a branch onto the integration branch. `README.md` there.
+- **Remote** (`lup/remote/`), among lup's default modules: a room's `git push` and `git fetch`, carried out with the operator's credentials within what the declaration allows, and `git-remote-lup`, the room's side of it, its environment side. `README.md` there.
+- **GitHub** (`lup/github/`), among lup's default modules: the tools sessions act on GitHub through, with the operator's own login, within what the declaration allows. `README.md` there.
+- **Private** (`lup/private/`), among lup's default modules: what never leaves under the operator's name, refused at `Publishing` and failed at the gate. `README.md` there.
+- **Transcripts** (`lup/transcripts/`), among lup's default modules: every session's record on the machine read where the runtimes keep it, indexed with what the operator said through lup, and searched (`lup transcripts search`). `README.md` there.
+- **The code rules** (`lup/code_rules/`), a module a project adds, not among lup's default modules: patterns rarely the right choice, read with pyright's own tree through an engine built where it first runs, told after each write in a session's room and checked by the gate's `rules` step, and the `# lup:` comments every module reads. `README.md` there.

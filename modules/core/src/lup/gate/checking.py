@@ -15,17 +15,17 @@ from pathlib import Path
 from typing import ClassVar, Literal
 
 import lup
-from lup.declaration.layout import MachineLayout, RepositoryLayout
-from lup.doors.done import Done
-from lup.doors.door import RefusedError
-from lup.doors.parties import Agent, Operator
-from lup.doors.parts import Declared, Part, Program, UnrunError
+from lup.core.declaration.layout import MachineLayout, RepositoryLayout
+from lup.core.doors.done import Done
+from lup.core.doors.door import RefusedError
+from lup.core.doors.parties import Agent, Operator
+from lup.core.doors.parts import Declared, Part, Program, UnrunError
+from lup.core.programs.git import Git
+from lup.core.types import Model
 from lup.gate.findings import Finding, read, variable
 from lup.gate.layout import GateLayout
 from lup.gate.settings import GateSettings
 from lup.gate.steps import Step, Steps
-from lup.programs.git import Git
-from lup.types import Model
 
 
 class Checking(Model):

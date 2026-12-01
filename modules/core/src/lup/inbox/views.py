@@ -8,8 +8,22 @@ whoever wrote an item, whoever holds a concern, the party a buffer is
 (`README.md` here, *What the operator sees*).
 """
 
-from lup.doors.door import Method
-from lup.doors.parties import Agent
+from lup.core.doors.door import Method
+from lup.core.doors.parties import Agent
+from lup.core.shell.blocks import (
+    Anchor,
+    Block,
+    Blocks,
+    Fold,
+    Line,
+    Markdown,
+    Offer,
+    Span,
+    Viewing,
+)
+from lup.core.shell.kinds import Offering
+from lup.core.store.records import Node
+from lup.core.types import Model
 from lup.inbox.parts import ItemPart, stretches
 from lup.inbox.records import AgentRecord, Concern, Item, PartyRecord, PileRecord
 from lup.inbox.said import (
@@ -22,20 +36,6 @@ from lup.inbox.said import (
     Reached,
     Showing,
 )
-from lup.shell.blocks import (
-    Anchor,
-    Block,
-    Blocks,
-    Fold,
-    Line,
-    Markdown,
-    Offer,
-    Span,
-    Viewing,
-)
-from lup.shell.kinds import Offering
-from lup.store.records import Node
-from lup.types import Model
 lazy from lup.inbox.inbox import Inbox, InboxError
 
 
@@ -172,8 +172,11 @@ def item_blocks(inbox: Inbox, item: Item, shows: Shows) -> list[Block]:
     number = item.number or 0
     laid = item.laid()
     kind = [] if laid is None else laid.offers
+    # Replying to an item clears it, unless the operator unticks that in the review.
     clearing = Offer.of(
-        shows.clear, Clearing(repository=inbox.repository, what=str(number))
+        shows.clear,
+        Clearing(repository=inbox.repository, what=str(number)),
+        replied=True,
     )
     beside = [
         *([] if any(each.verb == clearing.verb for each in kind) else [clearing]),
