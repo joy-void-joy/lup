@@ -460,11 +460,13 @@ class Database(MutableModel, Stored, arbitrary_types_allowed=True):
         found = [self.node_read(row) for row in rows]
         return [each for each in found if isinstance(each, kind)]
 
-    def kept[N: Node](self, node: N) -> N:
+    def kept[N: Node](self, node: N, *, numbered: bool = False) -> N:
         """Keep `node`, as a new node where its key is 0, or as the latest version of its key, and return it as kept.
 
         A new node is given the next key, and the next number where its kind is
-        numbered. Raise `StoreError`, keeping nothing, where the version can't
+        numbered, as its class says, or as `numbered` says for a kind no class
+        the store reads declares, which its writer's class says through the
+        store's door. Raise `StoreError`, keeping nothing, where the version can't
         follow the one before (another kind, another repository, a time before
         it, a key the store doesn't hold), its name is another node's, or its
         kind refuses it (`Node.refused`).
@@ -477,7 +479,7 @@ class Database(MutableModel, Stored, arbitrary_types_allowed=True):
                 raise StoreError(message, about=[node.kind])
             if earlier is None:
                 number = None
-                if type(node).numbered:
+                if numbered or type(node).numbered:
                     number = database.execute(
                         update(SEQUENCE)
                         .values(next=SEQUENCE.c.next + 1)
@@ -584,16 +586,22 @@ class Database(MutableModel, Stored, arbitrary_types_allowed=True):
         (`Edge.replaces`) are left out: a concern moved to another party is
         under that one alone.
         """
-        query = select(EDGES.c.drawn, EDGES.c.kind, EDGES.c.record).where(
-            EDGES.c.target == target
-        )
         with self.writing():
-            known = self.remembered.to
-            if target not in known:
-                known[target] = self.placed(query)
-            found = known[target]
+            found = self.to(target)
             held = [each for each in found if not current or self.holds(each)]
         return [each.edge for each in held if isinstance(each.edge, kind)]
+
+    def to(self, target: int) -> list[Drawn]:
+        """Return every edge drawn to node `target`, each with its place, in the order drawn."""
+        with self.lock:
+            known = self.remembered.to
+            if target not in known:
+                known[target] = self.placed(
+                    select(EDGES.c.drawn, EDGES.c.kind, EDGES.c.record).where(
+                        EDGES.c.target == target
+                    )
+                )
+            return known[target]
 
     def drawn_from[E: Edge](
         self, source: int, kind: type[E], *, current: bool = False

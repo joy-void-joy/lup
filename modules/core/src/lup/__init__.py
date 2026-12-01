@@ -31,9 +31,11 @@ after it, here (`modules/core/README.md`, *Layout*).
 
 Running a program is `lup.programs` (`lup.programs.run`), the core's
 (`lup.core.programs`), kept under its own name: alone, its names would read as
-lup's own (`lup.run`).
+lup's own (`lup.run`). So is keeping records in the store and reading them,
+`lup.store` (`lup.store.kept`, `lup.store.nodes`), the core's
+(`lup.core.store`).
 
-`Core`, `Gate`, `Landing` and `lup.programs` are imported when first used:
+`Core`, `Gate`, `Landing`, `lup.programs` and `lup.store` are imported when first used:
 each module lists its promises, which import `lup` itself.
 """
 
@@ -131,7 +133,7 @@ from lup.core.told.door import guidance
 from lup.core.told.guidance import GuidanceError
 from lup.core.types import JsonObject, Model, MutableModel, Settings
 from lup.gate.steps import Step, Steps
-lazy from lup.core import programs
+lazy from lup.core import programs, store
 lazy from lup.core.module import Core
 lazy from lup.gate.module import Gate
 lazy from lup.landing.module import Landing
@@ -246,6 +248,7 @@ __all__ = [
     "heeded",
     "on",
     "programs",
+    "store",
     "promise",
     "saying",
     "service",
