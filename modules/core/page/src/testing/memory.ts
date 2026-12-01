@@ -22,6 +22,11 @@ export class Memory implements Source {
     /** Every block said seen, by its view's key and its id, in the order they were. */
     sighted: string[] = [];
 
+    /** Return what `viewing` answers last; none where it's answered nothing yet. */
+    answer(viewing: Viewing): Blocks | undefined {
+        return this.#answers.get(viewKey(viewing));
+    }
+
     /** Set what `viewing` answers, and push it to every watch of it. */
     set(viewing: Viewing, blocks: Blocks): void {
         const key = viewKey(viewing);

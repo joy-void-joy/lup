@@ -267,21 +267,55 @@ export class Shell {
 
     /** Put what the view of the section keyed `key` answered in its place. */
     answered(key: string, blocks: Blocks): void {
+        const at = this.#cursorPlace();
         const changes = this.document.replace(key, blocks);
-        this.#apply(changes, key);
+        this.#apply(changes, key, at);
     }
 
-    #apply(changes: Change[], key: string): void {
+    /**
+     * Return where the cursor is, as a view answering again keeps it: the innermost node holding it, and how far into
+     * that node's text it is; none in visual mode, whose selection vim keeps itself.
+     */
+    #cursorPlace(): { node: Node; offset: number } | null {
+        const vimState = getCM(this.view)?.state.vim as { visualMode?: boolean } | undefined;
+        if (vimState?.visualMode === true) {
+            return null;
+        }
+        const head = this.view.state.selection.main.head;
+        const node = nodeAt(this.document.root, head);
+        return { node, offset: head - offsetOf(node) };
+    }
+
+    /**
+     * Put `changes` to the text, which a view answering again under the section keyed `key` made, in the editor, and
+     * keep the cursor where it was (`at`): in the node it was in, as far into it, where the answer left that node, so
+     * a block arriving before it, or a change above it, never moves it into another; a comment being written whose
+     * block moved is laid out under it again, and the cursor goes back into it.
+     */
+    #apply(changes: Change[], key: string, at: { node: Node; offset: number } | null): void {
         this.#chosen = this.#chosen.filter((chosen) => {
             const node = this.document.node(chosen);
             return node !== null && foldKind(node) !== null;
         });
-        this.view.dispatch({ changes: changes as ChangeSpec[], annotations: fromCore.of(true) });
+        const placed = (): number | null => {
+            const kept = at === null ? null : this.document.node(at.node.key);
+            return kept === null || at === null ? null : offsetOf(kept) + Math.min(at.offset, kept.size);
+        };
+        const head = placed();
+        this.view.dispatch({
+            changes: changes as ChangeSpec[],
+            ...(head === null ? {} : { selection: { anchor: head } }),
+            annotations: fromCore.of(true),
+        });
         const node = this.document.node(key);
         if (node !== null) {
             this.#settle([node]);
         }
         this.comments.laid();
+        const after = placed();
+        if (after !== null && after !== this.view.state.selection.main.head) {
+            this.view.dispatch({ selection: { anchor: after }, annotations: fromCore.of(true) });
+        }
     }
 
     /**
@@ -347,7 +381,8 @@ export class Shell {
             if (mounted?.viewing !== undefined && mounted.viewing !== null && viewKey(mounted.viewing) === viewKey(viewing)) {
                 this.answered(mounted.key, blocks);
             } else {
-                this.#apply(this.document.mount(key, viewing, blocks), key);
+                const at = this.#cursorPlace();
+                this.#apply(this.document.mount(key, viewing, blocks), key, at);
             }
         });
     }
