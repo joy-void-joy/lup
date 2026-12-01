@@ -1,0 +1,85 @@
+[project]
+# lup: the core and every module lup ships, imported as `lup` (`README.md` here).
+# Its distribution is named apart from its package, since PyPI reads `lup` as
+# `iup`, which exists, and this repository's lock also pins the second lup's
+# `lup-dev`, which depends on a distribution named `lup`: uv refuses two sources
+# for one name in a lock, whatever group each comes from.
+name = "lup-agents"
+version = "0.0.0"
+description = "lup: the core every project holds, with the declaration's grammar and the doors a module is reached through, and every module lup ships beside it."
+requires-python = ">=3.15"
+# typer is lup's command line, which a shipped project's own command runs too
+# (`lup/core/command_line/README.md`).
+dependencies = [
+    # Bounds on a field's value, which pydantic checks and hypothesis draws
+    # within wherever the field's type nests them: pydantic's own dependency.
+    "annotated-types>=0.7",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.11",
+    "typer>=0.29",
+    # The store's database: its tables declared once in Python and its queries
+    # built from them (`lup/core/store/README.md`), Core alone, not the ORM.
+    "sqlalchemy>=2",
+    # The version a program a part declares reports, tested against the
+    # specifier its `Program` field says (`lup/core/doors/parts.py`).
+    "packaging>=26",
+    # Where the machine keeps its parts' data, its environments and what lasts
+    # while it runs, in each platform's own places (`lup/machine/README.md`).
+    "platformdirs>=4",
+    # lup's one library for retrying what's transient: the loader waiting for
+    # the machine it started to answer (`lup/machine/README.md`, *The loader*).
+    "tenacity>=9",
+    # lup's one Markdown library on the Python side, CommonMark with each
+    # block's source lines: `Private` finds an inbox item's number where
+    # Markdown reads prose, never in code (`lup/private/README.md`).
+    "markdown-it-py>=4",
+    # lup's one library for asking at a terminal, vite-style: a list to pick
+    # from, checkboxes, text with a hint, hidden input, for a field a command
+    # declares with `lup.Ask` (`lup/core/command_line/README.md`, *Asking*).
+    "questionary>=2",
+]
+
+[project.optional-dependencies]
+# What the environment side needs beyond running a project's modules: checking
+# promises, where hypothesis draws and shrinks what they explore. lup's own
+# workspace and a project's gate install it; a shipped project's command doesn't.
+environment = [
+    "hypothesis>=6.170",
+    # Which promise runs which line, recorded where a landing asks, so the
+    # lines a branch changed that no promise runs, and the small breaks of the
+    # others that none notices, are told in its review
+    # (`lup/core/testing/README.md`, *Mutation*).
+    "coverage>=7.10",
+]
+# The dashboard's server: the page, and one socket carrying what it watches.
+# Only what serves the dashboard needs it, never a module's code.
+dashboard = [
+    "fastapi>=0.120",
+    "uvicorn>=0.38",
+    # The socket's protocol, which uvicorn speaks only with it installed.
+    "websockets>=15",
+]
+
+# `lup`, the command line for developing with lup, over the declaration of the
+# worktree it runs in (`lup/core/command_line/README.md`).
+[project.scripts]
+lup = "lup.core.environment.command_line:main"
+
+# pytest runs lup's plugin wherever the core is installed, checking the promises
+# of the modules a project's declaration resolves to (`lup/core/testing/README.md`).
+[project.entry-points.pytest11]
+lup = "lup.core.environment.testing.plugin"
+
+[tool.uv.build-backend]
+module-name = "lup"
+# The dashboard's page ships as what its build wrote into the core's
+# environment side (`lup/core/environment/page`), where it was built before the
+# wheel, never as its sources: the machine builds it from the commit it runs
+# (`lup/core/shell/README.md`). No module's TypeScript ships the packages it
+# installs. uv's build backend reads no `.gitignore`, so these are said here.
+source-exclude = ["lup/core/page", "**/node_modules"]
+wheel-exclude = ["lup/core/page", "**/node_modules"]
+
+[build-system]
+requires = ["uv_build>=0.9,<1"]
+build-backend = "uv_build"

@@ -6,7 +6,7 @@ requires-python = ">=3.15"
 # gate checks them together, with what checking their promises needs; and so is
 # each module of a template lup ships, so the gate checks it as it checks the
 # core (`lup/core/setup/README.md`, *Templates*).
-dependencies = ["lup-core[environment,dashboard]", "papers"]
+dependencies = ["lup-agents[environment,dashboard]", "papers"]
 
 [dependency-groups]
 dev = [
@@ -31,17 +31,17 @@ exclude-newer = "3 days"
 [tool.uv.workspace]
 # Each module of lup's own, and each module of a template lup ships, which lup's
 # gate checks as it checks the core (`lup/core/setup/README.md`, *Templates*).
-members = ["modules/*", "modules/core/src/lup/core/setup/shipped/*/modules/*"]
+members = ["modules/*", "modules/lup/src/lup/core/setup/shipped/*/modules/*"]
 
 [tool.uv.sources]
-lup-core = { workspace = true }
+lup-agents = { workspace = true }
 papers = { workspace = true }
 lup-dev = { git = "https://github.com/joy-void-joy/lup-legacy-2", subdirectory = "packages/lup-dev", rev = "1957913e4ece285bf5fdece6325cf04cebbd6f65" }
 
 [tool.ruff]
 target-version = "py315"
 # Where the modules' packages live, so their imports sort as first-party.
-src = ["modules/*/src", "modules/core/src/lup/core/setup/shipped/*/modules/*/src"]
+src = ["modules/*/src", "modules/lup/src/lup/core/setup/shipped/*/modules/*/src"]
 
 [tool.ruff.format]
 # Python files only: the code examples in the Markdown docs keep their own layout.
@@ -180,7 +180,7 @@ ignore = ["lup_project.py"]
 # Types for what a template lup ships depends on and ships none of its own:
 # `pylatexenc`, which the maths-papers template reads a paper with. A project
 # made from it finds them at its own root, where pyright looks by default.
-stubPath = "modules/core/src/lup/core/setup/shipped/maths-papers/typings"
+stubPath = "modules/lup/src/lup/core/setup/shipped/maths-papers/typings"
 
 [tool.pytest]
 # lup's own declaration, whose modules' promises lup's plugin checks, and the
@@ -198,7 +198,7 @@ root_packages = ["lup"]
 
 # A library side never imports an environment side (`AGENTS.md`, *lup's code*).
 # Each module's environment side is in its own directory, `lup.<module>.environment`
-# (`modules/core/README.md`, *Layout*), and everything else of a module is its
+# (`modules/lup/README.md`, *Layout*), and everything else of a module is its
 # library side. Written as patterns, so a module added later is held without
 # naming it: `lup.*` for what a module's own `__init__` imports of another's,
 # `lup.*.*` for the rest of it, since the contract skips a pair where one package

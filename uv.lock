@@ -8,7 +8,7 @@ exclude-newer-span = "P3D"
 
 [manifest]
 members = [
-    "lup-core",
+    "lup-agents",
     "lup-next",
     "papers",
 ]
@@ -473,9 +473,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "lup-core"
+name = "lup-agents"
 version = "0.0.0"
-source = { editable = "modules/core" }
+source = { editable = "modules/lup" }
 dependencies = [
     { name = "annotated-types" },
     { name = "markdown-it-py" },
@@ -554,7 +554,7 @@ name = "lup-next"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "lup-core", extra = ["dashboard", "environment"] },
+    { name = "lup-agents", extra = ["dashboard", "environment"] },
     { name = "papers" },
 ]
 
@@ -572,8 +572,8 @@ second-lup = [
 
 [package.metadata]
 requires-dist = [
-    { name = "lup-core", extras = ["environment", "dashboard"], editable = "modules/core" },
-    { name = "papers", editable = "modules/core/src/lup/core/setup/shipped/maths-papers/modules/papers" },
+    { name = "lup-agents", extras = ["environment", "dashboard"], editable = "modules/lup" },
+    { name = "papers", editable = "modules/lup/src/lup/core/setup/shipped/maths-papers/modules/papers" },
 ]
 
 [package.metadata.requires-dev]
@@ -729,15 +729,15 @@ wheels = [
 [[package]]
 name = "papers"
 version = "0.1.0"
-source = { editable = "modules/core/src/lup/core/setup/shipped/maths-papers/modules/papers" }
+source = { editable = "modules/lup/src/lup/core/setup/shipped/maths-papers/modules/papers" }
 dependencies = [
-    { name = "lup-core" },
+    { name = "lup-agents" },
     { name = "pylatexenc" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "lup-core" },
+    { name = "lup-agents" },
     { name = "pylatexenc", specifier = ">=2.10,<3" },
 ]
 
