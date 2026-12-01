@@ -625,6 +625,23 @@ scenario("A fold of a kind that starts closed shows its summary alone until it's
     }
 });
 
+scenario("za on a selection holding folds one inside another closes each of them, however deep they nest", async (by) => {
+    const depth = by.any(fc.integer({ min: 2, max: 5 }));
+    let made: Fold = foldOf(`f${depth}`, [lineOf("deepest", "the deepest line")]);
+    for (let at = depth - 1; at >= 1; at--) {
+        made = foldOf(`f${at}`, [made, lineOf(`after${at}`, "after it")]);
+    }
+    const { shell: opened, parent } = shellOn([made]);
+    try {
+        opened.go(0);
+        await press(opened, ["V", "G", "z", "a"]);
+        expect(opened.state().closed).toEqual(Array.from({ length: depth }, (_, at) => ["root", ...Array.from({ length: at + 1 }, (_, each) => `f${each + 1}`)].join("/")));
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
 scenario("A fold read as it opens reads its view once opened, and shows its answer under its summary", async (by) => {
     const reads: Viewing = { module: "notes", view: "note", given: { number: 1 } };
     const summary = by.any(fc.string({ maxLength: 8 }));
