@@ -292,6 +292,7 @@ class Containers(Part, machine=True, shared=True):
         if await self.there(image.tag()):
             return Built(built=False)
         if not await self.there(image.base):
+            await lup.saying(f"fetching {image.base}")
             pulled = await self.podman.ran("pull", "--quiet", image.base)
             if pulled.status != 0:
                 message = f"podman couldn't fetch {image.base}: {pulled.said()}"
@@ -303,11 +304,14 @@ class Containers(Part, machine=True, shared=True):
             reraise=True,
         ):
             with attempt:
+                tried = attempt.retry_state.attempt_number
+                again = f", again ({tried} of {self.attempts})" if tried > 1 else ""
+                await lup.saying(f"building {image.project}'s image{again}")
                 await self.build(image)
         return Built(built=True)
 
     async def build(self, image: Image) -> None:
-        """Build `image` once.
+        """Build `image` once, each line podman prints said under its step as it goes.
 
         Raise `ContainerError` where podman fails to.
         """
@@ -322,6 +326,7 @@ class Containers(Part, machine=True, shared=True):
             "-",
             "/var/empty",
             given=image.definition,
+            relayed=True,
         )
         if made.status != 0:
             message = f"podman couldn't build {image.tag()}: {made.said()}"
@@ -422,6 +427,7 @@ class Containers(Part, machine=True, shared=True):
         """
         del by
         command = command_of(self.hiding(spec), self.walls)
+        await lup.saying(f"starting {spec.name}")
         ran = await self.podman.ran(*command)
         if ran.status != 0:
             message = (
@@ -453,6 +459,7 @@ class Containers(Part, machine=True, shared=True):
         Raise `ContainerError` where podman fails otherwise.
         """
         del by
+        await lup.saying(f"stopping {named.name}")
         ran = await self.podman.ran("stop", "--ignore", "--time=10", named.name)
         if ran.status != 0:
             said = ran.said() or ran.text().strip() or "it said nothing"

@@ -267,7 +267,7 @@ class Crossing(ABC):
 
     @abstractmethod
     async def crossed(self, text: bytes) -> bytes:
-        """Answer one message that crossed to the container running the parts, as it would: its call through a door answered, or why it's refused."""
+        """Answer one message that crossed to the container running the parts, as it would: its call through a door answered, or why it's refused, after what's said as it's answered where it asks to be heard, a line each, as the connection carries them."""
 
 
 class Happening(ABC):
@@ -364,7 +364,7 @@ class Started(Model, arbitrary_types_allowed=True):
     """Its methods run at an event, as lup runs them where they run."""
 
     async def crossed(self, text: bytes) -> bytes:
-        """Answer one message as the container running its parts would: a call through a door, carrying the version of its shape (`lup.running.wire`)."""
+        """Answer one message as the container running its parts would: a call through a door, carrying the version of its shape (`lup.running.wire`); what it writes on the connection, what's said as it's answered where the call asks to be heard, a line each, then the reply."""
         return await self.crossing.crossed(text)
 
     def ran(self, program: str) -> list[list[str]]:

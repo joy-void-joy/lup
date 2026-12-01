@@ -20,7 +20,7 @@ detached("uv", "run", "serve", log=log)
 | | Its caller | Its input | What it prints and says | It ends |
 |---|---|---|---|---|
 | `run` → `Ran` | waits | `stdin`, or nothing | kept, apart or `merged`; or `shown` on the terminal | by itself, or killed past `within` |
-| `await awaited` → `Ran` | goes on, on its event loop | `stdin`, or nothing | as `run`'s, or at most `limit`, its end `kept`, or `discarded` | by itself, or killed with its group past `within` or `limit`, or as the wait is cancelled |
+| `await awaited` → `Ran` | goes on, on its event loop | `stdin`, or nothing | as `run`'s, or at most `limit`, its end `kept`, or `discarded`; each line handed to `lines` as it's printed, for a long run shown as it goes | by itself, or killed with its group past `within` or `limit`, or as the wait is cancelled |
 | `await started` → `Running` | talks to it while it runs | a pipe, the caller's | its output a pipe, the caller's; what it says, the caller's own | once `ended` closes its input, or killed past the time `ended` gives it |
 | `await spawned` → `Child` | goes on, and `waited` waits | nothing | the caller's own | by itself, or as `terminate` or `kill` ends it |
 | `detached` → `Apart` | goes on, and may end before it | nothing | appended to `log` | by itself, or as `end` ends it |

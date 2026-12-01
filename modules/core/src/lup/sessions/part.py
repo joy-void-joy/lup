@@ -311,6 +311,7 @@ class Sessions(Part, machine=True, shared=True):
             control=control,
         )
         log = self.controls.path / f"{session.session}.log"
+        await lup.saying(f"starting {session.name}'s holder")
         started = await self.holder.ran(
             *self.running_holder,
             "start",

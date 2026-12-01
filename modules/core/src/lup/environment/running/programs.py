@@ -9,9 +9,11 @@ environment whole where it's given one, which would drop `PATH` and `HOME`.
 
 import shutil
 from datetime import timedelta
+from functools import partial
 from typing import TYPE_CHECKING, override
 
 from lup.doors.parts import Finished, Program, Runs, UnrunError
+from lup.doors.saying import hearing, saying
 from lup.programs import ProgramMissingError, ProgramOverdueError, awaited
 from lup.types import Model
 
@@ -40,8 +42,9 @@ class Local(Model, Runs):
         cwd: Path | None,
         *,
         within: timedelta | None,
+        relayed: bool,
     ) -> Finished:
-        """Run `program` with `arguments`, `given` on its input, `env` set beside the variables this process runs with, from `cwd` or where this process runs, and say how it ended, whatever its status.
+        """Run `program` with `arguments`, `given` on its input, `env` set beside the variables this process runs with, from `cwd` or where this process runs, each line it prints said as it prints it where `relayed` and someone hears (`lup.saying`), and say how it ended, whatever its status.
 
         Raise `UnrunError` where it isn't there, or runs past `within`, or
         this runner's own `within` where it's none.
@@ -52,7 +55,12 @@ class Local(Model, Runs):
         limit = within or self.within
         try:
             ran = await awaited(
-                *words, cwd=cwd, stdin=given, checked=False, within=limit
+                *words,
+                cwd=cwd,
+                stdin=given,
+                checked=False,
+                within=limit,
+                lines=partial(saying, relayed=True) if relayed and hearing() else None,
             )
         except ProgramMissingError as unfound:
             raise UnrunError(missing, about=[program.name]) from unfound

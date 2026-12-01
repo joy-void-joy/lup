@@ -189,8 +189,9 @@ def ran(
     words: list[str],
     top: str | None,
     typed_in: TypedIn,
+    saying: Saying | None = None,
 ) -> NoReturn:
-    """Run the command line called `name` on `words` over `answerer`, the methods of the module named `top` typed at its top level, printing what it prints, stop what it started in this process, and end with its status.
+    """Run the command line called `name` on `words` over `answerer`, the methods of the module named `top` typed at its top level, printing what it prints, what's said as its call is answered said through `saying`, or on standard error where it's none, stop what it started in this process, and end with its status.
 
     It's typed where `typed_in` says, which fills each field marked so that's
     left out (`lup.command_line.filled`). Where it's at a terminal, both ways,
@@ -212,6 +213,7 @@ def ran(
                 typed_in=typing,
                 top=top,
                 asker=Questioning() if terminal else None,
+                saying=saying,
             )
         finally:
             await answerer.stopped()
@@ -298,6 +300,7 @@ def main() -> None:
         ran(lups, "lup", words, CORE, TypedIn(directory=Path.cwd()))
     calling = LupSettings().lup_calling
     if calling is None and lifecycling(words):
+        saying = Saying(out=sys.stderr)
         lifecycles = Lifecycling(
             by=Operator(),
             resolved=resolve(Project(modules=Modules.default().add(Hosting()))),
@@ -307,10 +310,10 @@ def main() -> None:
                 places=Places.found(),
                 machine=machine(),
                 interactive=sys.stdin.isatty(),
-                saying=Saying(out=sys.stderr),
+                saying=saying,
             ),
         )
-        ran(lifecycles, "lup", words, CORE, TypedIn(directory=Path.cwd()))
+        ran(lifecycles, "lup", words, CORE, TypedIn(directory=Path.cwd()), saying)
 
     def here() -> Worktree:
         found = asyncio.run(Git.located(Path.cwd()))

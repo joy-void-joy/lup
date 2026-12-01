@@ -1,8 +1,10 @@
 """The program a container runs: a project's parts started, calls through their doors answered on a socket, and a call to a part running elsewhere carried out through the program on the operator's machine.
 
 Each connection is one call: a JSON message, answered with one, every message
-carrying the version of its shape, read first (`lup.running.wire`). Who calls is
-the program's word, from the socket the call came in on, never the caller's.
+carrying the version of its shape, read first (`lup.running.wire`), and before
+the answer, where the call asks to be heard, what's said as it's answered
+(`lup.saying`), a line each. Who calls is the program's word, from the socket
+the call came in on, never the caller's.
 A service the parts' code calls is answered here where its part runs here, and
 otherwise sent to the program, which carries it to the part's container
 (`lup/running/README.md`, *A container*).
@@ -14,13 +16,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, override
 lazy from collections.abc import Awaitable, Callable
 
-from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
+from pydantic import BaseModel, JsonValue, SkipValidation, TypeAdapter, ValidationError
 
 from lup.declaration.errors import ProjectError
 from lup.doors.door import Answer, Method, Refused, RefusedError, Rejection
 from lup.doors.events import Event, Heeded
 from lup.doors.on import OnDoor
 from lup.doors.parties import Codebase
+from lup.doors.saying import Hears, Said, heard_by, hearing, saying
 from lup.doors.service import Carrier
 from lup.environment.declaration import Resolved, load, resolve
 from lup.environment.running.programs import Local
@@ -40,11 +43,13 @@ from lup.running.wire import (
     Start,
     ToolCalled,
     ViewCalled,
+    asks_hearing,
     read,
     replied,
+    said_in,
 )
 from lup.shell.blocks import BlockError
-from lup.types import Model
+from lup.types import Model, MutableModel
 
 if TYPE_CHECKING:
     from lup.environment.doors import Running
@@ -127,21 +132,51 @@ def declined(reason: str) -> bytes:
     return REPLIES.dump_json(reply)
 
 
+class Frames(MutableModel, Hears, arbitrary_types_allowed=True):
+    """The connection a call came in on, as what's said while it's answered crosses back on it: each `Said` a line, before the reply, until the reply's written or the caller hangs up."""
+
+    writer: SkipValidation[asyncio.StreamWriter]
+    open: bool = True
+    """Whether what's said is still written: not once the reply is, nor once
+    the caller has hung up, the work going on, said to nobody."""
+
+    @override
+    async def heard(self, said: Said) -> None:
+        """Write `said` on the connection, a line, where it's open; where the caller has hung up, close it to what's said from then on."""
+        if not self.open:
+            return
+        try:
+            self.writer.write(said.model_dump_json().encode() + b"\n")
+            await self.writer.drain()
+        except ConnectionError:
+            self.open = False
+
+
+async def answering(
+    text: bytes, answer: Callable[[bytes], Awaitable[bytes]], hears: Hears
+) -> bytes:
+    """Answer the message `text` with `answer`, what's said meanwhile heard by `hears` where the message asks to be heard (`asks_hearing`), and by nobody where it doesn't."""
+    with heard_by(hears if asks_hearing(text) else None):
+        return await answer(text)
+
+
 async def listening(
     socket: Path, answer: Callable[[bytes], Awaitable[bytes]], *, limit: int
 ) -> asyncio.Server:
-    """Answer each connection on `socket`, a file, a stale one replaced: one message each way, a message past `limit` bytes refused rather than read."""
+    """Answer each connection on `socket`, a file, a stale one replaced: one message each way, what's said as it's answered before the reply where it asks to be heard, a message past `limit` bytes refused rather than read."""
 
     async def connected(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        frames = Frames(writer=writer)
         try:
             try:
                 text = await reader.readline()
             except ValueError:
                 reply = declined(f"a message past {limit} bytes isn't read")
             else:
-                reply = await answer(text)
+                reply = await answering(text, answer, frames)
+            frames.open = False
             writer.write(reply + b"\n")
             await writer.drain()
         finally:
@@ -152,12 +187,23 @@ async def listening(
 
 
 async def asked(socket: Path, text: bytes, *, limit: int = 16 * 2**20) -> bytes:
-    """Send one message on `socket` and return the answer it gets: one connection, one message each way, an answer past `limit` bytes raising `ValueError`."""
+    """Send one message on `socket` and return the answer it gets: one connection, one message each way, an answer past `limit` bytes raising `ValueError`.
+
+    What's said as it's answered, crossing first where it asked to be heard,
+    is said here in turn (`lup.saying`), to whoever hears this, so it reaches
+    whoever made the call that crossed. Raise `FormatError` where what's said
+    is of another version of its shape.
+    """
     reader, writer = await asyncio.open_unix_connection(socket, limit=limit)
     try:
         writer.write(text + b"\n")
         await writer.drain()
-        return await reader.readline()
+        while True:
+            line = await reader.readline()
+            said = said_in(line)
+            if said is None:
+                return line
+            await saying(said.text, relayed=said.relayed)
     finally:
         writer.close()
         await writer.wait_closed()
@@ -197,7 +243,9 @@ class Outward(Model, Carrier):
         Raise `RefusedError` where it's refused there, or can't be sent.
         """
         call = ServiceCalled(
-            service=method.taken.name, given=value.model_dump(mode="json")
+            service=method.taken.name,
+            given=value.model_dump(mode="json"),
+            hearing=hearing(),
         )
         name = method.taken.qualified
         try:

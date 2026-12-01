@@ -5,8 +5,10 @@ the declaration's grammar (`Module`, `Modules`, `Project`, and the selections an
 layers a module's parts are written in, and the profiles a repository's sessions
 run on), and the doors a module's methods are
 reached through (`lup.tool`, `lup.service`, `lup.command`, `lup.on`,
-`lup.promise`), with the parties a method's `by` names, the fields the command
-line fills from where it's typed (`Repository`, `Common`), lup's events,
+`lup.promise`), with the parties a method's `by` names, what a method says as
+it works (`lup.saying`), the fields the command line fills from where it's
+typed (`Repository`, `Common`) or asks at a terminal (`Ask`, `Hidden`), lup's
+events,
 and the parts a module is made of (`Part`, listed in its `Parts`, holding its
 `Secret`s, its `Data` and what lasts while it runs, its `Runtime`, what
 every module declares, `Declared`, and what the operator's machine lends it,
@@ -63,6 +65,7 @@ from lup.doors.parts import (
     State,
     UnrunError,
 )
+from lup.doors.saying import saying
 from lup.doors.service import UncarriedError, heeded, service, within
 from lup.doors.tool import tool
 from lup.errors import LupError
@@ -205,6 +208,7 @@ __all__ = [
     "on",
     "programs",
     "promise",
+    "saying",
     "service",
     "tool",
     "view",

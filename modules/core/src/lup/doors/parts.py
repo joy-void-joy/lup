@@ -205,8 +205,9 @@ class Runs(ABC):
         cwd: Path | None,
         *,
         within: timedelta | None,
+        relayed: bool,
     ) -> Finished:
-        """Run `program` with `arguments`, `given` on its input, `env` set beside the variables it runs with, from the directory `cwd` or, where it's none, where the part runs, killed past `within` or, where it's none, past the longest any program may run there, and say how it ended, whatever its status.
+        """Run `program` with `arguments`, `given` on its input, `env` set beside the variables it runs with, from the directory `cwd` or, where it's none, where the part runs, killed past `within` or, where it's none, past the longest any program may run there, each line it prints said as it prints it where `relayed` (`lup.saying`), and say how it ended, whatever its status.
 
         Raise `UnrunError` where it can't be run at all, or runs past its time.
         """
@@ -256,10 +257,15 @@ class Program(Model, arbitrary_types_allowed=True):
         env: dict[str, str] | None = None,
         cwd: Path | None = None,
         within: timedelta | None = None,
+        relayed: bool = False,
     ) -> Finished:
         """Run it with `arguments`, `given` on its input, text as UTF-8, `env` set beside the variables it runs with, from the directory `cwd` or, where it's none, where the part runs, killed past `within` or, where it's none, past the longest any program may run there, and say how it ended, whatever its status.
 
-        Raise `UnrunError` where it can't be run, or runs past its time.
+        `relayed`, each line it prints is said under the step running it as
+        it prints it, to whoever hears the call being answered
+        (`lup.saying`), as a build is shown as it goes; what it printed is
+        kept whole in how it ended all the same. Raise `UnrunError` where it
+        can't be run, or runs past its time.
         """
         if self.runs is None:
             message = (
@@ -269,7 +275,13 @@ class Program(Model, arbitrary_types_allowed=True):
             raise UnrunError(message, about=[self.name])
         sent = given.encode() if isinstance(given, str) else given
         return await self.runs.ran(
-            self, list(arguments), sent, dict(env or {}), cwd, within=within
+            self,
+            list(arguments),
+            sent,
+            dict(env or {}),
+            cwd,
+            within=within,
+            relayed=relayed,
         )
 
     def missing(self) -> str:

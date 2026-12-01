@@ -865,6 +865,7 @@ class Projects(Part, machine=True, shared=True):
                 "the operator before its first run"
             )
             raise RefusedError(message)
+        await lup.saying(f"writing out {opening.repository} at {approved.commit:.12}")
         exported = await Trees.exported(
             Exporting(
                 repository=opening.repository,
@@ -958,6 +959,7 @@ class Projects(Part, machine=True, shared=True):
         Raise `RefusedError` where it doesn't plan.
         """
         opening = source.opening
+        await lup.saying(f"planning {opening.repository}'s declaration")
         asked = Planning(root=source.root, declaration=opening.declaration)
         name = f"lup-plan-{opening.repository}"
         finished = await Containers.ran(

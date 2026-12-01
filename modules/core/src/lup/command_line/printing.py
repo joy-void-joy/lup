@@ -18,6 +18,7 @@ from rich.live import Live
 from rich.style import Style
 from rich.text import Text
 
+from lup.doors.saying import Hears, Said
 from lup.shell.blocks import Blocks, Run, Standing
 from lup.shell.kinds import Colour
 from lup.shell.looks import Looks
@@ -148,14 +149,17 @@ def note(name: str, said: str, out: TextIO) -> None:
     console.print(Text(f"{name}: {said}", Style(dim=True)), markup=False)
 
 
-class Saying(MutableModel, arbitrary_types_allowed=True):
+class Saying(MutableModel, Hears, arbitrary_types_allowed=True):
     """Where lup says what it's doing as it works: a step a line, set back, and under it the last few lines a program it runs printed; nowhere, where `out` is none.
 
     In a terminal, the step's line stays and the lines under it scroll in a
     window of `window` lines, which closes as the next step starts, so a build
     of a thousand lines shows as it goes and leaves one line behind. Piped,
-    every line is written as it comes, plain, for whoever reads the log. The
-    answer comes after, in full.
+    each step is written as it starts, plain, and a program's lines aren't:
+    what's written is what a terminal keeps once each window closes, so an
+    agent reading it reads the steps alone. The answer comes after, in full.
+    It hears what a part's method says as the command line's call is answered
+    (`lup.saying`), as it hears lup's own steps.
     """
 
     out: SkipValidation[TextIO | None] = None
@@ -176,10 +180,18 @@ class Saying(MutableModel, arbitrary_types_allowed=True):
         """Return the step under way and the lines scrolling under it, dim."""
         indent = " " * (len(self.name) + 6)
         lines = [
-            f"{self.name}: {self.current or ''}",
+            *([] if self.current is None else [f"{self.name}: {self.current}"]),
             *(f"{indent}{each}" for each in self.tail),
         ]
         return Text("\n".join(lines), Style(dim=True))
+
+    def opened(self, step: str | None) -> None:
+        """Open a window under `step`, or under no step where it's none, in the terminal `out` is."""
+        self.current = step
+        self.tail = []
+        console = Console(file=self.out, highlight=False, soft_wrap=True, emoji=False)
+        self.live = Live(self.drawn(), console=console, auto_refresh=False)
+        self.live.start()
 
     def step(self, text: str) -> None:
         """Say a step as it starts, closing the window of the one before."""
@@ -189,22 +201,24 @@ class Saying(MutableModel, arbitrary_types_allowed=True):
         if not self.out.isatty():
             note(self.name, text, self.out)
             return
-        self.current = text
-        self.tail = []
-        console = Console(file=self.out, highlight=False, soft_wrap=True, emoji=False)
-        self.live = Live(self.drawn(), console=console, auto_refresh=False)
-        self.live.start()
+        self.opened(text)
 
     def relayed(self, line: str) -> None:
-        """Say a line a program printed, under the step running it: scrolled in its window in a terminal, written whole when piped."""
-        if self.out is None:
+        """Say a line a program printed, under the step running it: scrolled in its window in a terminal, a window opened under no step where none is; nothing when piped."""
+        if self.out is None or not self.out.isatty():
             return
         if self.live is None:
-            indent = " " * (len(self.name) + 6)
-            self.out.write(f"{indent}{line}\n")
-            return
+            self.opened(None)
         self.tail = [*self.tail, line][-self.window :]
-        self.live.update(self.drawn(), refresh=True)
+        if self.live is not None:
+            self.live.update(self.drawn(), refresh=True)
+
+    async def heard(self, said: Said) -> None:
+        """Say what a part's method said as the call was answered: a step, or a line a program printed under it."""
+        if said.relayed:
+            self.relayed(said.text)
+        else:
+            self.step(said.text)
 
     def finished(self) -> None:
         """Close the window of the step under way, leaving its line alone; nothing where none is open."""
@@ -214,3 +228,4 @@ class Saying(MutableModel, arbitrary_types_allowed=True):
         self.live.update(self.drawn(), refresh=True)
         self.live.stop()
         self.live = None
+        self.current = None

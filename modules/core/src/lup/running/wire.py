@@ -8,7 +8,9 @@ names, from the socket a call came in on: a call is sent without one, and a
 container's program refuses one that comes without it. A session's room may
 say which of its session's conversations a call is from (`conversation`), and
 nothing more. `Machine` never crosses: it's only ever a call made where the
-machine's own parts run.
+machine's own parts run. A call whose maker listens asks to be heard
+(`hearing`): what's said as it's answered (`lup.saying`) crosses back first, a
+`Said` a line, then its reply.
 """
 
 from pathlib import Path
@@ -20,6 +22,7 @@ from lup.doors.done import Done
 from lup.doors.door import Accepted, Refused, Rejection
 from lup.doors.parties import Agent, Codebase, Machine, Operator
 from lup.doors.parts import SshAgent
+from lup.doors.saying import Said
 from lup.errors import LupError
 from lup.running.plan import Plan
 from lup.shell.blocks import Blocks
@@ -44,6 +47,18 @@ class Versioned(Model):
     format: int
 
 
+class Hearing(Model):
+    """Whether a message asks that what's said as it's answered be heard, read before the rest of it, as its version is: a call's `hearing`."""
+
+    hearing: bool = False
+
+
+class Kind(Model):
+    """What a message is, read before the rest of it: a `Said` crossing before a reply is told from the reply by it."""
+
+    kind: str | None = None
+
+
 class ToolCalled(Model):
     """An agent's call to a tool, by its name."""
 
@@ -59,6 +74,10 @@ class ToolCalled(Model):
     session's room sends it: the room's word, which the program folds into the
     agent it vouches for, within the room's own session, and refuses from any
     other caller. None for the session's own conversation."""
+    hearing: bool = False
+    """Whether whoever makes it hears what's said as it's answered
+    (`lup.saying`), each `Said` crossing back before the reply: set where they
+    listen, as the command line does, never by an agent's tools."""
 
 
 class ServiceCalled(Model):
@@ -76,6 +95,10 @@ class ServiceCalled(Model):
     session's room sends it: the room's word, which the program folds into the
     agent it vouches for, within the room's own session, and refuses from any
     other caller. None for the session's own conversation."""
+    hearing: bool = False
+    """Whether whoever makes it hears what's said as it's answered
+    (`lup.saying`), each `Said` crossing back before the reply: set where they
+    listen, as the command line does, never by an agent's tools."""
 
 
 class CommandCalled(Model):
@@ -94,6 +117,10 @@ class CommandCalled(Model):
     session's room sends it: the room's word, which the program folds into the
     agent it vouches for, within the room's own session, and refuses from any
     other caller. None for the session's own conversation."""
+    hearing: bool = False
+    """Whether whoever makes it hears what's said as it's answered
+    (`lup.saying`), each `Said` crossing back before the reply: set where they
+    listen, as the command line does, never by an agent's tools."""
 
 
 class ViewCalled(Model):
@@ -112,6 +139,10 @@ class ViewCalled(Model):
     session's room sends it: the room's word, which the program folds into the
     agent it vouches for, within the room's own session, and refuses from any
     other caller. None for the session's own conversation."""
+    hearing: bool = False
+    """Whether whoever makes it hears what's said as it's answered
+    (`lup.saying`), each `Said` crossing back before the reply: set where they
+    listen, as the command line does, never by an agent's tools."""
 
 
 class EventCalled(Model):
@@ -303,6 +334,37 @@ class Host(Model):
 type Asked = Annotated[Planning | Rendering | Start | Host, Field(discriminator="kind")]
 """What the program is given to do: plan, render a session's guidance, start a
 container's parts, or host the machine's."""
+
+
+SAID = TypeAdapter[Said](Said)
+
+
+def asks_hearing(text: bytes) -> bool:
+    """Say whether the message `text` asks that what's said as it's answered be heard; not where it isn't a message at all, which its reply refuses.
+
+    >>> asks_hearing(b'{"format": 1, "kind": "command", "hearing": true}'), asks_hearing(b"no")
+    (True, False)
+    """
+    try:
+        return Hearing.model_validate_json(text).hearing
+    except ValidationError:
+        return False
+
+
+def said_in(line: bytes) -> Said | None:
+    """Return what `line` says, where it's a `Said` crossing before a call's reply; none where it's anything else, the reply among it.
+
+    Raise `FormatError` where it's a `Said` of another version of its shape,
+    and pydantic's `ValidationError` where it says it's one and isn't.
+
+    >>> said_in(b'{"format": 1, "kind": "said", "text": "building"}').text
+    'building'
+    """
+    try:
+        kind = Kind.model_validate_json(line).kind
+    except ValidationError:
+        return None
+    return read(line, SAID) if kind == "said" else None
 
 
 def read[M](text: bytes | str, kind: TypeAdapter[M], reads: int = 1) -> M:

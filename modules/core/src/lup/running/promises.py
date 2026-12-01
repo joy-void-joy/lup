@@ -6,7 +6,7 @@ container's socket would get it (`README.md` here, *Promises*).
 """
 
 import json
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, JsonValue
 
@@ -22,6 +22,7 @@ from lup import (
     Model,
     Module,
     Modules,
+    Operator,
     Part,
     Parts,
     Project,
@@ -29,7 +30,7 @@ from lup import (
     Secret,
     Span,
 )
-from lup.testing import Accepted, Refused, Testing
+from lup.testing import Accepted, Answering, Refused, Scripted, Testing
 
 
 class Note(Model):
@@ -110,6 +111,49 @@ class Courier(Module):
     secret_files: lup.rooms.SecretFiles = lup.rooms.SecretFiles.of(
         lup.rooms.SecretFile(pattern="config/seal.toml", why="the seal's key")
     )
+
+
+class Printing(Model):
+    """A note to print."""
+
+    text: Literal["proof", "final"] = "proof"
+
+
+class Printed(lup.Done):
+    """A note printed."""
+
+    line: ClassVar[str] = "printed {text}"
+    text: str
+
+
+class Printer(Part):
+    """A printer, run as a program, its steps said as it works."""
+
+    printer: lup.Program = lup.Program(name="printer")
+
+    @lup.command
+    async def print_note(self, printing: Printing, by: Agent | Operator) -> Printed:
+        """Print a note, saying each step as it goes."""
+        del by
+        await lup.saying("inking")
+        await self.printer.ran(printing.text, relayed=True)
+        await lup.saying("drying")
+        return Printed(text=printing.text)
+
+
+class Printshop(Module):
+    """A printer saying its steps as it works."""
+
+    name = "printshop"
+    parts: Parts = Parts.of(Printer)
+
+
+class Heard(Model):
+    """What's said as a call is answered, as a promise reads it crossing before the reply."""
+
+    kind: Literal["said"]
+    text: str
+    relayed: bool
 
 
 def couriered() -> Project:
@@ -242,6 +286,35 @@ class RunningPromises(Part):
         assert Blocks.model_validate(shown.output).text() == note.text
         smudged = Reply.model_validate_json(await started.crossed(read("smudged")))
         assert smudged.kind == "refused"
+
+    @lup.promise
+    async def what_a_call_says_crosses_before_its_reply_where_it_asks(
+        self, by: Testing
+    ) -> None:
+        """A call that asks to be heard gets what's said as it's answered before its reply, a line each, in the order said, the lines a program relays among them under their step; one that doesn't, as an agent's tool call never does, gets its reply alone."""
+        hearing = by.any(bool)
+        printing = by.any(Printing)
+        started = await by.started(
+            Project(modules=Modules.default().add(Printshop())),
+            programs={"printer": Scripted(answers=[Answering(output="one\ntwo\n")])},
+        )
+        sent = {
+            "format": 1,
+            "kind": "command",
+            "module": "printshop",
+            "command": "print_note",
+            "given": printing.model_dump(mode="json"),
+            "by": by.any(Agent).model_dump(mode="json"),
+            "hearing": hearing,
+        }
+        *said, reply = (await started.crossed(json.dumps(sent).encode())).splitlines()
+        assert Reply.model_validate_json(reply).kind == "answered"
+        heard = [Heard.model_validate_json(each) for each in said]
+        assert [(each.text, each.relayed) for each in heard] == (
+            [("inking", False), ("one", True), ("two", True), ("drying", False)]
+            if hearing
+            else []
+        )
 
     @lup.promise
     async def nothing_crossing_makes_a_container_fail(self, by: Testing) -> None:
