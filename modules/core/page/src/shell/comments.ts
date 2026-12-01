@@ -47,6 +47,8 @@ export interface Said {
     readonly reason: string | null;
     /** Whether the operator keeps it back from sends. */
     readonly held: boolean;
+    /** Whether a send is taking it, which hasn't said what came of it yet. */
+    readonly sending: boolean;
 }
 
 /** Say `party` as a comment's line says whom it reaches: what identifies it, as its fields give it, but which of the core's parties it is. */
@@ -337,10 +339,19 @@ export class Comments {
         }
     }
 
-    /** Send the draft, every comment written first, as Ctrl+Enter does outside a comment. */
+    /**
+     * Send the draft, every comment written first, as Ctrl+Enter does in the review: each part going says so on its
+     * line at once, before the core has run any, until the send ends.
+     */
     send(): void {
         this.flush();
-        this.#shell.say("sending…");
+        const going = [
+            ...[...this.#held.values()].filter((held) => !held.comment.held && held.comment.words.trim() !== "").map((held) => held.comment.id),
+            ...this.#shell.marks.held().filter((mark) => !mark.held).map((mark) => mark.id),
+        ];
+        this.#shell.sending = new Set(going);
+        this.#shell.say(`sending ${going.length}…`);
+        this.#shell.view.dispatch({ effects: redrawn.of(null), annotations: fromCore.of(true) });
         this.#shell.source.send();
     }
 
@@ -380,8 +391,9 @@ export class Comments {
         this.#shell.view.dispatch({ effects: redrawn.of(null), annotations: fromCore.of(true) });
     }
 
-    /** Say what a send did on the status line. */
+    /** Say what a send did on the status line, every part of it done with. */
     delivered(delivered: Delivered): void {
+        this.#shell.sending = new Set();
         const kept = delivered.stayed.length > 0 ? `; ${delivered.stayed.length} kept in the draft, each saying why` : "";
         this.#shell.say(`sent ${delivered.went.length}${kept}`);
     }
@@ -469,6 +481,7 @@ export class Comments {
             outdated: (quote.version !== null && shown !== null && shown !== quote.version) || !lines,
             reason: held.comment.reason,
             held: held.comment.held,
+            sending: this.#shell.sending.has(held.comment.id),
         };
     }
 

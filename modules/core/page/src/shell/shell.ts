@@ -110,6 +110,8 @@ export class Shell {
     readonly panes: Panes | null;
     /** The ids of the blocks marked, each fold summary of one drawn so: in the outline, the folds the document shows. */
     marked: ReadonlySet<string> = new Set();
+    /** The ids of the parts of the draft a send is taking, which say so on their line until the send ends. */
+    sending: ReadonlySet<string> = new Set();
     readonly #header: HTMLElement | null;
     readonly #keys: HTMLElement | null;
     /** Whether the shell is made: its editor's first updates come while it's being made, before there's a frame to say them in. */
@@ -648,7 +650,7 @@ const drawing = ViewPlugin.fromClass(
                         const told = shell.comments.said(node.key);
                         if (told !== null) {
                             classes.push("lup-comment-first");
-                            attributes["data-to"] = `to ${told.to}${told.held ? " · kept back" : ""}`;
+                            attributes["data-to"] = `to ${told.to}${told.held ? " · kept back" : ""}${told.sending ? " · sending…" : ""}`;
                             const said = told.reason ?? (told.outdated ? "outdated: the lines it quotes changed" : null);
                             if (said !== null) {
                                 attributes["data-said"] = said;
@@ -671,7 +673,7 @@ const drawing = ViewPlugin.fromClass(
                     const verb = start === line.from && node.block !== null ? shell.marks.on(node) : null;
                     if (verb !== null) {
                         classes.push("lup-verb");
-                        attributes["data-verb"] = `${glyphOf(verb.offer.verb)} ${verb.offer.says}${verb.held ? " (held back)" : ""}`;
+                        attributes["data-verb"] = `${glyphOf(verb.offer.verb)} ${verb.offer.says}${verb.held ? " (held back)" : ""}${shell.sending.has(verb.id) ? " · sending…" : ""}`;
                         if (verb.reason !== null) {
                             attributes["data-said"] = verb.reason;
                         }

@@ -1160,3 +1160,38 @@ scenario("A file's added and removed lines are drawn as such, and ]f and ]c go t
         parent.remove();
     }
 });
+
+/** Views and a draft in memory whose sends run only once the promise lets them: the core taking its time. */
+class Slow extends Memory {
+    pending: (() => void) | null = null;
+
+    override send(): void {
+        this.pending = () => {
+            super.send();
+        };
+    }
+}
+
+scenario("The second Ctrl+Enter shows at once each part it sends as sending, before the core has run any, until the send ends", async (by) => {
+    const words = by.any(fc.constantFrom("go on", "yes"));
+    const item: Line = { ...lineOf("item", "an item"), offers: offersOf("item", ["done"]) };
+    const memory = new Slow();
+    memory.set(root, answer([item, lineOf("other", "another line")]));
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const opened = new Shell(parent, root, looks, memory);
+    const sending = (): string[] => [...parent.querySelectorAll("[data-to], [data-verb]")].map((line) => `${line.getAttribute("data-to") ?? ""}${line.getAttribute("data-verb") ?? ""}`).filter((said) => said.includes("sending"));
+    try {
+        opened.go(0);
+        await press(opened, ["<Space>", "d", "j", "o", ...words, "<Esc>", "<C-CR>"]);
+        expect(sending()).toEqual([]);
+        await press(windowOf(opened), ["<C-CR>"]);
+        expect(sending()).toHaveLength(2);
+        expect(opened.state().said).toBe("sending 2…");
+        memory.pending?.();
+        expect(sending()).toEqual([]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
