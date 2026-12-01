@@ -406,7 +406,7 @@ class Telling(Model):
 class CommandLinePromises(Part):
     """What someone typing on the command line can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def a_verb_runs_what_the_cited_block_offers(self, by: Testing) -> None:
         """`lup <verb> <thing>` runs what the thing's block offers under the verb, given what the block gives it and the words said with it: telling a pile opens a concern in it, and declining that concern declines it, the words its reason; a verb the block offers nothing under, or words a command takes none of, are refused, and nothing runs. `show` reads the view the block opens."""
         telling = by.any(Telling)
@@ -462,7 +462,7 @@ class CommandLinePromises(Part):
         ]
         assert after.declined
 
-    @lup.promise
+    @lup.scenario
     async def a_verb_with_nothing_cited_runs_its_command_alone(
         self, by: Testing
     ) -> None:
@@ -482,7 +482,7 @@ class CommandLinePromises(Part):
         uncited = await started.typed(["done"], Operator())
         assert uncited.status != 0
 
-    @lup.promise
+    @lup.scenario
     async def a_verb_is_declared_and_typed_alone(self, by: Testing) -> None:
         """A command's verb is one a module declares, at most one command of a project is what a verb runs with nothing cited, and no module is named as a verb is typed: each else is refused as the declaration resolves, naming it."""
         for modules, about in [
@@ -494,7 +494,7 @@ class CommandLinePromises(Part):
                 await by.started(Project(modules=modules))
             assert about in refused.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def an_offering_names_the_party_its_command_takes(self, by: Testing) -> None:
         """A command a module offers on another module's block is offered on the party its model takes, in its one field typed as one; a command taking none, or not given a verb, is refused as the offering is made."""
         del by
@@ -503,7 +503,7 @@ class CommandLinePromises(Part):
         with raises(lup.DoorError):
             lup.Offering.of(Jotting.jot_down)
 
-    @lup.promise
+    @lup.scenario
     async def what_words_leave_out_is_asked_at_a_terminal(self, by: Testing) -> None:
         """Where someone at a terminal can answer, each field left out that's marked to be asked is asked in its model's order, by its question, but one asked only after an answer another field wasn't given; the call carries the answers. Typed in full, nothing is asked. With nobody to ask, as an agent's or a script's typing, a field the command needs is refused as the words are read, and nothing runs."""
         light = by.any(bool)
@@ -540,7 +540,7 @@ class CommandLinePromises(Part):
         assert nobody.call is None
         assert nobody.status != 0
 
-    @lup.promise
+    @lup.scenario
     async def tools_are_typed_under_tool(self, by: Testing) -> None:
         """A tool is typed under `tool`, by whoever may call it, never at the top level nor under its module's name."""
         started = await by.started(jotting())
@@ -556,7 +556,7 @@ class CommandLinePromises(Part):
         assert "count" not in top.listed
         assert "count" not in jot.listed
 
-    @lup.promise
+    @lup.scenario
     async def help_lists_only_what_the_party_may_run(self, by: Testing) -> None:
         """The help lists the modules with something the party typing may run by its name, and, under a module, its commands and views their `by` admits: the operator's commands for the operator, an agent's for an agent, a view for both."""
         started = await by.started(jotting())
@@ -578,7 +578,7 @@ class CommandLinePromises(Part):
         assert "clear" not in agents.listed
         assert all(each.status == 0 and each.call is None for each in [top, agents])
 
-    @lup.promise
+    @lup.scenario
     async def an_agent_cant_run_the_operators_command(self, by: Testing) -> None:
         """A command for the operator alone, typed by an agent in their room, isn't run: nothing is called, and the line ends failed; typed by the operator, it runs."""
         number = by.any(Clearing).number
@@ -592,7 +592,7 @@ class CommandLinePromises(Part):
         assert ran.call is not None
         assert ran.status == 0
 
-    @lup.promise
+    @lup.scenario
     async def a_missing_argument_is_refused_with_nothing_run(self, by: Testing) -> None:
         """A command typed without an argument it needs is refused as the words are read: nothing is called, nothing changes, nothing is asked for, and the line ends failed."""
         started = await by.started(jotting())
@@ -604,7 +604,7 @@ class CommandLinePromises(Part):
         assert isinstance(counted, Accepted)
         assert counted.output == Count(jotted=0)
 
-    @lup.promise
+    @lup.scenario
     async def a_command_prints_what_it_answers(self, by: Testing) -> None:
         """A command's fields are its arguments and options, a flag a `bool`'s and a repeated option a `list`'s, and what it answers is printed: its line, or, with `--json`, its data."""
         jotted = by.any(Jotted)
@@ -623,7 +623,7 @@ class CommandLinePromises(Part):
         shown = answered.output.shown().text()
         assert cleared.output.splitlines() == shown.splitlines()
 
-    @lup.promise
+    @lup.scenario
     async def a_repository_left_out_is_the_one_typed_in(self, by: Testing) -> None:
         """A field naming a repository, where git keeps it, or its declaration, left out, is the one of the worktree the command line is typed in, and `-r` names another repository; typed outside any worktree, it's refused unless named, and nothing runs."""
         typing = by.any(Typing)
@@ -666,7 +666,7 @@ class CommandLinePromises(Part):
             assert (filled.repository, filled.common) == (within, where.common)
             assert filled.declaration == where.declaration
 
-    @lup.promise
+    @lup.scenario
     async def a_view_prints_its_text(self, by: Testing) -> None:
         """A view typed by whoever may read it prints its text, what the operator sees said in lines (`Blocks.text`)."""
         pile = by.any(PileOf)
@@ -679,7 +679,7 @@ class CommandLinePromises(Part):
         assert typed.status == 0
         assert typed.output.splitlines() == viewed.output.text().splitlines()
 
-    @lup.promise
+    @lup.scenario
     async def the_cores_methods_are_typed_at_the_top(self, by: Testing) -> None:
         """The core's tools, commands and views are typed at `lup`'s top level, without its name, and listed there beside the other modules, each typed by its name; the core is never typed by its own."""
         number = by.any(Clearing).number
@@ -697,7 +697,7 @@ class CommandLinePromises(Part):
         cleared = await started.typed(["jot", "clear", str(number)], Operator())
         assert cleared.call is not None
 
-    @lup.promise
+    @lup.scenario
     async def a_module_named_as_the_cores_methods_is_refused(self, by: Testing) -> None:
         """A module whose name is typed as one of the core's tools, commands or views is refused as the declaration resolves, naming it: at `lup`'s top level, both would be typed alike."""
         shadowing = stamping().modules.add(Stamp())
@@ -705,7 +705,7 @@ class CommandLinePromises(Part):
             await by.started(Project(modules=shadowing))
         assert "stamp" in refused.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def what_a_command_says_as_it_works_comes_before_its_answer(
         self, by: Testing
     ) -> None:
@@ -729,7 +729,7 @@ class CommandLinePromises(Part):
         assert typed.error == ("" if data else "lup: inking\nlup: drying\n")
         assert inking.text in typed.output
 
-    @lup.promise
+    @lup.scenario
     async def a_command_marked_here_runs_in_the_worktree_typed_in(
         self, by: Testing
     ) -> None:
@@ -748,7 +748,7 @@ class CommandLinePromises(Part):
         assert tallied == Tallied(where="worktree", by=type(party).__name__)
         assert peeked == Tallied(where="machine", by=type(party).__name__)
 
-    @lup.promise
+    @lup.scenario
     async def a_projects_command_offers_its_modules_alone(self, by: Testing) -> None:
         """A project's own command offers the methods of the modules it's given alone, the first's at its top level and the others' typed by their names, never the core's, which are lup's development side."""
         number = by.any(Clearing).number

@@ -87,7 +87,7 @@ project's remotes."""
 class PrivatePromises(Part):
     """What the operator can count on of what never leaves under their name."""
 
-    @lup.promise
+    @lup.scenario
     async def a_value_withheld_is_found_by_its_kind_never_said(
         self, by: Testing
     ) -> None:
@@ -105,7 +105,7 @@ class PrivatePromises(Part):
         assert bool(found) == held
         assert all("kestrel" not in each.model_dump_json().casefold() for each in found)
 
-    @lup.promise
+    @lup.scenario
     async def an_item_number_is_found_in_prose_never_in_code(self, by: Testing) -> None:
         """An inbox item's number is found where Markdown reads prose, a commit's message or a post's part, never in code, after a backslash, nor in a file."""
         written = by.any(Cited).written
@@ -119,7 +119,7 @@ class PrivatePromises(Part):
         assert isinstance(checked, Accepted), checked
         assert bool(places(checked)) == (prose and written == "see @1505")
 
-    @lup.promise
+    @lup.scenario
     async def a_post_holding_a_value_withheld_isnt_posted(self, by: Testing) -> None:
         """A post holding a value withheld is refused at `Publishing`, saying where, and nothing reaches GitHub."""
         held = by.any(bool)

@@ -369,7 +369,7 @@ class Checking(Model):
 class CodeRulesPromises(Part):
     """What someone typing `lup code-rules check` or `fix` in a worktree, and the gate's `rules` step, can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def a_check_is_refused_exactly_where_a_finding_that_fails_the_gate_stands(
         self, by: Testing
     ) -> None:
@@ -393,7 +393,7 @@ class CodeRulesPromises(Part):
             )
         assert isinstance(checked, Refused if failing else Accepted)
 
-    @lup.promise
+    @lup.scenario
     async def an_ignore_keeping_nothing_fails_the_check(self, by: Testing) -> None:
         """An `ignore` keeping no finding of its rule on the line it covers fails the check, so it can't sit there hiding the next one."""
         alone = by.any(bool)
@@ -409,7 +409,7 @@ class CodeRulesPromises(Part):
             )
         assert isinstance(checked, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_check_runs_the_rules_the_declaration_selects(self, by: Testing) -> None:
         """A check asks the engine for exactly the rules the project's declaration selects, every rule of the table but those it drops and those lup's default leaves out."""
         dropped = by.any(list[Literal["shape", "spelled", "guessed"]])
@@ -431,7 +431,7 @@ class CodeRulesPromises(Part):
         ]
         assert [sorted(each.rules) for each in checks] == [sorted(expected)]
 
-    @lup.promise
+    @lup.scenario
     async def the_engine_is_built_once_and_found_after(self, by: Testing) -> None:
         """The engine is built where a check first runs, pyright's source fetched once, and every check after in the repository finds it built."""
         checks = 1 + by.any(bool) + by.any(bool)
@@ -447,7 +447,7 @@ class CodeRulesPromises(Part):
         assert len(clones) == 1
         assert len(bundled) == 1
 
-    @lup.promise
+    @lup.scenario
     async def a_test_gets_none_of_lups_findings(self, by: Testing) -> None:
         """A file under a test directory gets none of lup's rules' findings, but pyright's still stand there."""
         typed = by.any(bool)
@@ -464,7 +464,7 @@ class CodeRulesPromises(Part):
             )
         assert isinstance(checked, Refused if typed else Accepted)
 
-    @lup.promise
+    @lup.scenario
     async def a_typescript_comment_written_wrong_fails_the_check(
         self, by: Testing
     ) -> None:
@@ -485,7 +485,7 @@ class CodeRulesPromises(Part):
             )
         assert isinstance(checked, Refused if wrong else Accepted)
 
-    @lup.promise
+    @lup.scenario
     async def a_fix_removes_each_ignore_keeping_nothing_and_no_other(
         self, by: Testing
     ) -> None:
@@ -677,7 +677,7 @@ def told(heeded: Heeded, rule: str) -> bool:
 class FindingsPromises(Part):
     """What an agent can count on of what's told right after their writes."""
 
-    @lup.promise
+    @lup.scenario
     async def a_write_is_told_once_what_it_introduced_where_its_rule_says_so(
         self, by: Testing
     ) -> None:
@@ -696,7 +696,7 @@ class FindingsPromises(Part):
         assert told(first, rule) == (rule == "shape")
         assert not told(again, rule)
 
-    @lup.promise
+    @lup.scenario
     async def a_name_used_before_its_import_waits_until_the_writes_pause(
         self, by: Testing
     ) -> None:
@@ -717,7 +717,7 @@ class FindingsPromises(Part):
         assert not told(written, "reportUndefinedVariable")
         assert told(paused, "reportUndefinedVariable") == (not fixed)
 
-    @lup.promise
+    @lup.scenario
     async def quiet_holds_back_what_writes_are_told_and_lifting_tells_it_once(
         self, by: Testing
     ) -> None:
@@ -737,7 +737,7 @@ class FindingsPromises(Part):
         assert told(lifted, "shape")
         assert not told(after, "shape")
 
-    @lup.promise
+    @lup.scenario
     async def a_type_error_a_write_causes_in_a_file_importing_it_is_told_once_after(
         self, by: Testing
     ) -> None:

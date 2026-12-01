@@ -5,7 +5,7 @@ core installed runs it. The declaration is `lup_project.py` at pytest's root, or
 the file `[tool.lup]`'s `declaration` names in its `pyproject.toml`, as lup reads
 a repository's, and it's collected where pytest's paths reach it. A project's gate checks the promises of the
 modules whose code it holds, not those of lup's it installs, which lup's own
-gate checks; but a promise about every project (`@lup.promise(every_project=True)`)
+gate checks; but a promise about every project (`@lup.scenario(every_project=True)`)
 of any module it selects, checked over its own declaration.
 
 Every other check pytest collects names no promise, and fails, saying so,
@@ -38,7 +38,7 @@ from lup.core.environment.testing.harness import invariants, promises
 from lup.core.environment.testing.reaching import Reach, located
 from lup.core.errors import LupError
 from lup.core.testing.harness import Broken, Kept
-from lup.core.testing.promise import PromiseDoor
+from lup.core.testing.promise import PromiseDoor, ScenarioDoor
 from lup.core.types import Model
 
 if TYPE_CHECKING:
@@ -250,7 +250,7 @@ def pytest_pyfunc_call(pyfuncitem: pytest.Function) -> bool | None:
         return None
     message = (
         f"`{pyfuncitem.name}` names no promise: write it as one, an invariant or a "
-        "scenario behind `@lup.promise` (`lup/core/testing/README.md`). Where it can't "
+        "scenario behind `@lup.invariant` or `@lup.scenario` (`lup/core/testing/README.md`). Where it can't "
         "be said as one, keep it with `@pytest.mark.unpromised(why=…)` and send a "
         "friction saying what couldn't be said"
     )
@@ -328,7 +328,7 @@ class Declared(pytest.File):
 def about_every_project(entry: Entry) -> bool:
     """Say whether the promise behind `entry` is about whichever project's gate checks it."""
     door = entry.method.door
-    return isinstance(door, PromiseDoor) and door.every_project
+    return isinstance(door, ScenarioDoor) and door.every_project
 
 
 class Held(pytest.Collector):

@@ -360,7 +360,7 @@ class HostingPromises(Part):
         assert any(each.startswith("--pids-limit=") for each in command)
         assert f"--name={asked.name}" in command
 
-    @lup.promise
+    @lup.scenario
     async def a_mount_is_read_only_unless_it_says(self, by: Testing) -> None:
         """A directory lup mounts into a container is read-only there unless the container's spec says otherwise, and lands at its own path, a path holding a comma as one path."""
         asked = by.any(Asked)
@@ -391,7 +391,7 @@ class HostingPromises(Part):
         assert isinstance(stopped, Refused)
         assert acted(started) == []
 
-    @lup.promise
+    @lup.scenario
     async def an_image_is_built_only_where_it_isnt_there(self, by: Testing) -> None:
         """An image is built only where its tag isn't there yet, its base fetched by its digest first where it isn't there either, and the build itself fetches nothing."""
         image = {"base": BASE, "definition": "FROM scratch", "project": "harness"}
@@ -418,7 +418,7 @@ class HostingPromises(Part):
         assert all("--pull=never" in each for each in builds)
         assert bool(podman_ran(started, "pull")) == (not tagged and not based)
 
-    @lup.promise
+    @lup.scenario
     async def a_base_not_named_by_its_digest_is_refused(self, by: Testing) -> None:
         """An image whose base isn't named by its digest is refused, and nothing is fetched or built: what's fetched under a name could change."""
         started = await by.started(
@@ -435,7 +435,7 @@ class HostingPromises(Part):
         assert isinstance(refused, Refused)
         assert acted(started) == []
 
-    @lup.promise
+    @lup.scenario
     async def a_mount_through_a_link_or_relative_path_is_refused(
         self, by: Testing
     ) -> None:
@@ -452,7 +452,7 @@ class HostingPromises(Part):
         assert isinstance(refused, Refused)
         assert acted(started) == []
 
-    @lup.promise
+    @lup.scenario
     async def a_hidden_path_is_covered_by_an_empty_one_read_only(
         self, by: Testing
     ) -> None:
@@ -484,7 +484,7 @@ class HostingPromises(Part):
             [command] = podman_ran(started, "run")
             await asyncio.to_thread(covered_as_asked, command, place, hidden)
 
-    @lup.promise
+    @lup.scenario
     async def podman_failing_is_a_refusal_saying_why(self, by: Testing) -> None:
         """podman failing to start a container refuses the call that asked, saying why, rather than leaving it believed running."""
         asked = by.any(Asked)
@@ -499,7 +499,7 @@ class HostingPromises(Part):
         refused = await started.serve("started", asked.spec(), Machine())
         assert isinstance(refused, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_part_is_handed_only_the_secrets_it_holds(self, by: Testing) -> None:
         """The machine's parts hand a part the secrets kept for its project that it holds, and name those that aren't kept, for the operator to be asked for; another project's secret of the same name is never among them."""
         kept, other = by.any(Kept), by.any(Kept)
@@ -529,7 +529,7 @@ class HostingPromises(Part):
         assert values["values"]["token"] == kept.value
         assert "key" in values["missing"]
 
-    @lup.promise
+    @lup.scenario
     async def only_the_machine_reads_a_secret_and_only_the_operator_keeps_one(
         self, by: Testing
     ) -> None:
@@ -552,7 +552,7 @@ class HostingPromises(Part):
         assert isinstance(held, Refused)
         assert isinstance(given, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_call_is_by_whom_its_socket_says(self, by: Testing) -> None:
         """A call coming in on a container's socket is by that container's project, whatever the call says it's by, or where it says nothing; one coming in on a socket no container lup started has is refused."""
         claimed = by.any(Agent) if by.any(bool) else None
@@ -601,7 +601,7 @@ class HostingPromises(Part):
         )
         assert isinstance(stranger, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_parts_event_goes_from_its_projects_containers_alone(
         self, by: Testing
     ) -> None:
@@ -659,7 +659,7 @@ class HostingPromises(Part):
         )
         assert isinstance(stray, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_call_from_a_room_is_by_its_session(self, by: Testing) -> None:
         """A call coming in on a session's room's socket is by that session's agent, or by the conversation of that session it names, a subagent's, whatever it says it's by; a conversation named from a project's container is refused, and so is a call from a room once it has stopped."""
         session, conversation = by.any(str), by.any(str) if by.any(bool) else None
@@ -706,7 +706,7 @@ class HostingPromises(Part):
         )
         assert isinstance(gone, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_part_holding_a_secret_runs_apart_given_only_its_own(
         self, by: Testing
     ) -> None:
@@ -743,7 +743,7 @@ class HostingPromises(Part):
         assert "--name=lup-harmon-project-1" in names
         assert ("--name=lup-harmon-vault-Vault-1" in names) == kept
 
-    @lup.promise
+    @lup.scenario
     async def a_call_reaches_its_own_projects_parts_or_the_machines(
         self, by: Testing
     ) -> None:
@@ -777,7 +777,7 @@ class HostingPromises(Part):
         assert json.loads(from_own.answer())["to"] == f"{own}/listening.sock"
         assert json.loads(from_other.answer())["to"] is None
 
-    @lup.promise
+    @lup.scenario
     async def a_plan_serving_a_name_twice_is_refused(self, by: Testing) -> None:
         """A project whose plan serves one name from two parts is refused before any of its containers starts, rather than a call going to whichever part comes first."""
         door = by.any(Tied).door
@@ -801,7 +801,7 @@ class HostingPromises(Part):
             each for each in podman_ran(started, "run") if "--interactive" in each
         ]
 
-    @lup.promise
+    @lup.scenario
     async def a_name_unsafe_as_a_path_is_refused(self, by: Testing) -> None:
         """A repository's, a module's or a part's name that could be read as more than one name in a path or on podman's command line is refused before any container starts."""
         unsafe = by.any(Unsafe)
@@ -821,7 +821,7 @@ class HostingPromises(Part):
         assert isinstance(opened, Refused)
         assert not [each for each in podman_ran(started, "run") if "--detach" in each]
 
-    @lup.promise
+    @lup.scenario
     async def each_container_has_its_own_environment(self, by: Testing) -> None:
         """Each container of a project syncs its Python environment and uv's cache in directories of its own, so code running in one never writes what another imports."""
         podman = Scripted(
@@ -1007,7 +1007,7 @@ def files_in(path: Path) -> dict[str, str]:
 class TreesPromises(Part):
     """What the operator can count on of what runs from a commit they approved: its files are what the commit names."""
 
-    @lup.promise
+    @lup.scenario
     async def an_export_holds_what_the_commit_names(self, by: Testing) -> None:
         """A commit written out holds each file its tree names, with the content its id says, an executable file kept executable, and nothing else."""
         files = by.any(Files)
@@ -1023,7 +1023,7 @@ class TreesPromises(Part):
         assert files_in(path) == files.expected()
         assert os.access(path / "run.sh", os.X_OK) == files.runnable
 
-    @lup.promise
+    @lup.scenario
     async def an_object_that_isnt_what_its_id_says_is_refused(
         self, by: Testing
     ) -> None:
@@ -1048,7 +1048,7 @@ class TreesPromises(Part):
         exported = await started.serve("exported", committed.exporting(), Machine())
         assert isinstance(exported, Refused) == (planted != files.nested)
 
-    @lup.promise
+    @lup.scenario
     async def git_reads_the_repository_alone(self, by: Testing) -> None:
         """git, reading a commit's objects, is held to the repository's own git directory, reading no `commondir`, graft, shallow file, replace ref, commit-graph or configuration but the repository's own, with nothing that could run code."""
         committed = Committed.of(by.any(Files))
@@ -1076,7 +1076,7 @@ class TreesPromises(Part):
             assert "core.fsmonitor=false" in each.arguments
             assert f"core.hooksPath={os.devnull}" in each.arguments
 
-    @lup.promise
+    @lup.scenario
     async def a_link_leaving_the_export_is_refused(self, by: Testing) -> None:
         """A commit holding a link that points outside its export is refused, rather than written out to lead a container elsewhere."""
         escaping = by.any(Escaping)
@@ -1094,7 +1094,7 @@ class TreesPromises(Part):
         exported = await started.serve("exported", committed.exporting(), Machine())
         assert isinstance(exported, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def only_the_machine_writes_out_a_commit(self, by: Testing) -> None:
         """Only the machine's own parts may write out a commit: an agent or a project's code asking is refused, and git never runs for it."""
         committed = Committed.of(by.any(Files))
@@ -1108,7 +1108,7 @@ class TreesPromises(Part):
         assert isinstance(exported, Refused)
         assert started.ran("git") == []
 
-    @lup.promise
+    @lup.scenario
     async def an_abbreviated_commit_is_refused(self, by: Testing) -> None:
         """A commit named otherwise than by its whole id, abbreviated or by a ref, is refused before git runs: those name whatever the store says."""
         named = by.any(Abbreviated)
@@ -1151,7 +1151,7 @@ class Approved(Model):
 class ApprovalsPromises(Part):
     """What the operator can count on of what runs: nothing they haven't approved, and what they're asked before it does."""
 
-    @lup.promise
+    @lup.scenario
     async def what_runs_is_what_was_approved_last(self, by: Testing) -> None:
         """A project runs the commit approved last, by a landing's review or by the operator answering the question asked, and nothing before its first approval."""
         approvals = by.any(list[Approved])
@@ -1169,7 +1169,7 @@ class ApprovalsPromises(Part):
         last = approvals[-1].commit if approvals else None
         assert json.loads(approval.answer())["commit"] == last
 
-    @lup.promise
+    @lup.scenario
     async def only_the_operator_or_their_review_approves(self, by: Testing) -> None:
         """Only the operator approves a commit to run, answering the question asked or reviewing a landing, which the machine records: an agent or a project's code asking to approve, record or read an approval is refused, and nothing is approved."""
         caller = by.any(Agent) if by.any(bool) else Codebase(repository="harmon")
@@ -1187,7 +1187,7 @@ class ApprovalsPromises(Part):
         assert isinstance(approval, Accepted)
         assert json.loads(approval.answer())["commit"] is None
 
-    @lup.promise
+    @lup.scenario
     async def the_question_shows_what_changed_what_holds_first(
         self, by: Testing
     ) -> None:
@@ -1230,7 +1230,7 @@ class ApprovalsPromises(Part):
         assert [each["path"] for each in question["holding"]] == holding
         assert question["dependencies"] == ("uv.lock" in changed)
 
-    @lup.promise
+    @lup.scenario
     async def the_whole_diff_is_of_what_would_run(self, by: Testing) -> None:
         """The whole diff the operator reads is git's comparison of the two commits written out, each file what its id says, with no repository, configuration or diff driver of anyone's having a say in it."""
         was, now = by.any(Files), by.any(Files)
@@ -1319,7 +1319,7 @@ class Repository(Model):
 class ProjectsPromises(Part):
     """What the operator can count on of what runs of a project: the commit they approved last, and nothing before."""
 
-    @lup.promise
+    @lup.scenario
     async def nothing_of_a_project_runs_before_its_first_approval(
         self, by: Testing
     ) -> None:
@@ -1334,7 +1334,7 @@ class ProjectsPromises(Part):
         assert isinstance(opened, Refused)
         assert podman_ran(started, "run") == []
 
-    @lup.promise
+    @lup.scenario
     async def a_project_runs_the_commit_approved_last(self, by: Testing) -> None:
         """A project's containers run the commit the operator approved last, written out from git's objects and mounted read-only, never one approved before it."""
         first, last = Committed.of(by.any(Files)), Committed.of(by.any(Files))
@@ -1364,7 +1364,7 @@ class ProjectsPromises(Part):
         assert all(f"/harmon/{last.commit}," in each for each in mounted)
         assert all("ro=true" in each for each in mounted)
 
-    @lup.promise
+    @lup.scenario
     async def opening_again_stops_what_ran_before(self, by: Testing) -> None:
         """Opening a project again stops each container it ran before, before starting those of the commit approved last, so two never run under one name."""
         started = await started_approved(by, OPENING_PODMAN)
@@ -1382,7 +1382,7 @@ class ProjectsPromises(Part):
         stopped = [each[-1] for each in podman_ran(started, "stop")]
         assert stopped == containers
 
-    @lup.promise
+    @lup.scenario
     async def a_caller_is_offered_what_their_socket_says_they_may_call(
         self, by: Testing
     ) -> None:
@@ -1422,7 +1422,7 @@ class ProjectsPromises(Part):
         )
         assert isinstance(stranger, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_room_is_offered_the_verbs_its_project_declares(
         self, by: Testing
     ) -> None:
@@ -1450,7 +1450,7 @@ class ProjectsPromises(Part):
         assert "pin" in [each["kind"]["name"] for each in offer["looks"]["verbs"]]
         assert "notes" in [each["name"] for each in offer["modules"]]
 
-    @lup.promise
+    @lup.scenario
     async def a_restart_cuts_no_call(self, by: Testing) -> None:
         """Opening a project it runs starts the containers of this opening beside those running, and stops those only once every container of this opening has started, so calls always have somewhere to go."""
         started = await started_approved(by, OPENING_PODMAN)
@@ -1482,7 +1482,7 @@ class ProjectsPromises(Part):
         )
         assert last_start < first_stop
 
-    @lup.promise
+    @lup.scenario
     async def a_restart_that_fails_leaves_the_project_running(
         self, by: Testing
     ) -> None:
@@ -1534,7 +1534,7 @@ class Failing(lup.MutableModel, Responding):
 class LendingPromises(Part):
     """What the operator can count on of what their machine lends a part acting for agents: only to a part holding it, running apart."""
 
-    @lup.promise
+    @lup.scenario
     async def a_part_is_lent_the_git_directory_and_login_it_holds(
         self, by: Testing
     ) -> None:
@@ -1609,7 +1609,7 @@ class LendingPromises(Part):
 class ClearingPromises(Part):
     """What the operator can count on of the machine's parts starting again: nothing left running that no call reaches."""
 
-    @lup.promise
+    @lup.scenario
     async def the_machine_stops_every_container_it_left(self, by: Testing) -> None:
         """Every container lup starts is labelled as lup's and its project's, and clearing stops every container so labelled, as the machine's parts start, those a machine that stopped before left among them; only the machine's own parts may clear."""
         asked = by.any(Asked)
@@ -1630,7 +1630,7 @@ class ClearingPromises(Part):
         assert stopped
         assert all("--filter=label=lup.machine" in each for each in stopped)
 
-    @lup.promise
+    @lup.scenario
     async def the_machine_opens_again_what_it_ran(self, by: Testing) -> None:
         """As the machine's parts start, they open again each project they ran before they last stopped, at the commit approved last; with nothing run before, they open nothing."""
         ran = by.any(bool)
@@ -1642,7 +1642,7 @@ class ClearingPromises(Part):
         answer = json.loads(resumed.answer())
         assert ("harmon" in answer["opened"]) == ran
 
-    @lup.promise
+    @lup.scenario
     async def a_project_registered_is_opened_as_the_machine_starts(
         self, by: Testing
     ) -> None:
@@ -1663,7 +1663,7 @@ class ClearingPromises(Part):
         assert isinstance(resumed, Accepted)
         assert "harmon" in json.loads(resumed.answer())["opened"]
 
-    @lup.promise
+    @lup.scenario
     async def where_a_project_is_registered_is_the_machines_word(
         self, by: Testing
     ) -> None:
@@ -1695,7 +1695,7 @@ class Podmanless(Model):
 class WithoutPromises(Part):
     """What the operator can count on of the machine without a program it uses: the parts needing it don't start, the others do."""
 
-    @lup.promise
+    @lup.scenario
     async def without_podman_only_what_needs_it_is_refused(self, by: Testing) -> None:
         """Without podman, or with one at a version lup doesn't take, the part holding it isn't made and what needs it is refused, saying it's podman and why, while the machine's other parts answer: the operator can still keep a secret; with one it takes, it starts containers."""
         podman = by.any(Podmanless).version
@@ -1732,7 +1732,7 @@ class WithoutPromises(Part):
         if isinstance(run, Refused):
             assert "podman" in run.rejection.about
 
-    @lup.promise
+    @lup.scenario
     async def the_machine_stopping_stops_its_projects(self, by: Testing) -> None:
         """As the machine's parts stop, every container of every project they run is stopped: nothing would route calls to it."""
         started = await started_approved(by, OPENING_PODMAN)
@@ -1749,7 +1749,7 @@ class WithoutPromises(Part):
         stopped = [each[-1] for each in podman_ran(started, "stop")]
         assert stopped == containers
 
-    @lup.promise
+    @lup.scenario
     async def the_operator_sees_what_the_machine_runs(self, by: Testing) -> None:
         """The operator can ask what the machine runs: each project open with the commit it runs and its containers, each registered and not open; an agent or a project's code can't."""
         opened = by.any(bool)
@@ -1768,7 +1768,7 @@ class WithoutPromises(Part):
         assert (committed.commit in status.output.text()) == opened
         assert ("lup-harmon-project-1" in shown) == opened
 
-    @lup.promise
+    @lup.scenario
     async def what_a_container_prints_is_kept_capped(self, by: Testing) -> None:
         """What a project's container prints goes to a file of its own, capped in size, which no container mounts; a container run to its end, whose output its caller reads, keeps nothing."""
         started = await started_approved(by, OPENING_PODMAN)
@@ -1800,7 +1800,7 @@ class HereCommand(Model):
 class HerePromises(Part):
     """What the operator can count on of a command `lup` answers where it's typed: the machine never carries it."""
 
-    @lup.promise
+    @lup.scenario
     async def a_command_answered_where_typed_is_never_carried(
         self, by: Testing
     ) -> None:
@@ -1850,7 +1850,7 @@ class HerePromises(Part):
         assert isinstance(refused, Refused)
         assert isinstance(carried, Accepted)
 
-    @lup.promise
+    @lup.scenario
     async def status_says_why_a_project_isnt_open(self, by: Testing) -> None:
         """Where opening a project registered was refused, the operator's status says why, beside saying it isn't open."""
         podman = Scripted(
@@ -1901,7 +1901,7 @@ class Failures(Model):
 class BuildingPromises(Part):
     """What the operator can count on of an image built over a network that fails at times."""
 
-    @lup.promise
+    @lup.scenario
     async def a_build_failing_for_a_moment_is_built_again(self, by: Testing) -> None:
         """An image whose build fails is built again, three times at most: a failure that passes is built; one that doesn't is refused, saying podman's words."""
         podman = Flaky(failing=by.any(Failures).failing)
@@ -1919,7 +1919,7 @@ class BuildingPromises(Part):
 class MachinewidePromises(Part):
     """What the operator can count on of a part one for the whole machine that doesn't hold the machine: it runs in a container of its own, from the machine's own code, holding only what it declares."""
 
-    @lup.promise
+    @lup.scenario
     async def a_part_one_for_the_machine_runs_in_a_container_of_its_own(
         self, by: Testing
     ) -> None:
@@ -1998,7 +1998,7 @@ class MachinewidePromises(Part):
         assert isinstance(hosted, Accepted)
         assert json.loads(hosted.answer())["to"] is not None
 
-    @lup.promise
+    @lup.scenario
     async def a_machinewide_container_starts_whatever_its_tree_holds(
         self, by: Testing
     ) -> None:
@@ -2053,7 +2053,7 @@ class Aim(Model):
 class AimingPromises(Part):
     """What the operator can count on of the machine calling one project's part: it reaches that project's container, and no other."""
 
-    @lup.promise
+    @lup.scenario
     async def the_machines_call_reaches_the_project_it_names(self, by: Testing) -> None:
         """A service call the machine's own parts make to a part one per project goes to the container of the project the call names, never another project's: one naming no project, or a project running no such part, is refused; and only the machine's own parts may aim one."""
         aim = by.any(Aim).project

@@ -400,7 +400,7 @@ class Holding(Model):
 class DoorsPromises(Part):
     """What a module's code and its callers can count on of the doors its methods are reached through."""
 
-    @lup.promise
+    @lup.scenario
     async def a_session_is_told_each_tool_its_modules_serve(self, by: Testing) -> None:
         """A session is told each tool its project's modules serve, by its name, its summary and its marks, with nothing called."""
         started = await by.started(declared(Echo()))
@@ -408,7 +408,7 @@ class DoorsPromises(Part):
         assert spec.summary == "Shout what you're told."
         assert spec.reads
 
-    @lup.promise
+    @lup.scenario
     async def a_call_runs_its_method_with_its_module_and_its_caller(
         self, by: Testing
     ) -> None:
@@ -420,7 +420,7 @@ class DoorsPromises(Part):
         assert isinstance(answered, Accepted)
         assert answered.output == Shouted(text="HI" * volume, caller=agent.id)
 
-    @lup.promise
+    @lup.scenario
     async def nothing_sent_makes_a_call_raise(self, by: Testing) -> None:
         """Whatever a party sends through a door, and to whichever name, the call answers: run, or refused with what was sent."""
         sending = by.any(Sending)
@@ -436,7 +436,7 @@ class DoorsPromises(Part):
         if isinstance(answered, Refused):
             assert answered.rejection.submitted == sending.given
 
-    @lup.promise
+    @lup.scenario
     async def what_a_tool_doesnt_take_is_refused(self, by: Testing) -> None:
         """A call whose arguments aren't what its tool takes, or to a tool no module serves, is refused with what was sent, rather than run."""
         agent = by.any(Agent)
@@ -447,7 +447,7 @@ class DoorsPromises(Part):
         assert wrong.rejection.submitted == sent
         assert isinstance(await started.call("whisper", {}, agent), Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_method_answers_only_who_its_for(self, by: Testing) -> None:
         """A method runs only for the parties its `by` names, checked before each call: the operator's command refuses an agent."""
         started = await by.started(declared(Echo()))
@@ -457,13 +457,13 @@ class DoorsPromises(Part):
         accepted = await started.run("echo", "greet", greeting, Operator())
         assert isinstance(accepted, Accepted)
 
-    @lup.promise
+    @lup.scenario
     async def a_command_takes_everything_as_arguments(self, by: Testing) -> None:
         """A command run without an argument it needs is refused at once, never asking for it."""
         started = await by.started(declared(Echo()))
         assert isinstance(await started.run("echo", "greet", {}, Operator()), Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_method_refusing_is_answered_as_a_refusal(self, by: Testing) -> None:
         """A method refusing what it's asked, by raising `RefusedError`, answers a refusal; asked otherwise, it runs."""
         started = await by.started(declared(Echo()))
@@ -472,7 +472,7 @@ class DoorsPromises(Part):
         dev = await started.run("echo", "merge", Merging(branch="dev"), Operator())
         assert isinstance(dev, Accepted)
 
-    @lup.promise
+    @lup.scenario
     async def a_refusal_names_what_its_about(self, by: Testing) -> None:
         """A refusal names what it's about, as an error does, so a caller reads names rather than words: the method its caller may not call, a tool no module serves, or what the method refusing named."""
         started = await by.started(declared(Echo()))
@@ -487,7 +487,7 @@ class DoorsPromises(Part):
         assert "whisper" in whispered.rejection.about
         assert "main" in merged.rejection.about
 
-    @lup.promise
+    @lup.scenario
     async def a_method_read_through_an_instance_is_called_as_any(
         self, by: Testing
     ) -> None:
@@ -496,14 +496,14 @@ class DoorsPromises(Part):
         shouted = await part.shout(Said(text="a"), by=by.any(Agent))
         assert shouted.text == "AA"
 
-    @lup.promise
+    @lup.scenario
     async def a_class_of_methods_is_dropped_by_its_name(self, by: Testing) -> None:
         """A project drops a part by its class's name, and nothing of it is served."""
         quiet = Echo(parts=Parts().drop("EchoPart"))
         started = await by.started(declared(quiet))
         assert all(each.name != "shout" for each in started.tools())
 
-    @lup.promise
+    @lup.scenario
     async def a_tool_two_modules_share_fails_the_load_naming_both(
         self, by: Testing
     ) -> None:
@@ -515,7 +515,7 @@ class DoorsPromises(Part):
         started = await by.started(declared(Echo(), quiet))
         assert [each.name for each in started.tools()].count("shout") == 1
 
-    @lup.promise
+    @lup.scenario
     async def a_class_of_methods_is_made_with_the_module_listing_it(
         self, by: Testing
     ) -> None:
@@ -523,7 +523,7 @@ class DoorsPromises(Part):
         with raises(ProjectError):
             await by.started(declared(Borrowing()))
 
-    @lup.promise
+    @lup.scenario
     async def a_method_that_cant_be_behind_its_door_fails_the_load_naming_it(
         self, by: Testing
     ) -> None:
@@ -533,7 +533,7 @@ class DoorsPromises(Part):
             await by.started(Repository(declaration=loud(misshapen.methods())))
         assert "LoudPart.wrong" in failed.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def a_done_says_only_its_own_fields_in_one_line(self, by: Testing) -> None:
         """What a command answers, a `Done`, is refused as its class is defined where its line names something that isn't one of its fields, or runs onto a second line: the line says nothing its data doesn't hold, in one line."""
         wrong = by.any(Lined)
@@ -548,7 +548,7 @@ class DoorsPromises(Part):
                 },
             )
 
-    @lup.promise
+    @lup.scenario
     async def a_door_outside_a_part_fails_the_load_naming_it(self, by: Testing) -> None:
         """A method behind a door in a class that isn't a part, which nothing would serve, fails the declaration's load, naming it, rather than going unserved, or unchecked where it's a promise."""
         declaration = f'''
@@ -566,7 +566,7 @@ class Notes(lup.Model):
             await by.started(Repository(declaration=declaration))
         assert "Notes.jot" in failed.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def a_door_reads_a_class_defined_further_down_its_file(
         self, by: Testing
     ) -> None:
@@ -586,7 +586,7 @@ class Heard(lup.Model):
         started = await by.started(Repository(declaration=loud(methods)))
         assert any(each.name == "shout" for each in started.tools())
 
-    @lup.promise
+    @lup.scenario
     async def a_class_of_methods_is_made_with_its_module_alone(
         self, by: Testing
     ) -> None:
@@ -753,7 +753,7 @@ class Keeper(Module):
 class PartsPromises(Part):
     """What a module's code can count on of its classes made once where they run: what they keep, the services they serve, the secrets they hold, and their start and stop."""
 
-    @lup.promise
+    @lup.scenario
     async def a_class_keeps_what_it_holds_between_calls(self, by: Testing) -> None:
         """A part is made once where it runs, so what it keeps in its fields is there at its next call."""
         first, second = by.any(Adding), by.any(Adding)
@@ -764,7 +764,7 @@ class PartsPromises(Part):
         assert isinstance(added, Accepted)
         assert added.output == Tally(count=first.by + second.by)
 
-    @lup.promise
+    @lup.scenario
     async def a_service_is_a_plain_call_by_the_projects_code(self, by: Testing) -> None:
         """A service read through its class is called as a plain call, carried to its class wherever it runs, and called by the project whose code made the call."""
         repository = by.any(str)
@@ -774,27 +774,27 @@ class PartsPromises(Part):
         assert isinstance(asked.output, Tallied)
         assert asked.output.repository == repository
 
-    @lup.promise
+    @lup.scenario
     async def a_refused_service_raises_at_its_caller(self, by: Testing) -> None:
         """A service refusing what it's asked raises `RefusedError` at the code that called it, as a plain call's failure would, so a tool calling it is refused in turn."""
         started = await by.started(declared(Keeper()))
         asked = await started.call("ask_refused", Asking(), by.any(Agent))
         assert isinstance(asked, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_service_runs_only_where_lup_carries_it(self, by: Testing) -> None:
         """A service called where lup runs no module's code, as from a promise's own body, raises `UncarriedError` rather than running somewhere it shouldn't."""
         with raises(UncarriedError):
             await KeeperPart.tallied(Asking())
 
-    @lup.promise
+    @lup.scenario
     async def a_service_answers_only_who_its_for(self, by: Testing) -> None:
         """A service is the project's code's to call: an agent calling it by name is refused."""
         started = await by.started(declared(Keeper()))
         refused = await started.serve("tallied", Asking(), by.any(Agent))
         assert isinstance(refused, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_class_reads_what_every_module_declares(self, by: Testing) -> None:
         """A class's field typed `Declared` holds the project's every module, every layer applied, so what another module declares reaches it, each module's in the declaration's order."""
         drawn = by.any(str)
@@ -808,7 +808,7 @@ class PartsPromises(Part):
         assert all(each in notes for each in ["own", "theirs", drawn])
         assert notes.index("own") < notes.index("theirs")
 
-    @lup.promise
+    @lup.scenario
     async def a_class_holds_the_secret_stored_under_its_fields_name(
         self, by: Testing
     ) -> None:
@@ -825,7 +825,7 @@ class PartsPromises(Part):
         with raises(ProjectError):
             await by.started(declared(Keeper()), secrets={})
 
-    @lup.promise
+    @lup.scenario
     async def a_class_stops_what_it_started_after_its_stop(self, by: Testing) -> None:
         """What a class runs at `Starting` goes on as long as the class runs; as it stops, its methods run at `Stopping` first, then what it started is cancelled, wherever it had got to."""
         started = await by.started(declared(Keeper()))
@@ -839,7 +839,7 @@ class PartsPromises(Part):
             assert seen.index("starting") < seen.index("stopping")
             assert seen.index("stopping") < seen.index("cancelled")
 
-    @lup.promise
+    @lup.scenario
     async def a_part_runs_the_programs_it_declares_through_their_fields(
         self, by: Testing
     ) -> None:
@@ -921,7 +921,7 @@ class Belfry(Module):
 class EventsPromises(Part):
     """What a module can count on of an event its methods run at."""
 
-    @lup.promise
+    @lup.scenario
     async def an_event_is_answered_by_its_own_methods_in_order(
         self, by: Testing
     ) -> None:

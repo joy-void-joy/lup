@@ -158,7 +158,7 @@ def tree(root: Path) -> dict[Path, bytes]:
 class SetupPromises(Part):
     """What the operator setting a repository up for lup can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def init_declares_lups_defaults(self, by: Testing) -> None:
         """`lup init` in a repository writes a declaration that loads and resolves to lup's default modules, and adds lup's core to the project through uv, pinned to a commit."""
         with repository() as root:
@@ -179,7 +179,7 @@ class SetupPromises(Part):
             assert added(started.ran("uv")) == [done.dependency]
             assert head() in done.dependency
 
-    @lup.promise
+    @lup.scenario
     async def init_never_overwrites_a_declaration(self, by: Testing) -> None:
         """`lup init` where a declaration is there already refuses, and leaves it, and everything else, as it was."""
         written = by.any(bytes)
@@ -195,7 +195,7 @@ class SetupPromises(Part):
             assert entries(root) == [declaration]
             assert added(started.ran("uv")) == []
 
-    @lup.promise
+    @lup.scenario
     async def init_writes_nothing_where_uv_refuses_the_core(self, by: Testing) -> None:
         """`lup init` where uv can't add lup's core to the project refuses, writing no declaration."""
         with repository() as root:
@@ -213,7 +213,7 @@ class SetupPromises(Part):
             assert isinstance(answered, Refused)
             assert entries(root) == []
 
-    @lup.promise
+    @lup.scenario
     async def a_missing_program_refuses_with_nothing_written(self, by: Testing) -> None:
         """`lup init` and `lup new`, where git or uv isn't there, refuse before anything runs or is written."""
         lacking = "git" if by.any(bool) else "uv"
@@ -231,7 +231,7 @@ class SetupPromises(Part):
             assert started.ran("git") == []
             assert started.ran("uv") == []
 
-    @lup.promise
+    @lup.scenario
     async def init_says_which_optional_programs_are_missing(self, by: Testing) -> None:
         """`lup init` says which programs lup's other parts run aren't there, podman among them, and none that is, at a version its part takes."""
         there = by.any(bool)
@@ -249,7 +249,7 @@ class SetupPromises(Part):
             assert ("podman" in missing) == (not there)
             assert all(each not in missing for each in ["git", "uv"])
 
-    @lup.promise
+    @lup.scenario
     async def new_makes_a_project_selecting_its_own_module(self, by: Testing) -> None:
         """`lup new <name>` makes a project in a directory of that name, whose every Python file compiles and every TOML file reads, whose declaration loads and selects a module of its own, which is a member of its uv workspace."""
         with tempfile.TemporaryDirectory() as made:
@@ -277,7 +277,7 @@ class SetupPromises(Part):
             member = f"./{module.relative_to(project)}"
             assert member in added(started.ran("uv"))
 
-    @lup.promise
+    @lup.scenario
     async def new_refuses_a_name_it_cant_take(self, by: Testing) -> None:
         """`lup new` refuses, with nothing run or written, a name that would shadow the core, one of `lup`'s commands, or a package Python has."""
         name = by.any(Taken).name
@@ -290,7 +290,7 @@ class SetupPromises(Part):
             assert started.ran("git") == []
             assert started.ran("uv") == []
 
-    @lup.promise
+    @lup.scenario
     async def new_refuses_a_template_it_doesnt_offer(self, by: Testing) -> None:
         """`lup new` from a template the core doesn't offer refuses, with nothing run or written."""
         with tempfile.TemporaryDirectory() as made:
@@ -302,7 +302,7 @@ class SetupPromises(Part):
             assert started.ran("git") == []
             assert started.ran("uv") == []
 
-    @lup.promise
+    @lup.scenario
     async def new_lays_a_templates_tree_as_it_is(self, by: Testing) -> None:
         """`lup new` from a template laid out as a project lays it as it is, every file byte for byte but Python's bytecode, its declaration selecting its modules, each a member of the project's workspace, and its `.gitignore`'s lines among the project's."""
         own = by.any(bytes)
@@ -335,7 +335,7 @@ class SetupPromises(Part):
             assert "grove" in [each.name for each in declared.modules]
             assert "./modules/grove" in added(started.ran("uv"))
 
-    @lup.promise
+    @lup.scenario
     async def init_lays_a_template_beside_what_is_there(self, by: Testing) -> None:
         """`lup init` given a template lays it in the repository, adding its `.gitignore`'s lines to the one there, its declaration selecting its modules; and where a file it lays is there already, refuses, with nothing written or run."""
         clashing = by.any(bool)
@@ -366,7 +366,7 @@ class SetupPromises(Part):
                 )
             assert "grove" in [each.name for each in declared.modules]
 
-    @lup.promise
+    @lup.scenario
     async def init_from_empty_names_its_module_after_the_worktree(
         self, by: Testing
     ) -> None:

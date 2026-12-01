@@ -100,7 +100,7 @@ class GitPromises(lup.Part):
     """File names git holds as written, which a reader splitting on spaces,
     lines or quotes, or reading a pathspec's magic, would take apart."""
 
-    @lup.promise
+    @lup.scenario
     async def a_worktree_is_found_in_every_layout(self, by: Testing) -> None:
         """From any directory in a worktree, git's companion finds its root and its main worktree, in a plain clone, a bare repository's linked worktree and a clone's linked worktree alike; it finds none outside a worktree, a bare repository's own directory among them."""
         with scratch() as root:
@@ -129,7 +129,7 @@ class GitPromises(lup.Part):
             assert beside is None
             assert bare is None
 
-    @lup.promise
+    @lup.scenario
     async def files_are_what_git_would_commit(self, by: Testing) -> None:
         """A worktree's files are each file git would commit, its name read whole however awkward, tracked or not: never one it ignores, one deleted, or a repository nested in it; and only those under the paths asked for, where some are."""
         committed = by.any(bool)
@@ -158,7 +158,7 @@ class GitPromises(lup.Part):
             assert every == sorted([*names, PurePosixPath(".gitignore")])
             assert under == sorted(names)
 
-    @lup.promise
+    @lup.scenario
     async def staged_is_what_a_commit_of_everything_holds(self, by: Testing) -> None:
         """The tree a worktree's files are staged as is the tree a commit of every change in it holds, its own index left as it was, a repository nested in it with no commit yet left out."""
         nested = by.any(bool)
@@ -182,7 +182,7 @@ class GitPromises(lup.Part):
             GIT.git("commit", "--quiet", "--message", "all", cwd=worktree)
             assert tree == GIT.git("rev-parse", "HEAD^{tree}", cwd=worktree)
 
-    @lup.promise
+    @lup.scenario
     async def head_and_tracks_say_what_the_worktree_holds(self, by: Testing) -> None:
         """A worktree's `HEAD` is none before its first commit, then that commit; it tracks a file once its index holds it, and not one only on disk."""
         with scratch() as root:
@@ -205,7 +205,7 @@ class GitPromises(lup.Part):
             assert after.head == commit
             assert after.tracks
 
-    @lup.promise
+    @lup.scenario
     async def changed_is_each_file_since_where_the_branch_left(
         self, by: Testing
     ) -> None:
@@ -243,7 +243,7 @@ class GitPromises(lup.Part):
                 each.path.name not in ["gone.py", "elsewhere.py"] for each in changed
             )
 
-    @lup.promise
+    @lup.scenario
     async def a_store_reads_its_own_config_whatever_a_room_plants(
         self, by: Testing
     ) -> None:
@@ -268,7 +268,7 @@ class GitPromises(lup.Part):
 
             assert looped(read) == "https://example.invalid/ours.git"
 
-    @lup.promise
+    @lup.scenario
     async def a_commits_files_are_what_its_ids_say(self, by: Testing) -> None:
         """A store lists a commit's files, each by its path and its object, read from each object's own bytes; where a room planted other content under a file's id, reading it is refused."""
         plant = by.any(bool)
@@ -299,7 +299,7 @@ class GitPromises(lup.Part):
                     blob
                 ]
 
-    @lup.promise
+    @lup.scenario
     async def a_store_says_which_objects_it_holds(self, by: Testing) -> None:
         """A store says which of the ids it's asked it holds, in the order asked: a committed file's, as its content hashes, and not the id of content it never held, in either object format."""
         format_ = "sha256" if by.any(bool) else "sha1"
@@ -322,7 +322,7 @@ class GitPromises(lup.Part):
 
             assert looped(holding) == [held]
 
-    @lup.promise
+    @lup.scenario
     async def a_graft_doesnt_change_a_history(self, by: Testing) -> None:
         """Whether a commit's history holds another is read from the commits themselves, whatever graft a room plants to say otherwise."""
         with scratch() as root:
@@ -340,7 +340,7 @@ class GitPromises(lup.Part):
 
             assert not looped(holds)
 
-    @lup.promise
+    @lup.scenario
     async def git_reading_a_fifo_is_stopped(self, by: Testing) -> None:
         """git reading a ref a room made a FIFO nothing writes is stopped past its time, and the call refused, rather than waiting for good."""
         with scratch() as root:
@@ -359,7 +359,7 @@ class GitPromises(lup.Part):
             with raises(lup.programs.git.GitError):
                 looped(tip)
 
-    @lup.promise
+    @lup.scenario
     async def two_directories_are_compared_alone(self, by: Testing) -> None:
         """Two directories compared show each line changed, added or removed between them, by each file's path from its directory, whatever diff driver a `.gitattributes` among them names."""
         with scratch() as root:

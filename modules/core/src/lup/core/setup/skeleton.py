@@ -144,7 +144,7 @@ lazy from {self.package()} import {self.called()}
 class {self.called()}Promises(Part):
     """What someone can count on of {self.called()}."""
 
-    @lup.promise
+    @lup.scenario
     async def starts_beside_lups_modules(self, by: Testing) -> None:
         """{self.called()} starts beside lup's default modules, as the project's declaration selects it."""
         started = await by.started(

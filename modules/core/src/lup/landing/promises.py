@@ -360,7 +360,7 @@ def offered(shown: Blocks, branch: str) -> list[str]:
 class LandingPromises(Part):
     """What an agent landing a branch, and the operator putting it on trial and accepting it, can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def a_branch_lands_only_holding_the_integration_branch_and_gated(
         self, by: Testing
     ) -> None:
@@ -383,7 +383,7 @@ class LandingPromises(Part):
         assert isinstance(behind, Refused)
         assert isinstance(waiting, Accepted)
 
-    @lup.promise
+    @lup.scenario
     async def a_yes_runs_the_branch_reviewed_and_approves_it(self, by: Testing) -> None:
         """The operator's yes puts a branch on trial: what the project runs, approved, is the integration branch with each branch on trial and picked merged in at the tip they reviewed; a branch taken out runs no more, and a commit added after the yes runs only once it lands again and is said yes to."""
         agent = Agent.of("landing")
@@ -413,7 +413,7 @@ class LandingPromises(Part):
             assert at.file_at(alone, "second.txt") == "second"
             assert at.file_at(alone, "later.txt") is None
 
-    @lup.promise
+    @lup.scenario
     async def a_branch_that_doesnt_merge_is_left_out_of_what_runs(
         self, by: Testing
     ) -> None:
@@ -431,7 +431,7 @@ class LandingPromises(Part):
             assert runs is not None
             assert at.file_at(runs, "README.md") == "apple"
 
-    @lup.promise
+    @lup.scenario
     async def what_waits_and_whats_on_trial_shows_with_what_it_changed(
         self, by: Testing
     ) -> None:
@@ -465,7 +465,7 @@ class LandingPromises(Part):
         ]
         assert any(TOLD in each for each in told)
 
-    @lup.promise
+    @lup.scenario
     async def a_landing_waits_on_the_operator_until_they_answer_it(
         self, by: Testing
     ) -> None:
@@ -492,7 +492,7 @@ class LandingPromises(Part):
         assert second not in after
         assert heard
 
-    @lup.promise
+    @lup.scenario
     async def a_landing_says_the_work_left_undone_it_lands(self, by: Testing) -> None:
         """A landing says each `# lup: defer` its branch adds and removes in a Python file against the integration branch it holds, and none it only moves to another line."""
         agent = Agent.of("landing")
@@ -516,7 +516,7 @@ class LandingPromises(Part):
         assert Seen(path="gone.py", how="removes") in seen
         assert all(each.path != "kept.py" for each in seen)
 
-    @lup.promise
+    @lup.scenario
     async def what_the_gate_found_is_filed_as_the_branch_lands(
         self, by: Testing
     ) -> None:
@@ -542,7 +542,7 @@ class LandingPromises(Part):
         )
         assert Titled(title=Found().title) in filed
 
-    @lup.promise
+    @lup.scenario
     async def a_yes_is_to_the_tip_whose_review_was_read(self, by: Testing) -> None:
         """A yes names the tip whose review the operator read: where the branch landed again since, at a tip they haven't read, it's refused and nothing of the tip it landed at since runs."""
         agent = Agent.of("landing")
@@ -563,7 +563,7 @@ class LandingPromises(Part):
         assert isinstance(stale, Refused)
         assert unseen is None
 
-    @lup.promise
+    @lup.scenario
     async def a_branch_named_like_the_integration_branch_stands_in_for_nothing(
         self, by: Testing
     ) -> None:
@@ -586,7 +586,7 @@ class LandingPromises(Part):
         paths = [each.path for each in reviewed.output.blocks if isinstance(each, Diff)]
         assert "hidden.txt" in paths
 
-    @lup.promise
+    @lup.scenario
     async def a_store_reading_anothers_objects_pushes_nothing(
         self, by: Testing
     ) -> None:
@@ -617,7 +617,7 @@ class LandingPromises(Part):
         assert all(refused)
         assert after is None
 
-    @lup.promise
+    @lup.scenario
     async def a_branch_the_integration_branch_holds_is_accepted_with_nothing_pushed(
         self, by: Testing
     ) -> None:
@@ -643,7 +643,7 @@ class LandingPromises(Part):
         assert isinstance(shown.output, Blocks)
         assert offered(shown.output, "feature") == []
 
-    @lup.promise
+    @lup.scenario
     async def accepting_pushes_the_reviewed_tip_onto_the_integration_branch(
         self, by: Testing
     ) -> None:

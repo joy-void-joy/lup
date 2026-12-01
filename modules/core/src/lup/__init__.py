@@ -5,7 +5,7 @@ the declaration's grammar (`Module`, `Modules`, `Project`, and the selections an
 layers a module's parts are written in, and the profiles a repository's sessions
 run on), and the doors a module's methods are
 reached through (`lup.tool`, `lup.service`, `lup.command`, `lup.on`,
-`lup.promise`), with the parties a method's `by` names, what a method says as
+`lup.invariant`, `lup.scenario`), with the parties a method's `by` names, what a method says as
 it works (`lup.saying`), the fields the command line fills from where it's
 typed (`Repository`, `Common`) or asks at a terminal (`Ask`, `Hidden`), lup's
 events (a
@@ -126,7 +126,7 @@ from lup.core.shell.kinds import (
 )
 from lup.core.shell.view import view
 from lup.core.store.records import Edge, Node, Recorded
-from lup.core.testing.promise import promise
+from lup.core.testing.promise import invariant, scenario
 from lup.core.told.door import guidance
 from lup.core.told.guidance import GuidanceError
 from lup.core.types import JsonObject, Model, MutableModel, Settings
@@ -244,10 +244,11 @@ __all__ = [
     "command",
     "guidance",
     "heeded",
+    "invariant",
     "on",
     "programs",
-    "promise",
     "saying",
+    "scenario",
     "service",
     "tool",
     "view",

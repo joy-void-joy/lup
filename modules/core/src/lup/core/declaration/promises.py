@@ -155,7 +155,7 @@ project = Project(modules=Modules.default().add(Episodes(length=30)))
 class DeclarationPromises(lup.Part):
     """What a project can count on of loading and resolving its declaration."""
 
-    @lup.promise
+    @lup.scenario
     async def resolving_gives_what_the_declaration_says(self, by: Testing) -> None:
         """Resolving a declaration gives its modules, each once, the core among them, with every module one of them requires and none it doesn't name beyond lup's defaults; or it raises `ProjectError`, never anything else."""
         declared = by.any(Declared)
@@ -174,7 +174,7 @@ class DeclarationPromises(lup.Part):
         )
         assert all(name in [*declared.named(), *defaults] for name in names)
 
-    @lup.promise
+    @lup.scenario
     async def a_layer_changes_only_what_it_sets(self, by: Testing) -> None:
         """A layer on a module changes the fields it sets, and every other field stays as below has it."""
         added, edited = by.any(Setting), by.any(Setting)
@@ -188,7 +188,7 @@ class DeclarationPromises(lup.Part):
         assert all(voice in held for voice in voices)
         assert all(voice in voices for voice in held)
 
-    @lup.promise
+    @lup.scenario
     async def another_core_may_take_its_place(self, by: Testing) -> None:
         """A project may put another module in the core's place, which then counts as the core."""
 
@@ -199,21 +199,21 @@ class DeclarationPromises(lup.Part):
         started = await by.started(Project(modules=modules))
         assert any(isinstance(each, Mine) for each in started.modules)
 
-    @lup.promise
+    @lup.scenario
     async def a_projects_own_module_loads_as_lups_do(self, by: Testing) -> None:
         """A module a project declares in its own declaration file loads and resolves the way lup's own do."""
         started = await by.started(Repository(declaration=EPISODES))
         [episodes] = [each for each in started.modules if each.name == "episodes"]
         assert Episodic.model_validate(episodes.model_dump()).length == 30
 
-    @lup.promise
+    @lup.scenario
     async def a_declaration_that_doesnt_load_says_so(self, by: Testing) -> None:
         """A declaration that binds no project, binds something else, or fails as it runs raises `ProjectError`, never standing in the defaults."""
         unloadable = by.any(Unloadable)
         with raises(ProjectError):
             await by.started(Repository(declaration=unloadable.body))
 
-    @lup.promise
+    @lup.scenario
     async def a_repository_declaring_nothing_runs_on_lups_defaults(
         self, by: Testing
     ) -> None:
@@ -223,7 +223,7 @@ class DeclarationPromises(lup.Part):
             each.name for each in (await by.started(Project())).modules
         ]
 
-    @lup.promise
+    @lup.scenario
     async def the_most_specific_layer_wins(self, by: Testing) -> None:
         """The repository's own local layer wins over the machine's, which wins over its declaration, each changing only what it sets."""
         layered = by.any(Layered)
@@ -231,7 +231,7 @@ class DeclarationPromises(lup.Part):
         [held] = [each for each in started.modules if isinstance(each, lup.Core)]
         assert held.profile == layered.expected()
 
-    @lup.promise
+    @lup.scenario
     async def a_broken_layer_is_never_left_out(self, by: Testing) -> None:
         """A layer that's there and doesn't load fails the read, rather than lup running as if it weren't there."""
         unloadable = by.any(Unloadable)
@@ -245,7 +245,7 @@ class DeclarationPromises(lup.Part):
         with raises(ProjectError):
             await by.started(files)
 
-    @lup.promise
+    @lup.scenario
     async def every_module_of_lups_is_the_directory_named_after_it(
         self, by: Testing
     ) -> None:
@@ -328,7 +328,7 @@ class Accounted(Model):
 class ProfilesPromises(Part):
     """What a repository can count on of the profiles its sessions run on, as its layers declare them."""
 
-    @lup.promise
+    @lup.scenario
     async def a_profile_layer_changes_only_what_it_sets(self, by: Testing) -> None:
         """A layer on a profile changes the fields it sets, and every other field stays as the profile below has it."""
         accounted = by.any(Accounted)
@@ -343,7 +343,7 @@ class ProfilesPromises(Part):
         assert picked.account == accounted.account
         assert picked.profile.lent == lent
 
-    @lup.promise
+    @lup.scenario
     async def a_session_logs_in_with_the_account_its_runtime_is_given(
         self, by: Testing
     ) -> None:
@@ -361,7 +361,7 @@ class ProfilesPromises(Part):
         given = chosen(held.profiles, accounted.runtime, profile="work", account="x")
         assert given.account == "x"
 
-    @lup.promise
+    @lup.scenario
     async def every_repository_has_the_default_profile(self, by: Testing) -> None:
         """Profiles that leave out `default`, which sessions run on where nothing chooses another, are refused, as is a profile no one declared."""
         core = lup.Core(profiles=Profiles.of(Profile(name="work")))
@@ -373,7 +373,7 @@ class ProfilesPromises(Part):
         with raises(ProjectError):
             chosen(default, "claude", profile="gone")
 
-    @lup.promise
+    @lup.scenario
     async def a_name_places_nothing_outside_its_own_directory(
         self, by: Testing
     ) -> None:

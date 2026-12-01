@@ -155,7 +155,7 @@ class Destination(Model):
 class RemotePromises(Part):
     """What the operator can count on of a room's push and fetch made with their credentials."""
 
-    @lup.promise
+    @lup.scenario
     async def a_room_pushes_its_own_branches_and_nothing_held(
         self, by: Testing
     ) -> None:
@@ -176,7 +176,7 @@ class RemotePromises(Part):
             assert (forge.at(destination) == commit) == own
             assert forge.at("refs/heads/dev") == forge.dev
 
-    @lup.promise
+    @lup.scenario
     async def the_machine_moves_the_integration_branch_by_a_leased_fast_forward(
         self, by: Testing
     ) -> None:
@@ -200,7 +200,7 @@ class RemotePromises(Part):
             assert (error is None) != stale
             assert forge.at("refs/heads/dev") == (forge.dev if stale else commit)
 
-    @lup.promise
+    @lup.scenario
     async def a_forced_push_is_refused_unless_the_declaration_allows_it(
         self, by: Testing
     ) -> None:
@@ -226,7 +226,7 @@ class RemotePromises(Part):
             assert (error is None) == allowing
             assert forge.at("refs/heads/feat") == (other if allowing else first)
 
-    @lup.promise
+    @lup.scenario
     async def a_branch_is_deleted_only_once_it_has_landed(self, by: Testing) -> None:
         """A room deletes a branch on the remote only where its commits are all in the integration branch there already, so nothing goes with it."""
         landed = by.any(bool)
@@ -250,7 +250,7 @@ class RemotePromises(Part):
             assert (error is None) == landed
             assert (forge.at("refs/heads/feat") is None) == landed
 
-    @lup.promise
+    @lup.scenario
     async def a_fetch_brings_the_objects_and_writes_no_ref(self, by: Testing) -> None:
         """A fetch brings the objects a remote's refs name into the repository's store and writes no ref, which the room's git writes itself."""
         with forged() as forge, tempfile.TemporaryDirectory() as elsewhere:
@@ -276,7 +276,7 @@ class RemotePromises(Part):
             assert GIT.git("cat-file", "-t", commit, cwd=forge.work) == "commit"
             assert GIT.git("for-each-ref", cwd=forge.work) == refs
 
-    @lup.promise
+    @lup.scenario
     async def a_remote_the_repository_doesnt_name_is_refused(self, by: Testing) -> None:
         """A push or a fetch naming a remote the repository's `config` doesn't name, or a URL, is refused: where it goes is the repository's word, never the room's."""
         named = by.any(bool)
@@ -294,7 +294,7 @@ class RemotePromises(Part):
             assert isinstance(pushed, Refused)
             assert forge.at("refs/heads/feat") is None
 
-    @lup.promise
+    @lup.scenario
     async def a_refusal_at_publishing_keeps_a_push_from_leaving(
         self, by: Testing
     ) -> None:

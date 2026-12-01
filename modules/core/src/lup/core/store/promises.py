@@ -43,7 +43,7 @@ class UndoneError(LupError):
 class StorePromises(Part):
     """What a module keeping records in the store can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def a_kind_of_record_is_one_modules(self, by: Testing) -> None:
         """A kind of record two modules declare fails the load, naming both, rather than one module reading the other's records as its own."""
         await by.started(Project(modules=Modules.default().add(Notes())))
@@ -55,7 +55,7 @@ class StorePromises(Part):
         assert "notes" in about
         assert "jottings" in about
 
-    @lup.promise
+    @lup.scenario
     async def a_write_rolled_back_is_never_read(self, by: Testing) -> None:
         """What a transaction wrote, then rolled back, reads as never written, even where it was read before the rollback."""
         database = Database.opened(":memory:", Kinds(nodes=[Note]))
