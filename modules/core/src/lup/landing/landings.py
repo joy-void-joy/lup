@@ -116,7 +116,9 @@ class Landed(Model):
     tip: Commit
     """The commit it landed at, last."""
     onto: Commit
-    """The integration branch's tip it holds, as it landed."""
+    """The commit of the integration branch it holds, which its review and
+    deferrals are read against: the tip on the remote as it landed, or the last
+    of it the branch merged in, where it merges onto that tip cleanly."""
     agent: Agent
     message: str
     at: datetime
@@ -428,13 +430,16 @@ class Landings(Part, machine=True, shared=True):
 
     @lup.service
     async def lands(self, landing: LandingAsked, by: Codebase) -> Landed:
-        """Land an agent's branch for the operator's review: its tip holds the integration branch's tip on the remote, and the gate passed on its files.
+        """Land an agent's branch for the operator's review: it merges cleanly onto the integration branch's tip on the remote, and the gate passed on its files.
 
-        Landing a branch again, as after the operator's comment, puts its new
-        tip before them. Raise `RefusedError` where the project isn't
-        registered, the branch isn't there, the integration branch moved since
-        it was merged into it, or the gate didn't pass on its files, each
-        saying what to do.
+        A branch holding an earlier tip of the integration branch lands as one
+        holding today's does, where it merges onto today's without a conflict:
+        merging it is lup's, as the operator accepts it, so its agent merges the
+        integration branch in only where git can't. Landing a branch again, as
+        after the operator's comment, puts its new tip before them. Raise
+        `RefusedError` where the project isn't registered, the branch isn't
+        there, it doesn't merge cleanly onto the integration branch, or the gate
+        didn't pass on its files, each saying what to do.
         """
         project = by.repository
         async with self.lock(project):
@@ -467,14 +472,12 @@ class Landings(Part, machine=True, shared=True):
                     "released": landing.released,
                 }
             )
-            onto = await self.remote_tip(project, trial)
-            if not await git.holds(onto, tip):
-                message = (
-                    f"{landing.integration} moved since {landing.branch} last held it: "
-                    f"merge it in (`git merge {landing.remote}/{landing.integration}`), "
-                    "run the gate (`lup check`), and land again"
-                )
-                raise RefusedError(message)
+            dev = await self.remote_tip(project, trial)
+            onto = (
+                dev
+                if await git.holds(dev, tip)
+                else await self.held(opening, trial, landing.branch, tip, dev)
+            )
             tree = await git.tree(tip)
             run = passed(
                 GateLayout(common=opening.common),
@@ -678,6 +681,38 @@ class Landings(Part, machine=True, shared=True):
             await Inboxes.settle(
                 Settling(repository=project, item=landed.item, text=text)
             )
+
+    async def held(
+        self, opening: Opening, trial: Trial, branch: str, tip: Commit, dev: Commit
+    ) -> Commit:
+        """Return the commit of the integration branch `branch`'s `tip` holds, which doesn't hold its tip on the remote, `dev`: where `tip` merges onto `dev` without a conflict, lup merging it as the operator accepts it.
+
+        Raise `RefusedError` where it doesn't, naming the files it conflicts in,
+        or where it shares no single base with `dev`, saying what to do.
+        """
+        merge_in = (
+            f"merge it in (`git merge {trial.remote}/{trial.integration}`), resolve "
+            "it, run the gate (`lup check`), and land again"
+        )
+        async with apart(self.git, opening.common) as store:
+            composed = await store.merged(dev, {branch: tip})
+        match composed:
+            case Unmerged(files=[], why=why):
+                message = (
+                    f"{branch} doesn't merge onto {trial.integration} at {dev}, as "
+                    f"{why}: {merge_in}"
+                )
+                raise RefusedError(message, about=[branch])
+            case Unmerged(files=files):
+                named = ", ".join(str(each) for each in files)
+                message = (
+                    f"{branch} conflicts with {trial.integration} at {dev}, in "
+                    f"{named}: {merge_in}"
+                )
+                raise RefusedError(message, about=[branch, *map(str, files)])
+            case Composed():
+                [base] = await self.repository(opening).bases(tip, [dev])
+                return base
 
     async def merged(
         self, opening: Opening, trial: Trial, landed: Landed, dev: Commit

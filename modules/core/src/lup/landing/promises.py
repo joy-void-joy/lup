@@ -262,6 +262,12 @@ class LandedItem(Model):
     item: int | None = None
 
 
+class Holding(Model):
+    """The commit of the integration branch a landing says its branch holds, which its review is read against."""
+
+    onto: str
+
+
 async def standing(started: Started) -> Standing:
     """Return what the project's inbox holds, as its code reads it."""
     read = await started.serve("standing", Nothing(), Codebase(repository=PROJECT))
@@ -361,13 +367,14 @@ class LandingPromises(Part):
     """What an agent landing a branch, and the operator putting it on trial and accepting it, can count on."""
 
     @lup.promise
-    async def a_branch_lands_only_holding_the_integration_branch_and_gated(
+    async def a_branch_lands_gated_and_merging_cleanly_whatever_moved_since(
         self, by: Testing
     ) -> None:
-        """A branch lands only once it holds the integration branch's tip on the remote and the gate passed on its files: before, it's refused, saying what to do; merged and gated, it waits on the operator's review."""
+        """A branch lands once the gate passed on its files and it merges onto the integration branch's tip on the remote without a conflict, whether or not it holds that tip: before it's gated, it's refused; gated, it waits on the operator's review, read against the commit of the integration branch it holds, so what moved there since isn't shown as its own."""
         agent = Agent.of("landing")
         with places() as at:
             started = await machine(by, at)
+            start = at.git("rev-parse", "dev")
             at.branched("feature")
             at.committed("feature", "feature.txt", "feature\n")
             ungated = await landed(started, "feature", agent)
@@ -376,12 +383,48 @@ class LandingPromises(Part):
             at.git("checkout", "--quiet", "feature")
             await gated(started, at)
             behind = await landed(started, "feature", agent)
-            at.git("merge", "--quiet", "--no-edit", "dev")
-            await gated(started, at)
-            waiting = await landed(started, "feature", agent)
+            reviewed = await started.view(
+                "landing", "review", Naming(branch="feature"), Operator()
+            )
         assert isinstance(ungated, Refused)
-        assert isinstance(behind, Refused)
-        assert isinstance(waiting, Accepted)
+        assert isinstance(behind, Accepted)
+        assert isinstance(behind.output, Model)
+        assert Holding.model_validate(behind.output.model_dump()).onto == start
+        assert isinstance(reviewed, Accepted)
+        assert isinstance(reviewed.output, Blocks)
+        paths = [each.path for each in reviewed.output.blocks if isinstance(each, Diff)]
+        assert "feature.txt" in paths
+        assert "other.txt" not in paths
+
+    @lup.promise
+    async def a_branch_conflicting_with_the_integration_branch_is_refused_naming_its_files(
+        self, by: Testing
+    ) -> None:
+        """A branch whose merge onto the integration branch's tip conflicts is refused, naming the files it conflicts in, and lands once its agent merged the integration branch in, resolved it and ran the gate."""
+        agent = Agent.of("landing")
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "README.md", "feature\n")
+            at.committed("dev", "README.md", "dev\n")
+            at.git("push", "--quiet", "origin", "dev")
+            at.git("checkout", "--quiet", "feature")
+            await gated(started, at)
+            conflicting = await landed(started, "feature", agent)
+            lup.programs.run(
+                "git", *at.who, "merge", "--quiet", "dev", cwd=at.project, checked=False
+            )
+            (at.project / "README.md").write_text("feature and dev\n")
+            at.git("add", "README.md")
+            at.git("commit", "--quiet", "--no-edit")
+            await gated(started, at)
+            resolved = await landed(started, "feature", agent)
+            dev = at.git("rev-parse", "dev")
+        assert isinstance(conflicting, Refused)
+        assert "README.md" in conflicting.rejection.about
+        assert isinstance(resolved, Accepted)
+        assert isinstance(resolved.output, Model)
+        assert Holding.model_validate(resolved.output.model_dump()).onto == dev
 
     @lup.promise
     async def a_yes_runs_the_branch_reviewed_and_approves_it(self, by: Testing) -> None:

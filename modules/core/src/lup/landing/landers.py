@@ -41,10 +41,12 @@ class Landers(Part):
     async def land(self, said: Land, by: Agent) -> str:
         """Put your finished branch before the operator.
 
-        Your branch has to hold the integration branch's tip (merge it in
-        first), and the gate has to have passed on its files (`lup gate
-        check` in its worktree, everything committed); otherwise this says
-        what to do, and lands nothing. It returns as soon as the operator's
+        The gate has to have passed on its files (`lup check` in its worktree,
+        everything committed), and your branch has to merge onto the
+        integration branch's tip without a conflict. You needn't merge the
+        integration branch in where it does: lup merges it as the operator
+        accepts it. Otherwise this says what to do, naming the files a merge
+        conflicts in, and lands nothing. It returns as soon as the operator's
         review waits: their yes puts it on trial, running in their lup, and
         their comment reaches you, after which you land it again. Accepting it
         onto the integration branch is theirs, later.
