@@ -78,7 +78,7 @@ class Making(Model):
     bytes."""
 
 
-class Pages(Part, machine=True, shared=True):
+class Pages(Part, machine=True, shared=True, calls=[Containers]):
     """The machine's part building the dashboard's page in a container, once for each source."""
 
     pages: Data
@@ -88,7 +88,7 @@ class Pages(Part, machine=True, shared=True):
     base: Base = Field(default_factory=lambda: Base(packages=["nodejs", "pnpm"]))
     """The image building it: Arch Linux's, pinned, with node and pnpm."""
     inside: Inside = Field(default_factory=Inside)
-    project: Name = "dashboard"
+    labelled: Name = "dashboard"
     """What the image and its containers are labelled for: the dashboard,
     no project's."""
 
@@ -117,7 +117,7 @@ class Pages(Part, machine=True, shared=True):
         return Image(
             base=self.base.image,
             definition=self.base.definition(),
-            project=self.project,
+            project=self.labelled,
         )
 
     def digest(self, asked: PageSource) -> str:

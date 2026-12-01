@@ -20,12 +20,15 @@ from lup.core.shell.blocks import (
     Line,
     Markdown,
     Offer,
+    Referred,
     Span,
+    Ticking,
     Viewing,
 )
 from lup.core.shell.kinds import Offering
 from lup.core.store.records import Node
 from lup.core.types import Model
+from lup.inbox import citations
 from lup.inbox.parts import ItemPart, stretches
 from lup.inbox.records import (
     AgentRecord,
@@ -37,6 +40,7 @@ from lup.inbox.records import (
     PileRecord,
 )
 from lup.inbox.said import (
+    Citing,
     Clearing,
     ConcernOf,
     Declining,
@@ -74,6 +78,93 @@ class Shows(Model, arbitrary_types_allowed=True):
     holding: list[int] = []
     """The keys of the agents holding on the operator, a wait of theirs under
     way: shown as waiting on them."""
+    cited: Method | None = None
+    """The view showing what's cited, which a block's text says where `gd`
+    goes from what it cites; none where it isn't served."""
+
+
+def found_at(found: Node | ItemPart) -> str | None:
+    """Return the id of the block a buffer or a concern shows `found` as: an item's fold, for a part of one too; a concern's fold; a party's fold; none for anything else."""
+    match found:
+        case ItemPart():
+            return f"item-{found.item.number}"
+        case Item() | Concern():
+            return f"{'item' if isinstance(found, Item) else 'concern'}-{found.number}"
+        case PartyRecord():
+            return f"party-{found.key}"
+        case _:
+            return None
+
+
+def referring(inbox: Inbox, text: str, shows: Shows) -> list[Referred]:
+    """Return what `text` cites that the inbox holds, each as the text says it, the view showing it and its block's id where a buffer or a concern shows it: where `gd` goes from it."""
+    view = shows.cited
+    if view is None:
+        return []
+
+    def resolved(said: str) -> Referred | None:
+        """Return where `said`, as `text` cites it, goes; none where the inbox holds nothing it names."""
+        try:
+            found = inbox.cited(said)
+        except InboxError:
+            return None
+        citing = Citing(cite=said, repository=inbox.repository)
+        return Referred(
+            said=said,
+            viewing=Viewing.of(view, citing),
+            block=found_at(found),
+        )
+
+    return [
+        each for said in citations.cited(text) if (each := resolved(said)) is not None
+    ]
+
+
+def home_of(inbox: Inbox, node: Node, shows: Shows) -> Referred | None:
+    """Return where `node` lives, one level up, as `gd` goes there with nothing cited under the cursor: an item's concern, else its writer's buffer; a concern's parent, else its holder's buffer; a party's, the party it's under."""
+    match node:
+        case Item():
+            within = inbox.concern_of(node)
+            if within is not None:
+                return Referred(
+                    viewing=Viewing.of(
+                        shows.concern, ConcernOf(number=within.number or 0)
+                    ),
+                    block=found_at(within),
+                )
+            writer = inbox.by(node)
+            return party_home(inbox, writer, shows)
+        case Concern():
+            above = inbox.under(node)
+            if isinstance(above, Concern):
+                return Referred(
+                    viewing=Viewing.of(
+                        shows.concern, ConcernOf(number=above.number or 0)
+                    ),
+                    block=found_at(above),
+                )
+            holder = inbox.standing(node).holder
+            return party_home(inbox, holder, shows)
+        case PartyRecord():
+            above = inbox.under(node)
+            return (
+                party_home(inbox, above, shows)
+                if isinstance(above, PartyRecord)
+                else None
+            )
+        case _:
+            return None
+
+
+def party_home(inbox: Inbox, party: PartyRecord, shows: Shows) -> Referred:
+    """Return where `party`'s fold is: in the list of parties, or the buffer of the party it's under, its fold's id."""
+    return Referred(
+        viewing=Viewing.of(
+            shows.party,
+            PartyOf(repository=inbox.repository, name=inbox.called(party)),
+        ),
+        block=found_at(party),
+    )
 
 
 def stood(state: AgentState) -> str:
@@ -133,6 +224,7 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
             PartyOf(repository=inbox.repository, name=inbox.called(party)),
         ),
         reaches=reaches,
+        home=home_of(inbox, party, shows),
         offers=[
             *(
                 []
@@ -180,6 +272,7 @@ def concern_fold(inbox: Inbox, concern: Concern, shows: Shows) -> Fold:
         summary=[Span(text=concern.title, tone="strong")],
         aside=[Span(text=each, tone="muted") for each in marks if each],
         content=Viewing.of(shows.concern, ConcernOf(number=concern.number or 0)),
+        home=home_of(inbox, concern, shows),
         reaches=reached(inbox, standing.holder),
         offers=[
             Offer.of(
@@ -262,6 +355,8 @@ def item_blocks(
         ]
     )
     first = next(iter(item.words().strip().splitlines()), "") if nested else ""
+    # How long it's waited on the operator, where it waits; else how long ago it came.
+    ticking = Ticking(since=item.at, said="waiting {}" if waits else "{} ago")
     return [
         Fold(
             id=f"item-{item.number}",
@@ -292,17 +387,24 @@ def item_blocks(
                     else []
                 ),
                 *([] if named is None else [Span(text=f"on @{named}", tone="muted")]),
+                Span(
+                    text=ticking.saying(inbox.now()),
+                    tone="muted",
+                    ticking=ticking,
+                ),
             ],
             standing="waiting" if waits else "new" if new else None,
             offers=offers,
             sighted=Offer.of(shows.seen, Showing(items=[number])),
+            home=home_of(inbox, item, shows),
             content=[
                 *quoted,
                 *(
-                    each.block().model_copy(
+                    (block := each.block()).model_copy(
                         update={
                             "tone": tone(inbox, item),
                             "offers": offered(each.alone),
+                            "refers": referring(inbox, block.text, shows),
                         }
                     )
                     for each in stretches(item)

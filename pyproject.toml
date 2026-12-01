@@ -3,8 +3,10 @@ name = "lup-next"
 version = "0.0.0"
 requires-python = ">=3.15"
 # Each module of lup's own is a member of the workspace, installed here so the
-# gate checks them together, with what checking their promises needs.
-dependencies = ["lup-agents[environment,dashboard]"]
+# gate checks them together, with what checking their promises needs; and so is
+# each module of a template lup ships, so the gate checks it as it checks the
+# core (`lup/core/setup/README.md`, *Templates*).
+dependencies = ["lup-agents[environment,dashboard]", "papers"]
 
 [dependency-groups]
 dev = [
@@ -27,16 +29,19 @@ default-groups = ["dev"]
 exclude-newer = "3 days"
 
 [tool.uv.workspace]
-members = ["modules/*"]
+# Each module of lup's own, and each module of a template lup ships, which lup's
+# gate checks as it checks the core (`lup/core/setup/README.md`, *Templates*).
+members = ["modules/*", "modules/lup/src/lup/core/setup/shipped/*/modules/*"]
 
 [tool.uv.sources]
 lup-agents = { workspace = true }
+papers = { workspace = true }
 lup-dev = { git = "https://github.com/joy-void-joy/lup-legacy-2", subdirectory = "packages/lup-dev", rev = "1957913e4ece285bf5fdece6325cf04cebbd6f65" }
 
 [tool.ruff]
 target-version = "py315"
 # Where the modules' packages live, so their imports sort as first-party.
-src = ["modules/*/src"]
+src = ["modules/*/src", "modules/lup/src/lup/core/setup/shipped/*/modules/*/src"]
 
 [tool.ruff.format]
 # Python files only: the code examples in the Markdown docs keep their own layout.
@@ -172,13 +177,18 @@ include = ["modules"]
 # the second lup's own copy has (`lup_project.py`).
 # lup: defer(issue=13, why="the second lup's declaration goes at the switch, and the third lup's takes its name, which pyright then checks")
 ignore = ["lup_project.py"]
+# Types for what a template lup ships depends on and ships none of its own:
+# `pylatexenc`, which the maths-papers template reads a paper with. A project
+# made from it finds them at its own root, where pyright looks by default.
+stubPath = "modules/lup/src/lup/core/setup/shipped/maths-papers/typings"
 
 [tool.pytest]
 # lup's own declaration, whose modules' promises lup's plugin checks, and the
-# modules' sources, so `--doctest-modules` runs their docstring examples.
+# modules' sources, so `--doctest-modules` runs their docstring examples and
+# `--doctest-glob` the examples of each package's guides (`lup docs docs`).
 testpaths = ["lup_declaration.py", "modules/*/src"]
 # `importlib` lets two modules' tests share a file name.
-addopts = ["--doctest-modules", "--import-mode=importlib"]
+addopts = ["--doctest-modules", "--doctest-glob=*.md", "--import-mode=importlib"]
 # How long a check may take is lup's plugin's guard's to say: one stuck or past
 # its ceiling of the processor's time fails, one slow is listed to fix, and
 # none is failed by the clock alone, which a loaded machine moves
