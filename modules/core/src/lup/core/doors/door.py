@@ -13,7 +13,7 @@ import inspect
 from annotationlib import Format, type_repr
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
-from functools import cache, partial
+from functools import cache, cached_property, partial
 from string.templatelib import Template
 from types import GenericAlias, UnionType
 from typing import ClassVar, Concatenate, Self, TypeIs, get_args, get_origin, overload
@@ -381,13 +381,18 @@ class Method(property):
         """Say whether `by` may call it."""
         return isinstance(by, tuple(self.parties()))
 
+    @cached_property
+    def reads(self) -> TypeAdapter[BaseModel | list[BaseModel]]:
+        """What reads a value as the model the method takes, or a list of it: made once, since a run reads one at every call."""
+        model = self.taken.given().annotation
+        return TypeAdapter[BaseModel | list[BaseModel]](model)
+
     def validated(self, given: JsonValue) -> BaseModel | list[BaseModel]:
         """Return `given` as the model the method takes, or a list of it.
 
         Raise pydantic's `ValidationError` where it isn't.
         """
-        model = self.taken.given().annotation
-        return TypeAdapter[BaseModel | list[BaseModel]](model).validate_python(given)
+        return self.reads.validate_python(given)
 
     async def called(
         self, instance: BaseModel, value: BaseModel | list[BaseModel], by: Party

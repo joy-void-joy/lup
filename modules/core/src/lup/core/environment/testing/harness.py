@@ -164,9 +164,7 @@ class Held(Model, Stating, arbitrary_types_allowed=True):
         Raise `DoorError` where the part runs elsewhere, or holds no model.
         """
         named = self.serves.named()
-        made = next(
-            (each.made for each in running.made if each.serves.named() == named), None
-        )
+        made = running.parts.get(named)
         if made is None:
             message = f"{self.serves.said()} runs elsewhere, not here"
             raise DoorError(message, about=[named])
