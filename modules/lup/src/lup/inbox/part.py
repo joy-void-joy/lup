@@ -432,7 +432,7 @@ class Inboxes(Part, approved=True, shared=True):
 
     @lup.service
     async def post(self, given: Posting, by: Machine | Codebase) -> Posted:
-        """Keep an item of a module's own kind, said by an agent to the operator in the concern the agent works in, and return its number: it waits on the operator as its kind says, laid out as its kind says, until the module settles it or the operator comments on it.
+        """Keep an item of a module's own kind, said to the operator by an agent, in the concern the agent works in, or by lup itself, and return its number: it waits on the operator as its kind says, laid out as its kind says, until the module settles it or the operator comments on it.
 
         Raise `RefusedError` where its kind is the inbox's own or no module's, where its fields aren't its kind's, or, called by a project's code, where it names another repository than the project's.
         """
@@ -446,7 +446,8 @@ class Inboxes(Part, approved=True, shared=True):
         theirs(by, given.repository)
         inbox = self.inbox(given.repository)
         with refusing():
-            kept = inbox.posted(inbox.agent(given.by), kind, given.text, given.fields)
+            saying = inbox.lup() if given.by is None else inbox.agent(given.by)
+            kept = inbox.posted(saying, kind, given.text, given.fields)
         return Posted(number=kept.number or 0)
 
     @lup.service
