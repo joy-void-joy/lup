@@ -7,12 +7,14 @@ is told of it is a part of its own (`Telling`), since a part holding something
 tells nothing.
 """
 
+from typing import ClassVar
+
 from pathlib import Path
 lazy from collections.abc import Iterator
 lazy from string.templatelib import Template
 
 import lup
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.door import RefusedError
 from lup.core.doors.events import Stopping
 from lup.core.doors.parts import Data, Declared, Part, Parts
@@ -219,6 +221,8 @@ class Transcripts(Module):
     """
 
     name = "transcripts"
+    side: ClassVar[Side] = "dev"
+    """What the operator said about the code's shape, read before designing it."""
     homes: Path = HOMES
     """The rooms' history homes, from the operator's home with `~`."""
     own: bool = True

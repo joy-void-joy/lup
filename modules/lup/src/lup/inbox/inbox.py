@@ -192,8 +192,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
         agent: Agent,
         name: str | None = None,
         spawner: AgentRecord | None = None,
+        room: str | None = None,
     ) -> AgentRecord:
-        """Return the record of `agent`, lup knowing them by their id, under `spawner` where they have one: made the first time, and named `name` where a name is given, renamed where it changed.
+        """Return the record of `agent`, lup knowing them by their id, under `spawner` where they have one, in the project's room `room` where it's given: made the first time, and named `name` where a name is given, renamed where it changed.
 
         An agent lup hasn't named yet, as one whose session hasn't said its
         name, has none, and is found by their id. Raise `InboxError` where
@@ -213,11 +214,16 @@ class Inbox(Model, arbitrary_types_allowed=True):
             None,
         )
         if known is not None:
-            if name is None or known.name == name:
+            renamed = name is not None and known.name != name
+            moved = room is not None and known.room != room
+            if not renamed and not moved:
                 return known
-            return self.database.kept(
-                known.model_copy(update={"name": name, "at": self.now()})
-            )
+            update = {
+                "name": known.name if name is None else name,
+                "room": known.room if room is None else room,
+                "at": self.now(),
+            }
+            return self.database.kept(known.model_copy(update=update))
         made = self.database.kept(
             AgentRecord(
                 repository=self.repository,
@@ -226,6 +232,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 name=name,
                 id=agent.id,
                 session=agent.session,
+                room=room,
             )
         )
         if spawner is not None:

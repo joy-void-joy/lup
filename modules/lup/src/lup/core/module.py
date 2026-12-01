@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from lup.core.command_line.promises import CommandLinePromises
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
 from lup.core.declaration.promises import DeclarationPromises, ProfilesPromises
 from lup.core.docs.part import Reading
@@ -63,6 +63,8 @@ class Core(Module):
     """
 
     name = CORE
+    side: ClassVar[Side] = "both"
+    """Every session, on either side, is one of the core's."""
     parts: Parts = Parts.of(
         DeclarationPromises,
         ProfilesPromises,

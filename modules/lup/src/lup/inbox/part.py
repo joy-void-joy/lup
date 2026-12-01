@@ -373,12 +373,12 @@ class Inboxes(Part):
 
     @lup.service
     async def agent_named(self, given: Naming, by: Machine) -> None:
-        """Name an agent, as their session says its name, under the agent who spawned them where one did."""
+        """Name an agent, as their session says its name, under the agent who spawned them where one did, in the room their session runs in where it's said."""
         del by
         inbox = self.inbox(given.repository)
         spawner = None if given.spawner is None else inbox.agent(given.spawner)
         with refusing():
-            inbox.agent(given.agent, given.name, spawner)
+            inbox.agent(given.agent, given.name, spawner, room=given.room)
 
     @lup.service
     async def agent_ended(self, given: Finishing, by: Machine) -> None:

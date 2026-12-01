@@ -1,6 +1,8 @@
 """`Gate`: the module running every module's steps on a worktree's files, among lup's default modules."""
 
-from lup.core.declaration.module import Module
+from typing import ClassVar
+
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import Verb, Verbs
 from lup.gate.checking import Gating
@@ -43,6 +45,8 @@ class Gate(Module):
     """
 
     name = "gate"
+    side: ClassVar[Side] = "dev"
+    """The gate checks the code a dev session writes."""
     verbs: Verbs = Verbs.of(Verb(name="check", says="Run the gate on this worktree."))
     """The verb its check is typed by: `lup check`, done to the worktree it's
     typed in."""

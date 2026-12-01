@@ -2,7 +2,7 @@
 
 from typing import ClassVar
 
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import FoldKind, Folds
 from lup.core.store.records import Recorded
@@ -22,6 +22,8 @@ class Landing(Module):
     """
 
     name = "landing"
+    side: ClassVar[Side] = "dev"
+    """A dev session lands what it built for the operator's review."""
     requires: ClassVar[list[type[Module]]] = [Gate]
     integration: str = "dev"
     """The branch work starts from and accepted work lands on, which only the

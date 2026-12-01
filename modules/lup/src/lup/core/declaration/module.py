@@ -20,7 +20,15 @@ from collections.abc import Collection
 from inspect import cleandoc
 from itertools import takewhile
 from types import UnionType
-from typing import ClassVar, Self, TypeAliasType, get_args, get_origin, override
+from typing import (
+    ClassVar,
+    Literal,
+    Self,
+    TypeAliasType,
+    get_args,
+    get_origin,
+    override,
+)
 
 from lup.core.declaration.errors import ProjectError
 from lup.core.declaration.grammar import (
@@ -34,6 +42,11 @@ from lup.core.declaration.grammar import (
     set_fields,
 )
 from lup.core.types import Model
+
+type Side = Literal["dev", "project", "both"]
+"""Which side of a project a module serves: the dev side, where sessions work on
+the project's code; the project side, where the project is used; or both
+(`lup.core.declaration.rooms`)."""
 
 
 class Origin(Model):
@@ -104,6 +117,11 @@ class Module(Model, extra="forbid"):
     """How the module is named in `Modules`' verbs: `.drop("python")`."""
     requires: ClassVar[list[type[Module]]] = []
     """The modules it can't work without, which a selection holding it must hold."""
+    side: ClassVar[Side] = "project"
+    """Which side of the project it serves, whose rooms' sessions it reaches
+    (`lup.core.declaration.rooms`): a project's own modules serve its project
+    side unless they say otherwise, lup's own dev tooling (the gate, landing,
+    the code rules) the dev side, and the core and the inbox both."""
 
     origins: Origins = Origins()
     """Which layer last set each field a layer set: lup's record, kept by `.edit`
@@ -131,6 +149,13 @@ class Module(Model, extra="forbid"):
             message = f"`{declared}` has no docstring, which is its one sentence"
             raise ProjectError(message)
         cls.summary()
+        sides = get_args(Side.__value__)
+        if cls.side not in sides:
+            message = (
+                f"`{declared}` serves the side `{cls.side}`, where a module serves "
+                f"{' or '.join(f'`{each}`' for each in sides)}"
+            )
+            raise ProjectError(message)
         required = [
             field for field, info in cls.model_fields.items() if info.is_required()
         ]

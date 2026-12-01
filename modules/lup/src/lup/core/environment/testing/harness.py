@@ -596,10 +596,21 @@ class Teller(Model, Telling, arbitrary_types_allowed=True):
     """A started lup's guidance, rendered on its parts as made in this process."""
 
     running: Running
+    planner: Planner
+    """The started lup's plan, which says each room's modules."""
 
-    async def guidance(self, by: Agent) -> Guidance:
-        """Render what the session `by` is told at its start of the modules started here."""
-        return await rendered(self.running, by)
+    async def guidance(self, by: Agent, room: str | None = None) -> Guidance:
+        """Render what the session `by` is told at its start of the modules started here, those of the room called `room` alone where it's given.
+
+        Raise `ProjectError` where the project has no room so called.
+        """
+        if room is None:
+            return await rendered(self.running, by)
+        plan = self.planner.plan()
+        found = plan.room(room)
+        if found is None:
+            raise ProjectError(plan.unfurnished(room), about=[room])
+        return await rendered(self.running, by, found.modules)
 
 
 class Happen(Model, Happening, arbitrary_types_allowed=True):
@@ -755,7 +766,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
             doors=reached,
             crossing=Crosser(running=reached.running, looks=reached.looks),
             heard=heard,
-            telling=Teller(running=reached.running),
+            telling=Teller(running=reached.running, planner=planner),
             happening=Happen(running=reached.running),
             dashboards=Dashboards(
                 running=reached.running,

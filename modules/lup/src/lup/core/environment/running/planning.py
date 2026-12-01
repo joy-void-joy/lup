@@ -66,9 +66,11 @@ def plan_of(resolved: Resolved, loaded: list[str], root: Path | None = None) -> 
         packages=[
             package for each in resolved.modules for package in each.held(Packages)
         ],
+        caches=resolved.caches,
         secret_files=[
             secret for each in resolved.modules for secret in each.held(SecretFiles)
         ],
+        rooms=resolved.rooms,
     )
 
 

@@ -3,7 +3,7 @@
 from typing import ClassVar, Literal, get_args
 
 from lup.core.declaration.grammar import Named
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.github.forge import Forge
 from lup.github.promises import GitHubPromises
@@ -49,6 +49,8 @@ class GitHub(Module):
     """
 
     name = "github"
+    side: ClassVar[Side] = "dev"
+    """Issues and pull requests are about the project's code."""
     known: ClassVar[list[str]] = list(get_args(Action.__value__))
     """Every action lup carries out on GitHub, which `Actions.all()` starts
     from."""

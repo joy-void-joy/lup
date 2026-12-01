@@ -421,7 +421,7 @@ class Machined(Model, arbitrary_types_allowed=True):
         """Start a session called `name` on `runtime`, in a worktree of its own, as the operator does, and say what came of it."""
         return await self.started.run(
             "machine",
-            "spawn",
+            "launch",
             {
                 "repository": REPOSITORY,
                 "runtime": runtime,

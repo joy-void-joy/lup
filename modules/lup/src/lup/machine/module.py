@@ -6,10 +6,12 @@ another. A project's declaration doesn't select them; the home repository's adds
 this module.
 """
 
+from typing import ClassVar
+
 from datetime import timedelta
 from pathlib import Path
 
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import (
     FoldKind,
@@ -58,6 +60,8 @@ class Hosting(Module):
     """
 
     name = "machine"
+    side: ClassVar[Side] = "both"
+    """The machine starts and holds every session, on either side."""
     parts: Parts = Parts.of(
         Containers,
         Secrets,
