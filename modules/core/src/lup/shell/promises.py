@@ -50,6 +50,7 @@ from lup.testing import (
     Answering,
     Comment,
     Delivered,
+    Draft,
     Drafted,
     Hello,
     Mark,
@@ -578,14 +579,11 @@ class ShellPromises(Part):
         for comment in [going, staying]:
             await page.say(Write(comment=comment))
         await page.say(Send())
-        drafted = await heard(page)
-        delivered = await heard(page)
-        assert isinstance(drafted, Drafted)
-        assert isinstance(delivered, Delivered)
-        assert "going" in delivered.went
-        assert "staying" in delivered.stayed
-        assert [each.id for each in drafted.draft.comments] == ["staying"]
-        assert all(each.reason for each in drafted.draft.comments)
+        sent = await ended(page)
+        assert "going" in sent.delivered.went
+        assert "staying" in sent.delivered.stayed
+        assert [each.id for each in sent.drafted.comments] == ["staying"]
+        assert all(each.reason for each in sent.drafted.comments)
         await page.leave()
 
     @lup.promise
@@ -610,13 +608,10 @@ class ShellPromises(Part):
         going = [each.id for each in marks if not each.held]
         assert list(parts_in(review).values()) == [[each.id for each in marks]]
         await page.say(Send())
-        drafted = await heard(page)
-        sent = await heard(page)
-        assert isinstance(drafted, Drafted)
-        assert isinstance(sent, Delivered)
-        assert sent.went == going
-        assert [each.id for each in drafted.draft.marks] == [f"m{notes}"]
-        assert await gone(started) == list(range(1, notes))
+        sent = await ended(page, Draft(marks=marks))
+        assert sorted(sent.delivered.went) == sorted(going)
+        assert [each.id for each in sent.drafted.marks] == [f"m{notes}"]
+        assert sorted(await gone(started)) == list(range(1, notes))
         await page.leave()
 
     @lup.promise
@@ -672,7 +667,7 @@ class ShellPromises(Part):
         sent = await delivered(page)
         assert sorted(sent.went) == ["m1", "m2", "why"]
         assert await taken(started) == []
-        assert await dropped(started) == [f"1: {words}", "2: "]
+        assert sorted(await dropped(started)) == sorted([f"1: {words}", "2: "])
         await page.leave()
 
     @lup.promise
@@ -702,14 +697,47 @@ class ShellPromises(Part):
         ]:
             await page.say(Write(comment=comment))
         await page.say(Send())
-        drafted = await heard(page)
-        delivered = await heard(page)
-        assert isinstance(drafted, Drafted)
-        assert isinstance(delivered, Delivered)
-        assert delivered.went == ["said"]
-        assert delivered.stayed == []
-        assert drafted.draft.comments == []
+        sent = await ended(page)
+        assert sent.delivered.went == ["said"]
+        assert sent.delivered.stayed == []
+        assert sent.drafted.comments == []
         assert await taken(started) == [words.strip()]
+        await page.leave()
+
+    @lup.promise
+    async def a_part_sent_leaves_the_draft_as_it_goes_whatever_is_slow(
+        self, by: Testing
+    ) -> None:
+        """Each part of a send leaves the draft each page holds as soon as it went, a slow part (a comment the pile holds until it's released) holding up no other: a note cleared shows as cleared while the comment still waits."""
+        words = by.any(Words).words
+        started = await by.started(noted(2, holding=True))
+        page = await opened(started)
+        await page.say(
+            Write(
+                comment=Comment(id="slow", on=quoted("note-1"), words=f"said {words}")
+            )
+        )
+        clearing = Clearing(number=2)
+        await page.say(
+            Mark(
+                marked=Marked(
+                    id="fast",
+                    on=quoted("note-2"),
+                    offer=Offer.of(NotesPart.clear, clearing),
+                )
+            )
+        )
+        await page.say(Send())
+        while not isinstance(told := await heard(page), Drafted) or any(
+            each.id == "fast" for each in told.draft.marks
+        ):
+            assert not isinstance(told, Delivered), "the send ended before the mark"
+        assert [each.id for each in told.draft.comments] == ["slow"]
+        assert await gone(started) == [2]
+        released = await started.run("notes", "release", PileOf(pile="p"), Operator())
+        assert isinstance(released, Accepted)
+        sent = await delivered(page)
+        assert sorted(sent.went) == ["fast", "slow"]
         await page.leave()
 
     @lup.promise
@@ -761,20 +789,14 @@ class ShellPromises(Part):
         stale = quoted("note-1").model_copy(update={"version": "as it was"})
         await page.say(Write(comment=Comment(id="stale", on=stale, words=words)))
         await page.say(Send())
-        drafted = await heard(page)
-        first = await heard(page)
-        assert isinstance(drafted, Drafted)
-        assert isinstance(first, Delivered)
-        assert first.stayed == ["stale"]
-        assert [each.warned for each in drafted.draft.comments] == [True]
+        first = await ended(page)
+        assert first.delivered.stayed == ["stale"]
+        assert [each.warned for each in first.drafted.comments] == [True]
         assert await taken(started) == []
         await page.say(Send())
-        drafted = await heard(page)
-        second = await heard(page)
-        assert isinstance(drafted, Drafted)
-        assert isinstance(second, Delivered)
-        assert second.went == ["stale"]
-        assert drafted.draft.comments == []
+        second = await ended(page)
+        assert second.delivered.went == ["stale"]
+        assert second.drafted.comments == []
         assert await taken(started) == [words.strip()]
         await page.leave()
 
@@ -791,19 +813,14 @@ class ShellPromises(Part):
         await page.say(Write(comment=held))
         for _ in range(sends):
             await page.say(Send())
-            drafted = await heard(page)
-            delivered = await heard(page)
-            assert isinstance(drafted, Drafted)
-            assert isinstance(delivered, Delivered)
-            assert delivered.held == ["held"]
-            assert drafted.draft.comments == [held]
+            sent = await ended(page, Draft(comments=[held]))
+            assert sent.delivered.held == ["held"]
+            assert sent.drafted.comments == [held]
         assert await taken(started) == []
         await page.say(Write(comment=held.model_copy(update={"held": False})))
         await page.say(Send())
-        drafted = await heard(page)
-        delivered = await heard(page)
-        assert isinstance(delivered, Delivered)
-        assert delivered.went == ["held"]
+        sent = await ended(page)
+        assert sent.delivered.went == ["held"]
         assert await taken(started) == [words.strip()]
         await page.leave()
 
@@ -975,6 +992,23 @@ def parts_in(review: Blocks) -> dict[str, list[str]]:
         for place in places
         if isinstance(place, Fold)
     }
+
+
+class Ended(Model):
+    """What a page is told of a send until it ends: the draft as the send left it, and what came of the send."""
+
+    drafted: Draft
+    delivered: Delivered
+
+
+async def ended(page: Page, before: Draft | None = None) -> Ended:
+    """Read what `page` is told until its send is delivered, and return what came of it and the draft the last part sent left, else, where no part went, `before`, the draft the page held before."""
+    drafted = Draft() if before is None else before
+    while not isinstance(told := await heard(page), Delivered):
+        assert told is not None, "the page was told nothing more before its send ended"
+        if isinstance(told, Drafted):
+            drafted = told.draft
+    return Ended(drafted=drafted, delivered=told)
 
 
 async def delivered(page: Page) -> Delivered:

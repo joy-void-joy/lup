@@ -1663,6 +1663,27 @@ class ClearingPromises(Part):
         assert isinstance(resumed, Accepted)
         assert "harmon" in json.loads(resumed.answer())["opened"]
 
+    @lup.promise
+    async def where_a_project_is_registered_is_the_machines_word(
+        self, by: Testing
+    ) -> None:
+        """The operator, and the machine's parts, can ask where the project registered under a name is, which `lup` reads a project at rather than wherever a worktree's `.git` file leads: the git directory registered, none where nothing is registered under it; an agent can't ask."""
+        registering = by.any(bool)
+        started = await started_approved(by, OPENING_PODMAN)
+        if registering:
+            await started.run("machine", "register", Opens().given(), lup.Operator())
+        asked = {"project": "harmon"}
+        answered = await started.serve("registration", asked, lup.Operator())
+        machine = await started.serve("registration", asked, Machine())
+        refused = await started.serve("registration", asked, by.any(Agent))
+        assert isinstance(answered, Accepted)
+        assert isinstance(machine, Accepted)
+        assert isinstance(refused, Refused)
+        opening = json.loads(answered.answer())["opening"]
+        assert (opening is not None) == registering
+        if registering:
+            assert opening["common"] == Opens().common
+
 
 class Podmanless(Model):
     """podman as a promise checks the machine without it: not there, at a version lup doesn't take, saying something that's no version, or at one it takes."""

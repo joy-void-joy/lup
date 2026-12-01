@@ -180,6 +180,12 @@ class Registered(Done):
     repository: str
 
 
+class Registration(Model):
+    """Where a project registered under a name is: none where nothing is registered under it."""
+
+    opening: Opening | None = None
+
+
 class PartWaiting(Done):
     """A part of a project not started, and what it waits on."""
 
@@ -786,6 +792,19 @@ class Projects(Part, machine=True, shared=True):
         if not file.exists():
             return {}
         return OPENINGS.validate_json(file.read_bytes())
+
+    @lup.service
+    async def registration(
+        self, asking: Asking, by: Machine | Operator
+    ) -> Registration:
+        """Say where the project registered under a repository's name is: where git keeps it, and its declaration; none where nothing is registered under it.
+
+        The operator's `lup` reads a project typed in at the git directory
+        registered for it, never where a worktree's `.git` file leads, which a
+        room writes.
+        """
+        del by
+        return Registration(opening=self.kept().get(asking.project))
 
     @lup.service
     async def registered(self, asking: Asking, by: Machine) -> Opening:

@@ -532,7 +532,11 @@ class Rooms(Part, machine=True, shared=True):
         it (`imported`), the source tree a commit's environment points at as
         an editable install among them. Without that tree, the room's first
         program, its hooks and its tool server can't import `lup`, and the
-        room ends as it starts.
+        room ends as it starts. A clone's `.git` is a mount of its own inside
+        the clone's root, as a bare repository's directory is the root of its
+        mount: no room renames or replaces a mount, so none plants a git
+        directory of its own, its `config` among it, where the machine's git
+        reads the repository's.
         """
         tree = mounted(room.common)
         hooks = room.common / "hooks"
@@ -541,6 +545,11 @@ class Rooms(Part, machine=True, shared=True):
         lup_environment = Path(sys.prefix)
         binds = [
             Bind(source=tree, read_only=False),
+            *(
+                [Bind(source=room.common, read_only=False)]
+                if room.common != tree
+                else []
+            ),
             Bind(source=room.common / "config"),
             Bind(source=hooks),
             Bind(source=rooms, read_only=False),

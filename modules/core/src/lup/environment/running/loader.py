@@ -54,11 +54,11 @@ from lup.errors import LupError
 from lup.hosting.approvals import Approved, Question
 from lup.hosting.carrying import Carrying
 from lup.hosting.module import Hosting
-from lup.hosting.projects import Opening
+from lup.hosting.projects import Opening, Registration
 from lup.hosting.trees import Diffed, Exported
 from lup.programs import awaited, detached
 from lup.programs.git import Git
-from lup.running.wire import Answered, CommandCalled, Declined, Host
+from lup.running.wire import Answered, CommandCalled, Declined, Host, ServiceCalled
 from lup.types import Model, MutableModel
 lazy from lup.environment.doors import Running, Serves
 lazy from lup.programs import Apart
@@ -153,26 +153,39 @@ class Hosted(Model):
 
 
 class Repository(Model):
-    """The home repository, as the loader reads it: its name, its common git directory, and its running branch's tip."""
+    """A repository, as the loader reads it: its name, its common git directory, and its running branch's tip."""
 
     name: str
     common: Path
     tip: str
 
     @classmethod
-    async def located(cls, home: Path) -> Repository:
-        """Read the repository holding `home`, git pinned to its own git directory where it reads the tip, since a room writes it.
+    async def at(cls, common: Path) -> Repository:
+        """Read the repository whose common git directory is `common`, git pinned there: its name, after its main worktree, and its running branch's tip.
 
-        Raise `LoaderError` where `home` is in no worktree, or
-        `lup.programs.git.GitError` where it has no `dev`.
+        Never through a worktree, whose `.git` file and `commondir` a room
+        writes, and would aim at a git directory of its own, its `config`
+        among it. Raise `LoaderError` where `common` isn't a git directory, a
+        worktree among what isn't, or `lup.programs.git.GitError` where it has
+        no `dev`.
         """
-        worktree = await Git.located(home)
-        if worktree is None:
-            message = f"{home} is in no git worktree, so lup has no repository to run"
+        held = (
+            (common / "HEAD").is_file()
+            and (common / "objects").is_dir()
+            and (common / "refs").is_dir()
+        )
+        if not held:
+            message = (
+                f"{common} isn't a git directory: lup reads a repository at its own, "
+                "a clone's `.git` or a bare repository's directory, never through a "
+                "worktree"
+            )
             raise LoaderError(message)
+        store = Git.pinned(common)
+        main = common if await store.bare() else common.parent
         # lup: defer(issue=10, why="the running commit computed from `dev` and the branches the operator picked to run, rather than `dev`'s tip")
-        tip = await Git.pinned(worktree.common).branch("dev")
-        return cls(name=worktree.main.name, common=worktree.common, tip=tip)
+        tip = await store.branch("dev")
+        return cls(name=main.name, common=common, tip=tip)
 
 
 async def answering(socket: Path) -> bool:
@@ -272,7 +285,7 @@ class Loader(Model):
 
         Raise `LoaderError` where nothing of it is approved.
         """
-        repository = await Repository.located(home)
+        repository = await Repository.at(home)
         running = await self.asking()
         try:
             commit = await self.answered(running, repository)
@@ -305,9 +318,14 @@ class Loader(Model):
     async def reviewed(self, socket: Path, layout: RepositoryLayout) -> str | None:
         """Ask the operator, where the project whose worktree `lup` runs in moved since the commit they approved, whether to approve its tip, and open it again at that commit where they do: the question at start, for a project as for the home repository; say what happened, none where nothing needed asking.
 
-        Asks nothing where `lup` can't ask here, or the worktree holds no
-        declaration: its project isn't one lup runs. Nor where the machine
-        running keeps what its parts keep under names they had before
+        A project registered is read at the git directory registered for it
+        (`registered`), and where the worktree's git leads elsewhere, as a
+        `.git` file or a `commondir` a room rewrote would lead it, nothing is
+        asked, and that's said. One that isn't registered yet is read where the
+        worktree's git leads, as `lup init` registers one, and opening it
+        registers it. Asks nothing where `lup` can't ask here, or the worktree
+        holds no declaration: its project isn't one lup runs. Nor where the
+        machine running keeps what its parts keep under names they had before
         (`unmoved`): asking would read what's approved where nothing is yet,
         and start keeping it there.
         """
@@ -318,7 +336,11 @@ class Loader(Model):
                 "the machine running keeps its data under the names its parts had "
                 "before: stop it, and the next `lup` moves that and starts it again"
             )
-        repository = await Repository.located(layout.root)
+        try:
+            common = await self.registered(socket, layout)
+        except LoaderError as unread:
+            return str(unread)
+        repository = await Repository.at(common)
         running = await self.asking()
         try:
             approval = await running.serve(
@@ -358,6 +380,39 @@ class Loader(Model):
                 return f"{repository.name} opened at {commit}"
             case Declined(rejection=rejection):
                 return f"{repository.name} is approved at {commit}, and didn't open: {rejection.reason}"
+
+    async def registered(self, socket: Path, layout: RepositoryLayout) -> Path:
+        """Return the common git directory of the project whose worktree is `layout`: the one the machine registered under its name, else the one its git leads to, where nothing is registered under it.
+
+        Raise `LoaderError` where the worktree's git leads elsewhere than the
+        directory registered, or the machine can't say.
+        """
+        worktree = await Git.located(layout.root)
+        if worktree is None:
+            message = (
+                f"{layout.root} is in no git worktree, so lup has no repository to read"
+            )
+            raise LoaderError(message)
+        name = worktree.main.name
+        reply = await Calling(socket=socket).answered(
+            ServiceCalled(service="registration", given={"project": name})
+        )
+        match reply:
+            case Answered(output=output):
+                registration = Registration.model_validate(output)
+            case Declined(rejection=rejection):
+                raise LoaderError(rejection.reason)
+        if registration.opening is None:
+            return worktree.common
+        if registration.opening.common != worktree.common:
+            message = (
+                f"{layout.root}'s git leads to {worktree.common}, but {name} is "
+                f"registered at {registration.opening.common}, so lup asks nothing "
+                "of it: a room may have rewritten a `.git` file or a `commondir` "
+                "there, so look before you run anything in it"
+            )
+            raise LoaderError(message)
+        return registration.opening.common
 
     async def answered(self, running: Running, repository: Repository) -> str:
         """Return the commit of `repository` approved to run: the one approved last, or its tip where the operator, asked here, approves it.
