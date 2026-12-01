@@ -24,7 +24,6 @@ import lup
 import lup.core.testing
 import lup.machine
 from lup import Agent, Codebase, Machine, Model, Part
-from lup.inbox import Inboxed, Nothing
 from lup.core.testing import (
     Accepted,
     Answering,
@@ -34,6 +33,7 @@ from lup.core.testing import (
     Started,
     Testing,
 )
+from lup.inbox import Inboxed, Nothing
 
 HOME = """
 from lup import Modules, Project

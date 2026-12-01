@@ -22,8 +22,8 @@ from pydantic import TypeAdapter
 import lup
 from lup.core.command_line.filled import Repository
 from lup.core.doors.done import Done
-from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.door import RefusedError
+from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.parts import Data, Declared, Part
 from lup.core.running.plan import Name, Plan
 from lup.core.shell.blocks import (

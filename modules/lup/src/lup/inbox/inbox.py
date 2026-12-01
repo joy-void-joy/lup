@@ -50,8 +50,8 @@ from lup.inbox.records import (
     Friction,
     In,
     Item,
-    Message,
     LupRecord,
+    Message,
     OperatorRecord,
     Outcome,
     PartyRecord,
@@ -197,7 +197,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
         if isinstance(found, LupRecord):
             return found
         if found is not None:
-            message = "`lup` names another party already, so lup can't say what it posts"
+            message = (
+                "`lup` names another party already, so lup can't say what it posts"
+            )
             raise InboxError(message, about=["lup"])
         return self.database.kept(
             LupRecord(repository=self.repository, by=None, at=self.now())
