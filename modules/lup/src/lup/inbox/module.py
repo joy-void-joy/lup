@@ -2,7 +2,7 @@
 
 from lup.core.declaration.module import Module
 from lup.core.doors.parts import Parts
-from lup.core.shell.kinds import FoldKind, Folds
+from lup.core.shell.kinds import FoldKind, Folds, Tone, Tones
 from lup.core.store.records import Recorded
 from lup.inbox.part import Inboxes, Speaking
 from lup.inbox.promises import InboxPromises
@@ -42,5 +42,13 @@ class Inbox(Module):
     """A concern, and a friction, a concern opened by what got in an agent's
     way, its letter and colour in the margin saying which it is; and what's
     been cleared in a buffer or a concern, set aside at its end, closed."""
+    tones: Tones = Tones.of(
+        Tone(name="agent-running", colour="ok"),
+        Tone(name="agent-waiting", colour="orange", weight="bold"),
+        Tone(name="agent-idle", like="muted"),
+        Tone(name="agent-ended", like="muted", weight="dim"),
+    )
+    """How an agent stands, as their line says it: at work, waiting on the
+    operator, idle, ended; each the state's name after `agent-`."""
     kinds: Recorded = Recorded.of(*NODES, *EDGES)
     """The kinds of record the inbox keeps in the store."""

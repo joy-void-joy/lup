@@ -323,11 +323,11 @@ class Finishing(Model):
 
 
 class Ended(Model):
-    """An agent's last words of a turn, in a repository."""
+    """An agent's turn ending, in a repository, and their last words of it; none where they said none."""
 
     repository: str
     agent: Agent
-    text: str
+    text: str = ""
 
 
 class Untelling(Model):

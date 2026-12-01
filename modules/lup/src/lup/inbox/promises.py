@@ -64,6 +64,7 @@ from lup.inbox import (
     ConcernSaid,
     Converting,
     Decision,
+    Ended,
     Ending,
     Everywhere,
     Finishing,
@@ -692,6 +693,56 @@ class InboxPromises(Part):
         cited = next((each.cited for each in [*above, *text.anchors]), f"@{number}")
         on = await told_on(started, agent, "why?")
         assert f"@{on.named()}" == cited
+
+    @lup.promise
+    async def an_agents_line_says_how_they_stand(self, by: Testing) -> None:
+        """An agent's line in the list of parties says how they stand: at work while a turn of theirs is under way, waiting on the operator while something they said to them is open, idle once it's cleared, ended once their session stops; ended with nothing open, they're set aside at the end, closed, until something of theirs opens."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        await started.serve(
+            "agent_named",
+            Naming(repository="harness", agent=agent, name="builder"),
+            Machine(),
+        )
+        on = Ending(repository="harness", agent=agent)
+
+        async def stands() -> str | None:
+            """Return the tone the agent's line says how they stand in, wherever the list of parties shows it."""
+            shown = await viewed(started, "parties", PartiesOf(repository="harness"))
+            [line] = [
+                block
+                for block in shown.every()
+                if isinstance(block, Fold)
+                and block.kind == "party"
+                and block.summary[0].text == "@builder"
+            ]
+            return next(
+                (each.tone for each in line.summary if each.tone.startswith("agent-")),
+                None,
+            )
+
+        await started.serve("turn_started", on, Machine())
+        assert await stands() == "agent-running"
+        await started.serve(
+            "turn_ended",
+            Ended(repository="harness", agent=agent, text="done"),
+            Machine(),
+        )
+        assert await stands() == "agent-waiting"
+        [number] = (await inboxed(started)).new
+        cleared = await started.run(
+            "inbox",
+            "clear",
+            Clearing(repository="harness", what=str(number)),
+            Operator(),
+        )
+        assert isinstance(cleared, Accepted)
+        assert await stands() == "agent-idle"
+        await ended(started, agent)
+        assert await stands() == "agent-ended"
+        shown = await viewed(started, "parties", PartiesOf(repository="harness"))
+        [aside] = [each for each in folds(shown) if each.kind == "cleared"]
+        assert aside is shown.blocks[-1]
 
     @lup.promise
     async def a_reply_clears_what_it_answers_unless_kept(self, by: Testing) -> None:
