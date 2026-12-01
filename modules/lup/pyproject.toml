@@ -1,11 +1,12 @@
 [project]
-# The core's package imports as `lup`. Its distribution is named apart from it
-# while this repository's lock also pins the second lup's `lup-dev`, which
-# depends on a distribution named `lup`: uv refuses two sources for one name in a
-# lock, whatever group each comes from.
-name = "lup-core"
+# lup: the core and every module lup ships, imported as `lup` (`README.md` here).
+# Its distribution is named apart from its package, since PyPI reads `lup` as
+# `iup`, which exists, and this repository's lock also pins the second lup's
+# `lup-dev`, which depends on a distribution named `lup`: uv refuses two sources
+# for one name in a lock, whatever group each comes from.
+name = "lup-agents"
 version = "0.0.0"
-description = "lup's core: the declaration's grammar, the doors a module is reached through, and the submodules every project has."
+description = "lup: the core every project holds, with the declaration's grammar and the doors a module is reached through, and every module lup ships beside it."
 requires-python = ">=3.15"
 # typer is lup's command line, which a shipped project's own command runs too
 # (`lup/core/command_line/README.md`).
