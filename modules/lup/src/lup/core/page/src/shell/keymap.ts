@@ -594,19 +594,10 @@ function jumped(shell: Shell, forward: boolean): void {
  */
 function went(shell: Shell, forward: boolean, wanted: (node: Node) => boolean, called: string, opening: boolean): void {
     const head = shell.view.state.selection.main.head;
-    const hiding = (node: Node): Node | null => {
-        let outermost: Node | null = null;
-        for (let at = node.parent; at !== null; at = at.parent) {
-            if (foldKind(at) !== null && !shell.isOpen(at)) {
-                outermost = at;
-            }
-        }
-        return outermost;
-    };
     const starts = every(shell.document.root)
         .filter(wanted)
         .map((node) => {
-            const hidden = opening ? null : hiding(node);
+            const hidden = opening ? null : shell.hiding(node);
             return { node, at: offsetOf(hidden ?? node), hidden };
         });
     const found = forward ? starts.find((each) => each.at > head) : starts.filter((each) => each.at < head).at(-1);

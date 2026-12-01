@@ -135,7 +135,10 @@ export class Marks {
 
     /** Return the innermost block at the cursor that offers `verb`, the block it's on first, then each holding it; none where none does. */
     offeringHere(verb: string): Node | null {
-        let node: Node | null = nodeAt(this.#shell.document.root, this.#shell.view.state.selection.main.head);
+        const at = nodeAt(this.#shell.document.root, this.#shell.view.state.selection.main.head);
+        // Where the cursor rests in what a closed fold hides, as `G` can leave it, it's on the fold's line: the
+        // outermost closed fold holding it is where looking starts, so nothing hidden is ever marked.
+        let node: Node | null = this.#shell.hiding(at) ?? at;
         while (node !== null) {
             if (offering(node, verb) !== null) {
                 return node;
@@ -148,7 +151,7 @@ export class Marks {
     /**
      * Mark `verb` on every block vim's visual mode selects that offers it, else every fold chosen that does, else the
      * innermost block at the cursor that does; where each of those is marked with it already, take the marks off. Say
-     * what was done, or why nothing was. A selection reaches what shows alone, never what a closed fold hides.
+     * what was done, or why nothing was. A selection or a choice reaches what shows alone, never what a closed fold hides.
      */
     toggle(verb: string): void {
         const chosen = this.#shell.chosen();
@@ -159,14 +162,14 @@ export class Marks {
                 ? this.#shell.blocksIn(selected)
                 : chosen.flatMap((key) => {
                       const node = this.#shell.document.node(key);
-                      return node === null ? [] : [node];
+                      return node === null || !this.#shell.shows(node) ? [] : [node];
                   });
         const nodes =
             selected !== null || chosen.length > 0
                 ? among.filter((node) => offering(node, verb) !== null)
                 : [this.offeringHere(verb)].filter((node): node is Node => node !== null);
         if (nodes.length === 0) {
-            this.#shell.say(selected !== null ? `nothing selected offers ${verb}` : chosen.length > 0 ? `nothing chosen offers ${verb}` : `nothing here offers ${verb}`);
+            this.#shell.say(selected !== null ? `nothing selected offers ${verb}` : chosen.length > 0 ? `nothing chosen that shows offers ${verb}` : `nothing here offers ${verb}`);
             return;
         }
         const unmarkable = nodes.filter((node) => node.block === null || !this.#own(node));
