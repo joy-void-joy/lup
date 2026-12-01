@@ -249,7 +249,7 @@ class DeclarationPromises(lup.Part):
     async def every_module_of_lups_is_the_directory_named_after_it(
         self, by: Testing
     ) -> None:
-        """Each directory of lup's package is one module, the one named after it (its `name`, each `-` a `_`, as Python's packaging reads both alike), declared in its `module.py`; beside them is the front door alone, so the core's submodules are in its own directory (`modules/core/README.md`, *Layout*)."""
+        """Each directory of lup's package is one module, the one named after it (its `name`, each `-` a `_`, as Python's packaging reads both alike), declared in its `module.py`; beside them is the front door alone, so the core's submodules are in its own directory (`modules/lup/README.md`, *Layout*)."""
         del by
         top = [
             Path(lup.__file__).parent / found.name

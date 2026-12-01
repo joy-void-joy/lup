@@ -1,6 +1,6 @@
 # lup's package
 
-Every module lup ships, in one distribution, `lup-core`, imported as `lup`: the core, which every project holds, and the modules a project selects beside it (`DESIGN.md`, *Modules*).
+Every module lup ships, in one distribution, `lup-agents`, imported as `lup`: the core, which every project holds, and the modules a project selects beside it (`DESIGN.md`, *Modules*).
 
 ## Layout
 
@@ -15,7 +15,7 @@ Every module lup ships, in one distribution, `lup-core`, imported as `lup`: the 
 
 **`lup/__init__.py` is the front door,** which a project's declaration and a module's code import: `import lup`, re-exporting what they use from the core, and the gate's steps and landing. It's the one file at the top beside the modules' directories.
 
-**A module with libraries of its own** gets an extra of this distribution named after it (`lup-core[realtime]`), so a project not selecting it never installs them; a model or a tool it needs is fetched where it first runs, never at install, as the code rules build their engine. None has one yet: every library lup's modules use is the core's.
+**A module with libraries of its own** gets an extra of this distribution named after it (`lup-agents[realtime]`), so a project not selecting it never installs them; a model or a tool it needs is fetched where it first runs, never at install, as the code rules build their engine. None has one yet: every library lup's modules use is the core's.
 
 **A project's package follows the same rule** under its own name: the module `lup new` writes, named after the project, is the package itself (`story_reader/`), the directory named after it, and the project's other modules are directories in it (`harmon/discord/`). A module that turns out to be general moves into lup as its directory, its imports renamed (`harmon.discord` to `lup.discord`).
 

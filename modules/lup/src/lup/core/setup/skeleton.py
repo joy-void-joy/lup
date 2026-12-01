@@ -1,7 +1,7 @@
 """The files lup writes into a project it sets up: its declaration, and the module of its own `lup new` makes, laid out as lup's own modules are.
 
 A project's own module is `modules/<name>/`, a member of the project's uv
-workspace, as the core is lup's (`modules/core/`): its `pyproject.toml`, its
+workspace, as the core is lup's (`modules/lup/`): its `pyproject.toml`, its
 package under `src/`, the `Module` subclass at its top with the docstring lup
 shows it by, its promises in `promises.py`, and its `README.md` (`README.md`
 here, *A project's own module*).
@@ -92,7 +92,7 @@ name = "{self.name}"
 version = "0.1.0"
 description = "{self.name}'s own module."
 requires-python = "{self.requires}"
-dependencies = ["lup-core"]
+dependencies = ["lup-agents"]
 
 [build-system]
 requires = ["uv_build>=0.9,<1"]
