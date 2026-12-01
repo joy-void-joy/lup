@@ -17,6 +17,7 @@ import { law, scenario, type Machine } from "../testing/promise";
 import { quotedIn } from "./comments";
 import { keysHere } from "./frame";
 import { framed } from "./frame";
+import { defineClipboard } from "./clipboard";
 import { bindVim, verbBindings, vimBindings } from "./keymap";
 import { hiddenOn } from "./markdown";
 import { formulas } from "./maths";
@@ -1327,6 +1328,35 @@ scenario("The second Ctrl+Enter shows at once each part it sends as sending, bef
         expect(opened.state().said).toBe("sending 2…");
         memory.pending?.();
         expect(sending()).toEqual([]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+/** The system clipboard as the page's promises stand it in: what's written to it, the last read back. */
+const clipped: string[] = [];
+defineClipboard({
+    clipboard: () => ({
+        writeText: async (text: string) => {
+            clipped.push(text);
+        },
+        readText: async () => clipped.at(-1) ?? "",
+    }),
+    tell: () => {},
+});
+
+scenario("\"+yy writes the line to the system clipboard, and \"+p in a comment puts what the clipboard holds", async (by) => {
+    const text = by.any(fc.constantFrom("copy me", "a line to keep"));
+    const { shell: opened, memory, parent } = shellOn([lineOf("line", text)]);
+    try {
+        opened.go(0);
+        await press(opened, ['"', "+", "y", "y"]);
+        expect(clipped.at(-1)?.trim()).toBe(text);
+        await press(opened, ["o", "x", "<Esc>", '"', "+", "p"]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await press(opened, [":w"]);
+        expect(memory.draft.comments.map((each) => each.words)).toEqual([`x\n${text}`]);
     } finally {
         opened.destroy();
         parent.remove();

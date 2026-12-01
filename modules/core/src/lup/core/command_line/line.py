@@ -7,9 +7,12 @@ module a command line puts at its top level are typed without its name, as
 `lup`'s core's are (`lup init`). What it offers, and parses words for, is what
 the answerer's plan lets the party it names call; `--help` lists that alone,
 and a module only where it has some. A command takes everything as arguments:
-one missing is refused as the words are parsed, and nothing runs; nothing is
-ever asked for. Only the module named is built, and the top level's where no
+one missing is asked at a terminal where its field says how
+(`lup.core.command_line.asking`), and refused as the words are parsed anywhere
+else, nothing run. Only the module named is built, and the top level's where no
 other module is named, so help and a run cost what one module's methods do.
+What's said as its call is answered (`lup.saying`) is said on standard error
+as it comes, before the answer (`Saying`); nothing is, with `--json`.
 
 A view's run prints its text (`Blocks.text`), and a command's the line said of
 what it did (`lup.Done.shown`), each in colour in a terminal
@@ -34,8 +37,9 @@ from lup.core.command_line.answering import TOOLS, Answerer, Offered, Runnable, 
 from lup.core.command_line.asking import Asker, piped
 from lup.core.command_line.filled import TypedIn
 from lup.core.command_line.parameters import Parameter, Parsed, parameters, sent
-from lup.core.command_line.printing import draw, refuse
+from lup.core.command_line.printing import Saying, draw, refuse
 from lup.core.command_line.verbs import Acted, Verbing, acted, verb_command
+from lup.core.doors.saying import heard_by
 from lup.core.running.wire import (
     Answered,
     Call,
@@ -281,6 +285,7 @@ async def typed(
     typed_in: TypedIn,
     top: str | None = None,
     asker: Asker | None = None,
+    saying: Saying | None = None,
 ) -> Typed:
     """Run the command line called `name` on `words`, its calls handed to `answerer`, and say what it did.
 
@@ -294,6 +299,8 @@ async def typed(
     the operator's is, and plain where it's piped, as an agent's always is.
     Given no words, it shows the help: `lup` alone on the operator's machine
     opens the dashboard before this is reached (`lup.core.environment.command_line`).
+    What's said as its call is answered goes to `saying`, or, left out, is
+    said on `error`; with `--json`, nowhere.
     """
     offered = await answerer.offered()
     asked = words or ["--help"]
@@ -318,18 +325,24 @@ async def typed(
         parsing.call = called(
             parsing.unasked.runnable, await parsing.unasked.answered(asker)
         )
-    match parsing.verbing, parsing.call:
-        case Verbing() as verbing, _:
-            done = await acted(verbing, offered, answerer, typed_in)
-        case None, None:
-            return Typed(
-                status=status,
-                output=kept_out.getvalue(),
-                error=kept_error.getvalue(),
-                listed=listed(offered, named, top) if status == 0 else None,
-            )
-        case None, parsed:
-            done = Acted(call=parsed, reply=await answerer.answered(parsed))
+    hears = None if parsing.data else saying or Saying(out=erring, name=name)
+    with heard_by(hears):
+        try:
+            match parsing.verbing, parsing.call:
+                case Verbing() as verbing, _:
+                    done = await acted(verbing, offered, answerer, typed_in)
+                case None, None:
+                    return Typed(
+                        status=status,
+                        output=kept_out.getvalue(),
+                        error=kept_error.getvalue(),
+                        listed=listed(offered, named, top) if status == 0 else None,
+                    )
+                case None, parsed:
+                    done = Acted(call=parsed, reply=await answerer.answered(parsed))
+        finally:
+            if hears is not None:
+                hears.finished()
     call, reply = done.call, done.reply
     match reply:
         case Answered(output=output):

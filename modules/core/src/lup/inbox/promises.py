@@ -64,6 +64,7 @@ from lup.inbox import (
     ConcernSaid,
     Converting,
     Decision,
+    Ended,
     Ending,
     Everywhere,
     Finishing,
@@ -590,7 +591,7 @@ async def texts(started: Started, number: int) -> list[Markdown]:
     shown = await viewed(started, "waiting", PartiesOf(repository="harness"))
     return [
         each
-        for each in shown.blocks
+        for each in shown.every()
         if isinstance(each, Markdown) and each.id.startswith(f"item-{number}-")
     ]
 
@@ -694,6 +695,56 @@ class InboxPromises(Part):
         assert f"@{on.named()}" == cited
 
     @lup.promise
+    async def an_agents_line_says_how_they_stand(self, by: Testing) -> None:
+        """An agent's line in the list of parties says how they stand: at work while a turn of theirs is under way, waiting on the operator while something they said to them is open, idle once it's cleared, ended once their session stops; ended with nothing open, they're set aside at the end, closed, until something of theirs opens."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        await started.serve(
+            "agent_named",
+            Naming(repository="harness", agent=agent, name="builder"),
+            Machine(),
+        )
+        on = Ending(repository="harness", agent=agent)
+
+        async def stands() -> str | None:
+            """Return the tone the agent's line says how they stand in, wherever the list of parties shows it."""
+            shown = await viewed(started, "parties", PartiesOf(repository="harness"))
+            [line] = [
+                block
+                for block in shown.every()
+                if isinstance(block, Fold)
+                and block.kind == "party"
+                and block.summary[0].text == "@builder"
+            ]
+            return next(
+                (each.tone for each in line.summary if each.tone.startswith("agent-")),
+                None,
+            )
+
+        await started.serve("turn_started", on, Machine())
+        assert await stands() == "agent-running"
+        await started.serve(
+            "turn_ended",
+            Ended(repository="harness", agent=agent, text="done"),
+            Machine(),
+        )
+        assert await stands() == "agent-waiting"
+        [number] = (await inboxed(started)).new
+        cleared = await started.run(
+            "inbox",
+            "clear",
+            Clearing(repository="harness", what=str(number)),
+            Operator(),
+        )
+        assert isinstance(cleared, Accepted)
+        assert await stands() == "agent-idle"
+        await ended(started, agent)
+        assert await stands() == "agent-ended"
+        shown = await viewed(started, "parties", PartiesOf(repository="harness"))
+        [aside] = [each for each in folds(shown) if each.kind == "cleared"]
+        assert aside is shown.blocks[-1]
+
+    @lup.promise
     async def a_reply_clears_what_it_answers_unless_kept(self, by: Testing) -> None:
         """A comment the operator writes on an item, in the dashboard, marks it cleared too, the mark going with the comment at the send; kept back in the review, the comment goes and the item stays, the mark leaving the draft with its reply."""
         started = await by.started(project())
@@ -738,9 +789,9 @@ class InboxPromises(Part):
         shown = await viewed(started, "waiting", PartiesOf(repository="harness"))
         heading = "".join(
             span.text
-            for each in shown.blocks
-            if isinstance(each, Line) and each.id == f"item-{number}"
-            for span in each.spans
+            for each in shown.every()
+            if isinstance(each, Fold) and each.id == f"item-{number}"
+            for span in each.summary
         )
         on = OnItem(item=number)
         await commented(
@@ -1289,7 +1340,11 @@ class InboxPromises(Part):
         number = posted.output.number
         assert number in (await inboxed(started)).waiting
         shown = await viewed(started, "waiting", PartiesOf(repository="harness"))
-        [fold] = [each for each in folds(shown) if each.id == f"item-{number}-laid"]
+        [fold] = [
+            each
+            for each in shown.every()
+            if isinstance(each, Fold) and each.id == f"item-{number}-laid"
+        ]
         assert fold.content == Viewing(
             module="reviewing", view="review", given={"change": "tidy"}
         )

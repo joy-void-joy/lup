@@ -706,7 +706,7 @@ export class File {
     // The file's top-level package, as Python imports it: along pyright's import name
     // for the file, the outermost directory holding `__init__.py`, walking up from the
     // file's own until one doesn't. `lup` for `lup.code_rules.errors`, and for
-    // `modules.core.src.lup.errors`, the name pyright gives from the project's root
+    // `modules.core.src.lup.core.errors`, the name pyright gives from the project's root
     // a file its environment doesn't import. None for a file in no package: a script
     // at the root, a `conftest.py`.
     get packageName(): string | undefined {

@@ -767,6 +767,16 @@ export const look = EditorView.theme(
         },
         ".lup-bold": { fontWeight: "700" },
         ".lup-dim": { opacity: "0.7" },
+        // Code, as the second lup highlighted it: keywords purple, strings cyan, numbers orange, types light blue,
+        // definitions in the link's blue, comments muted and slanted, what's wrong red.
+        ".tok-keyword, .tok-modifier": { color: "var(--lup-purple)" },
+        ".tok-string, .tok-string2, .tok-inserted": { color: "var(--lup-cyan)" },
+        ".tok-number, .tok-bool, .tok-atom": { color: "var(--lup-orange)" },
+        ".tok-comment, .tok-punctuation": { color: "var(--lup-muted)" },
+        ".tok-comment": { fontStyle: "italic" },
+        ".tok-typeName, .tok-className, .tok-namespace": { color: "var(--lup-info)" },
+        ".tok-definition, .tok-variableName2, .tok-macroName": { color: "var(--lup-link)" },
+        ".tok-invalid, .tok-deleted": { color: "var(--lup-err)" },
         // Markdown, in a block and a comment (`markdown.ts`): headings, strong, emphasis and links as such; code in
         // the colour of strings, each line of a block of it barred; a construct's marks, where they show, muted, as a
         // quote's and a list's always are; and a table's cells padded by what's drawn beside them, muted as its pipes.
@@ -816,12 +826,13 @@ export const look = EditorView.theme(
             lineHeight: "var(--lup-lh)",
         },
         ".lup-stands.lup-standing-waiting": { fontWeight: "700" },
-        // How a block stands, across its first line as the second lup's review drew it: what's new barred, what waits
-        // on the operator and what's held back tinted, what's done set back.
+        // How a block stands, across its first line as the second lup's review drew it: what's new barred, keeping its
+        // kind's colour; what waits on the operator and what's held back tinted and in the colour of how it stands;
+        // what's done set back.
         ".lup-line.lup-stands-new": { boxShadow: "inset 3px 0 0 var(--lup-new)" },
-        ".lup-line.lup-stands-waiting": { background: "color-mix(in srgb, var(--lup-waiting) 14%, var(--lup-bg))" },
-        ".lup-line.lup-stands-held": { background: "color-mix(in srgb, var(--lup-held) 12%, var(--lup-bg))" },
-        ".lup-line.lup-stands-done": { opacity: "0.6" },
+        ".lup-line.lup-stands-waiting": { color: "var(--lup-waiting)", background: "color-mix(in srgb, var(--lup-waiting) 14%, var(--lup-bg))" },
+        ".lup-line.lup-stands-held": { color: "var(--lup-held)", background: "color-mix(in srgb, var(--lup-held) 12%, var(--lup-bg))" },
+        ".lup-line.lup-stands-done": { color: "var(--lup-done)", opacity: "0.6" },
         ".lup-letter.lup-drafted": { textDecoration: "underline 2px var(--lup-comment)", textUnderlineOffset: "2px" },
         ".lup-line.lup-chosen": { background: "var(--lup-selection)" },
         ".lup-line.lup-comment": {
@@ -864,15 +875,22 @@ export const look = EditorView.theme(
 
 /**
  * The outline's look, over the document's, as the second lup's overview rows were: a row a fold, set in by how deep it
- * is, in its kind's colour, no band and no margin; the folds the document shows on screen with a bar beside them, and
- * the one its cursor is in highlighted.
+ * is past a column of how it stands, in its kind's colour, or how it stands, no band, no tint and no margin; a party
+ * bold, the rest not; the folds the document shows on screen with a bar beside them, and the one its cursor is in
+ * highlighted.
  */
 export const overview = EditorView.theme({
     // A row a fold, cut where the pane ends rather than wrapped, with room between rows.
     ".cm-scroller": { overflowX: "hidden" },
     ".cm-content": { width: "100%" },
     ".cm-line": { overflow: "hidden", textOverflow: "ellipsis", paddingTop: "2px", paddingBottom: "2px" },
+    // Each row's glyph in a column of its own before its text, kept empty where it has none, so the rows of a depth
+    // line up and each depth is set in from the one above it.
+    ".cm-line.lup-line": { paddingLeft: "calc(var(--lup-depth) * 2ch + 3ch)" },
+    ".lup-standing": { display: "inline-block", width: "2ch", marginLeft: "-2ch" },
     ".lup-line.lup-summary": { fontWeight: "400" },
+    ".lup-line.lup-summary:not(.lup-kind-party) .lup-bold": { fontWeight: "400" },
+    ".lup-line.lup-stands-new, .lup-line.lup-stands-waiting, .lup-line.lup-stands-held": { background: "none", boxShadow: "none" },
     ".lup-line.lup-summary.lup-kind-party": { background: "none", borderTop: "none", boxShadow: "none", fontWeight: "700" },
     ".lup-line.lup-summary.lup-marked": { boxShadow: "inset 3px 0 0 var(--lup-border)", background: "var(--lup-float)" },
     ".cm-line.cm-activeLine": { background: "var(--lup-selection)" },
