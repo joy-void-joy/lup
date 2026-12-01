@@ -172,8 +172,11 @@ def item_blocks(inbox: Inbox, item: Item, shows: Shows) -> list[Block]:
     number = item.number or 0
     laid = item.laid()
     kind = [] if laid is None else laid.offers
+    # Replying to an item clears it, unless the operator unticks that in the review.
     clearing = Offer.of(
-        shows.clear, Clearing(repository=inbox.repository, what=str(number))
+        shows.clear,
+        Clearing(repository=inbox.repository, what=str(number)),
+        replied=True,
     )
     beside = [
         *([] if any(each.verb == clearing.verb for each in kind) else [clearing]),
