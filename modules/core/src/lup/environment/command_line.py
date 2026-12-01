@@ -26,12 +26,13 @@ from pydantic_settings import DotEnvSettingsSource, EnvSettingsSource
 
 from lup.command_line.answering import Answerer, Here, Offered
 from lup.command_line.filled import TypedIn
-from lup.command_line.printing import note, refuse
+from lup.command_line.printing import Saying, note, refuse
 from lup.declaration.errors import ProjectError
 from lup.declaration.grammar import listed
 from lup.declaration.layout import MachineLayout, RepositoryLayout
 from lup.declaration.module import Modules
 from lup.declaration.project import Project
+from lup.doors.command import CommandDoor
 from lup.doors.door import Rejection, served
 from lup.doors.parties import Operator
 from lup.doors.parts import Runs, variable
@@ -45,6 +46,8 @@ from lup.environment.running.programs import Local
 from lup.environment.settings import LupSettings
 from lup.environment.shell.hosted import opened
 from lup.environment.shell.layout import DashboardPlaces
+from lup.hosting.module import Hosting
+from lup.lifecycle.part import Lifecycle
 from lup.programs import ProgramFailedError
 from lup.programs.git import Git, GitError, Worktree
 from lup.running.plan import CORE, typed
@@ -64,6 +67,7 @@ from lup.running.wire import (
 from lup.setup.part import Setup
 from lup.types import MutableModel, Settings
 lazy from lup.command_line import line
+lazy from lup.environment.lifecycle import Lifecycling
 lazy from lup.environment.setup import SettingUp
 
 if TYPE_CHECKING:
@@ -233,6 +237,30 @@ def setting_up(words: list[str]) -> bool:
             return False
 
 
+def lifecycling(words: list[str]) -> bool:
+    """Say whether `words` name one of lup's own commands on its machine: `lup start`, `lup restart`, `lup status`, or `lup stop` with nothing cited.
+
+    >>> lifecycling(["start"]), lifecycling(["stop"]), lifecycling(["stop", "--json"])
+    (True, True, True)
+    >>> lifecycling(["stop", "@reader"]), lifecycling(["machine", "status"])
+    (False, False)
+    """
+    alone = [
+        typed(name)
+        for name, method in served(Lifecycle).items()
+        if isinstance(method.door, CommandDoor) and method.door.alone
+    ]
+    match line.reached(words):
+        case [first] if first in alone:
+            return True
+        case [first, *_]:
+            return first in [
+                typed(name) for name in served(Lifecycle) if typed(name) not in alone
+            ]
+        case _:
+            return False
+
+
 def main() -> None:
     """Run `lup` on the words it's given, through lup's program on the operator's machine, which says who calls: over the socket `LUP_CALLING` names, as in a room, else over the machine's own, the machine started first where nothing answers there.
 
@@ -249,7 +277,11 @@ def main() -> None:
     the operator's machine, writing their files and running their git and uv,
     never a project's code, so they're answered here, as the operator, over
     lup's default modules alone, before any declaration is read, then register
-    the repository with the machine (`SettingUp`, `lup/setup/README.md`).
+    the repository with the machine (`SettingUp`, `lup/setup/README.md`). So
+    do `lup start`, `lup stop`, `lup restart` and `lup status` at the
+    operator's own terminal, which act on the machine itself (`Lifecycling`,
+    `lup/lifecycle/README.md`); in a room they go through the machine, which
+    offers them to the operator alone.
     """
     words = sys.argv[1:]
     if setting_up(words):
@@ -258,6 +290,20 @@ def main() -> None:
         )
         ran(lups, "lup", words, CORE, TypedIn(directory=Path.cwd()))
     calling = LupSettings().lup_calling
+    if calling is None and lifecycling(words):
+        lifecycles = Lifecycling(
+            by=Operator(),
+            resolved=resolve(Project(modules=Modules.default().add(Hosting()))),
+            repository="lup",
+            runs=Local(),
+            loader=Loader(
+                places=Places.found(),
+                machine=machine(),
+                interactive=sys.stdin.isatty(),
+                saying=Saying(out=sys.stderr),
+            ),
+        )
+        ran(lifecycles, "lup", words, CORE, TypedIn(directory=Path.cwd()))
 
     def here() -> Worktree:
         found = asyncio.run(Git.located(Path.cwd()))
@@ -279,9 +325,13 @@ def main() -> None:
         if calling is None and shutil.which("podman") is not None:
             places = Places.found()
             loader = Loader(
-                places=places, machine=machine(), interactive=sys.stdin.isatty()
+                places=places,
+                machine=machine(),
+                interactive=sys.stdin.isatty(),
+                saying=Saying(out=sys.stderr),
             )
             calling = asyncio.run(loader.ensured())
+            loader.saying.finished()
             said = asyncio.run(loader.reviewed(calling, layout))
             if said is not None:
                 note("lup", said, sys.stderr)

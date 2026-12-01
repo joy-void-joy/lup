@@ -18,15 +18,18 @@ time, it's stopped, and the last commit that came up starts again, saying why
 (`lup/hosting/README.md`, *The loader*).
 """
 
+import asyncio
+import io
 import operator
 import os
 import signal
 import sys
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import platformdirs
 import typer
+from pydantic import AwareDatetime
 from tenacity import (
     AsyncRetrying,
     RetryCallState,
@@ -36,6 +39,7 @@ from tenacity import (
 )
 
 import lup.hosting.installed
+from lup.command_line.printing import Saying
 from lup.core import Core
 from lup.declaration.grammar import applied, set_fields
 from lup.declaration.layout import MachineLayout, Pyproject, RepositoryLayout
@@ -55,7 +59,7 @@ from lup.hosting.trees import Diffed, Exported
 from lup.programs import awaited, detached
 from lup.programs.git import Git
 from lup.running.wire import Answered, CommandCalled, Declined, Host
-from lup.types import Model
+from lup.types import Model, MutableModel
 lazy from lup.environment.doors import Running, Serves
 lazy from lup.programs import Apart
 
@@ -103,10 +107,42 @@ class Places(Model):
 
 
 class Came(Model):
-    """A machine that came up: the commit of the home repository it runs, none for the installed `lup`, and its process."""
+    """A machine that came up: the commit of the home repository it runs, none for the installed `lup`, its process, and when it came up."""
 
     commit: str | None = None
     pid: int
+    since: AwareDatetime | None = None
+    """When it came up; none in what a loader before this kept."""
+
+    def at(self) -> str:
+        """Say what it runs: its commit, or the installed `lup`.
+
+        >>> Came(pid=1).at(), Came(commit="0810411", pid=1).at()
+        ('the installed lup', '0810411')
+        """
+        return "the installed lup" if self.commit is None else self.commit
+
+
+class Tailing(MutableModel):
+    """The machine's log, read as it grows while it starts: where reading has reached, and when it last said something on the loop's clock."""
+
+    path: Path
+    at: int = 0
+    heard: float = 0.0
+
+    def relayed(self, saying: Saying, now: float) -> None:
+        """Say each whole line written to the log since, under the step under way, and note when, at `now`."""
+        if not self.path.is_file():
+            return
+        with self.path.open("rb") as log:
+            log.seek(self.at)
+            lines = io.BytesIO(log.read()).readlines()
+        whole = [each for each in lines if each.endswith(b"\n")]
+        for each in whole:
+            saying.relayed(each.removesuffix(b"\n").decode(errors="replace"))
+        self.at += sum(len(each) for each in whole)
+        if whole:
+            self.heard = now
 
 
 class Hosted(Model):
@@ -190,6 +226,17 @@ class Loader(Model):
     interactive: bool = True
     """Whether the operator can be asked at this terminal; where not, the
     commit approved last runs, and none approved refuses."""
+    stopping: timedelta = timedelta(minutes=2)
+    """How long a machine asked to stop may take to end, its parts stopping
+    every container it runs, before lup says it hasn't."""
+    saying: Saying = Saying()
+    """Where it says what it's doing as it works: nowhere, unless given."""
+
+    async def running(self) -> Came | None:
+        """Return the machine running, as it came up; none where nothing answers on the machine's socket."""
+        if not await answering(self.places.socket()):
+            return None
+        return self.last() or Came(pid=0)
 
     async def ensured(self) -> Path:
         """Return the machine's socket, the machine started first where nothing answers there.
@@ -200,7 +247,9 @@ class Loader(Model):
         socket = self.places.socket()
         if await answering(socket):
             return socket
-        Moving(state=self.places.state).moved()
+        moved = Moving(state=self.places.state).moved()
+        if moved:
+            self.saying.step(f"moved what parts kept to {', '.join(moved)}")
         home = home_of(self.machine)
         hosted = self.installed() if home is None else await self.approved(home)
         return await self.started(hosted)
@@ -382,11 +431,17 @@ class Loader(Model):
 
         Raise `LoaderError` where neither answers.
         """
+        came = Came(commit=hosted.commit, pid=0)
+        self.saying.step(f"starting the machine at {came.at()}")
+        log = self.places.log()
+        tailing = Tailing(path=log, at=log.stat().st_size if log.is_file() else 0)
         apart = await self.spawned(hosted)
         socket = self.places.socket()
         moving = Moving(state=self.places.state)
-        if await self.up(socket):
-            came = Came(commit=hosted.commit, pid=apart.process.pid)
+        if await self.up(socket, tailing):
+            came = came.model_copy(
+                update={"pid": apart.process.pid, "since": datetime.now(UTC)}
+            )
             self.places.record().write_bytes(came.model_dump_json().encode())
             moving.settled()
             return socket
@@ -400,10 +455,10 @@ class Loader(Model):
             raise LoaderError(message)
         back = moving.undone()
         undone = f"; what it moved is back under {', '.join(back)}" if back else ""
-        sys.stderr.write(
-            f"lup: the machine at {hosted.commit} didn't answer within "
-            f"{self.within}, so the one at {before.commit} runs again{undone}; "
-            f"what it said is in {self.places.log()}\n"
+        self.saying.step(
+            f"the machine at {came.at()} said nothing for {self.within}, so the "
+            f"one at {before.at()} runs again{undone}; what it said is in "
+            f"{self.places.log()}"
         )
         if before.commit is None:
             return await self.started(self.installed())
@@ -435,6 +490,7 @@ class Loader(Model):
         environment = self.places.data / "environments" / hosted.commit
         project = str(hosted.host.root)
         uses = f"UV_PROJECT_ENVIRONMENT={environment}"
+        self.saying.step("syncing its environment")
         await awaited("env", uses, "uv", "sync", "--frozen", "--project", project)
         return detached(
             "env",
@@ -453,28 +509,82 @@ class Loader(Model):
             log=self.places.log(),
         )
 
-    async def up(self, socket: Path) -> bool:
-        """Wait for the machine to answer on `socket`, asking every half second for `within` at most, and say whether it did."""
+    async def up(self, socket: Path, tailing: Tailing) -> bool:
+        """Wait for the machine to answer on `socket`, asking every half second, each line its log gains relayed under the start's step, and say whether it did; it gives up once the log has said nothing for `within`.
+
+        A first start builds images and syncs environments, which takes what
+        it takes: a machine saying what it's doing is waited on, and one
+        silent past `within` isn't.
+        """
+        loop = asyncio.get_running_loop()
+        tailing.heard = loop.time()
 
         def gave_up(state: RetryCallState) -> bool:
             del state
             return False
 
+        def silent(state: RetryCallState) -> bool:
+            del state
+            return loop.time() - tailing.heard > self.within.total_seconds()
+
+        async def answered() -> bool:
+            tailing.relayed(self.saying, loop.time())
+            return await answering(socket)
+
         waiting = AsyncRetrying(
-            stop=stop_after_delay(self.within.total_seconds()),
+            stop=silent,
             wait=wait_fixed(0.5),
             retry=retry_if_result(operator.not_),
             retry_error_callback=gave_up,
         )
-        return await waiting(answering, socket)
+        return await waiting(answered)
 
-    def stop(self) -> bool:
-        """Stop the machine that came up last, asked to end, and say whether one was running."""
-        came = self.last()
+    async def stopped(self) -> Came | None:
+        """Stop the machine running, asked to end, and wait until it has, its parts stopping every container it runs; return it, none where none was running.
+
+        Raise `LoaderError` where it's still there past `stopping`.
+        """
+        came = await self.running()
         if came is None:
-            return False
+            return None
+        if came.pid <= 0:
+            message = (
+                "lup's machine answers, but no process of it is recorded in "
+                f"{self.places.record()}, so lup can't say which to stop"
+            )
+            raise LoaderError(message)
+        self.saying.step(f"stopping the machine at {came.at()} (pid {came.pid})")
         try:
             os.kill(came.pid, signal.SIGTERM)
         except ProcessLookupError:
+            self.saying.step(f"its process ({came.pid}) had ended already")
+
+        def gone(pid: int) -> bool:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            except PermissionError:
+                return False
             return False
-        return True
+
+        async def ended() -> bool:
+            return gone(came.pid) and not await answering(self.places.socket())
+
+        def lasted(state: RetryCallState) -> bool:
+            del state
+            return False
+
+        waiting = AsyncRetrying(
+            stop=stop_after_delay(self.stopping.total_seconds()),
+            wait=wait_fixed(0.5),
+            retry=retry_if_result(operator.not_),
+            retry_error_callback=lasted,
+        )
+        if not await waiting(ended):
+            message = (
+                f"lup's machine (pid {came.pid}) is still there after "
+                f"{self.stopping}: what it said is in {self.places.log()}"
+            )
+            raise LoaderError(message)
+        return came
