@@ -26,14 +26,14 @@ from typing import Annotated
 from pydantic import AfterValidator
 
 import lup
-from lup.doors.door import RefusedError
-from lup.doors.parties import Agent, Codebase, Machine
-from lup.doors.parts import Declared, GitDirectory, Part, Program, SshAgent
-from lup.programs.git.answers import line, nul_separated, tab_separated
-from lup.programs.git.running import Git, unconfigured
-from lup.programs.git.stores import Store
-from lup.publishing.events import Changed, Commit, Line, Publishing, Push
-from lup.types import Model
+from lup.core.doors.door import RefusedError
+from lup.core.doors.parties import Agent, Codebase, Machine
+from lup.core.doors.parts import Declared, GitDirectory, Part, Program, SshAgent
+from lup.core.programs.git.answers import line, nul_separated, tab_separated
+from lup.core.programs.git.running import Git, unconfigured
+from lup.core.programs.git.stores import Store
+from lup.core.publishing.events import Changed, Commit, Line, Publishing, Push
+from lup.core.types import Model
 lazy from lup.landing.module import Landing
 lazy from lup.remote.module import Remote
 

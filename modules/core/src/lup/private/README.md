@@ -30,7 +30,7 @@ Literally, ignoring case, never inside a longer word (a user name `op` is found 
 
 ## Where it's refused
 
-- **At `Publishing`** (`lup/publishing/README.md`): each project's `Guard` hears what's about to leave (a push's ref, each commit the remote lacks with its message, its paths and its added lines, or a post's parts) and asks `Withholding`, which says where it found something, by its kind and with how to write it instead. Found, nothing leaves, and the agent is told each place; a push's refusal says to rewrite the commit that carries it, since a push sends every commit the remote lacks.
+- **At `Publishing`** (`lup/core/publishing/README.md`): each project's `Guard` hears what's about to leave (a push's ref, each commit the remote lacks with its message, its paths and its added lines, or a post's parts) and asks `Withholding`, which says where it found something, by its kind and with how to write it instead. Found, nothing leaves, and the agent is told each place; a push's refusal says to rewrite the commit that carries it, since a push sends every commit the remote lacks.
 - **At the gate** (`lup private check`, the `private` step): the worktree's files git would commit, and the messages of the commits its remotes lack, checked the same way, by the machine, through the room's socket.
 - Where the list can't be built (no `git` or no `ssh` on the machine), nothing is checked, so nothing leaves: a refusal says why.
 

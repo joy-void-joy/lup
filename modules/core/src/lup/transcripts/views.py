@@ -11,9 +11,10 @@ import itertools
 import shlex
 from datetime import datetime
 
-from lup.doors.door import Method
-from lup.shell.blocks import Block, Blocks, Fold, Line, Markdown, Span, Viewing
-from lup.shell.kinds import FoldKind
+from lup.core.doors.door import Method
+from lup.core.shell.blocks import Block, Blocks, Fold, Line, Markdown, Span, Viewing
+from lup.core.shell.kinds import FoldKind
+from lup.core.types import Model
 from lup.transcripts.index import (
     Conversation,
     Hit,
@@ -23,7 +24,6 @@ from lup.transcripts.index import (
     Shown,
     Stepping,
 )
-from lup.types import Model
 
 FOLDS = [
     FoldKind(

@@ -1,12 +1,12 @@
 """`Inbox`: the module of parties, concerns and piles, and what's said between them, which the core requires."""
 
-from lup.declaration.module import Module
-from lup.doors.parts import Parts
+from lup.core.declaration.module import Module
+from lup.core.doors.parts import Parts
+from lup.core.shell.kinds import FoldKind, Folds
+from lup.core.store.records import Recorded
 from lup.inbox.part import Inboxes, Speaking
 from lup.inbox.promises import InboxPromises
 from lup.inbox.records import EDGES, NODES
-from lup.shell.kinds import FoldKind, Folds
-from lup.store.records import Recorded
 
 
 class Inbox(Module):

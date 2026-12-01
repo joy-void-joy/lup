@@ -243,7 +243,7 @@ export const errors = {
             ],
             passes: [
                 python`
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class ErrorReport(Model):

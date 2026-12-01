@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from lup.code_rules.checking import Checked, Table
 from lup.code_rules.reports import Finding
-from lup.types import Model
+from lup.core.types import Model
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

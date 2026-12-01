@@ -18,16 +18,16 @@ import socket
 from pathlib import Path
 
 import lup
-from lup.doors.door import RefusedError
-from lup.doors.parties import Agent, Codebase, Machine, Operator
-from lup.doors.parts import Part, Program
-from lup.hosting.projects import Locating, Projects
+from lup.core.doors.door import RefusedError
+from lup.core.doors.parties import Agent, Codebase, Machine, Operator
+from lup.core.doors.parts import Part, Program
+from lup.core.programs.git.answers import line, nul_separated
+from lup.core.programs.git.running import Git, unconfigured
+from lup.core.types import Model
+from lup.machine.projects import Locating, Projects
 from lup.private.checking import Binary, Checked, Checking, Place, Text
 from lup.private.cited import numbered
 from lup.private.found import Held, Kind, counted, found
-from lup.programs.git.answers import line, nul_separated
-from lup.programs.git.running import Git, unconfigured
-from lup.types import Model
 lazy from lup.private.module import Private, Values
 
 

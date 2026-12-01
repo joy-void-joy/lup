@@ -43,7 +43,7 @@ export const truncation = {
                     code: python`
                         from typing import ClassVar
 
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Report(Model):
@@ -59,7 +59,7 @@ export const truncation = {
                     rewritten: python`
                         from pathlib import Path
 
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Report(Model):
@@ -132,7 +132,7 @@ export const truncation = {
                 {
                     code: python`
                         import lup
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Query(Model):
@@ -156,7 +156,7 @@ export const truncation = {
                     `,
                     rewritten: python`
                         import lup
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Query(Model):
@@ -186,8 +186,8 @@ export const truncation = {
                 {
                     code: python`
                         import lup
-                        from lup.programs import awaited
-                        from lup.types import Model
+                        from lup.core.programs import awaited
+                        from lup.core.types import Model
 
 
                         class Query(Model):
@@ -208,8 +208,8 @@ export const truncation = {
                     `,
                     rewritten: python`
                         import lup
-                        from lup.programs import awaited
-                        from lup.types import Model
+                        from lup.core.programs import awaited
+                        from lup.core.types import Model
 
 
                         class Query(Model):
@@ -238,7 +238,7 @@ export const truncation = {
                 {
                     code: python`
                         import lup
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Reading(Model):
@@ -261,7 +261,7 @@ export const truncation = {
                     `,
                     rewritten: python`
                         import lup
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Reading(Model):
@@ -291,7 +291,7 @@ export const truncation = {
             ],
             passes: [
                 python`
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class Notes(Model):
@@ -306,7 +306,7 @@ export const truncation = {
                 `,
                 python`
                     import lup
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class Query(Model):
@@ -335,7 +335,7 @@ export const truncation = {
                 `,
                 python`
                     import lup
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class Query(Model):

@@ -30,7 +30,7 @@ export const shapes = {
                             return name, 1
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Location(Model):
@@ -182,7 +182,7 @@ export const shapes = {
                             return data["tool_name"]
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Payload(Model):
@@ -203,7 +203,7 @@ export const shapes = {
                             return settings.get("model", "default")
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Chosen(Model):
@@ -231,7 +231,7 @@ export const shapes = {
     dataclass: {
         category: 'design',
         mistake: 'A dataclass is a second way to declare a shape, beside pydantic models, and validates nothing.',
-        steer: 'Declare the shape as a model deriving from `lup.types.Model`.',
+        steer: 'Declare the shape as a model deriving from `lup.Model`.',
         check(file) {
             const makers = ['dataclasses.dataclass', 'dataclasses.make_dataclass', 'pydantic.dataclasses.dataclass'];
             for (const used of file.uses(makers)) {
@@ -253,7 +253,7 @@ export const shapes = {
                             y: int
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Point(Model):
@@ -282,7 +282,7 @@ export const shapes = {
         mistake:
             'A named tuple is a second way to declare a shape, beside pydantic models, and still reads by ' +
             'position.',
-        steer: 'Declare the shape as a model deriving from `lup.types.Model`.',
+        steer: 'Declare the shape as a model deriving from `lup.Model`.',
         check(file) {
             const makers = ['collections.namedtuple', 'typing.NamedTuple', 'typing_extensions.NamedTuple'];
             for (const used of file.uses(makers)) {
@@ -303,7 +303,7 @@ export const shapes = {
                             y: int
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Point(Model):
@@ -330,7 +330,7 @@ export const shapes = {
         steer: 'Configure the model with class keywords: `class Turn(Model, extra="forbid")`.',
         check(file) {
             for (const declared of file.classes()) {
-                if (declared.fullName === 'lup.types.Settings') {
+                if (declared.fullName === 'lup.core.types.Settings') {
                     continue;
                 }
                 for (const assigned of declared.assigned) {
@@ -346,7 +346,7 @@ export const shapes = {
                     code: python`
                         from pydantic import ConfigDict
 
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Turn(Model):
@@ -357,7 +357,7 @@ export const shapes = {
                             text: str
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Turn(Model, extra="forbid"):
@@ -369,7 +369,7 @@ export const shapes = {
             ],
             passes: [
                 python`
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class Turn(Model, extra="forbid"):
@@ -405,7 +405,7 @@ export const shapes = {
                     code: python`
                         from pydantic import Field
 
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Plan(Model):
@@ -414,7 +414,7 @@ export const shapes = {
                             steps: list[str] = Field(default_factory=list)
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Plan(Model):
@@ -430,7 +430,7 @@ export const shapes = {
 
                     from pydantic import Field
 
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class Stamp(Model):
@@ -448,11 +448,11 @@ export const shapes = {
             "A model deriving straight from pydantic's base, or writing `frozen` itself, leaves whether it can " +
             'change to each model.',
         steer:
-            'Derive from `lup.types.Model`, which is frozen, or from `lup.types.MutableModel` where values must ' +
-            'change, or `lup.types.Settings`; never write `frozen`.',
+            'Derive from `lup.Model`, which is frozen, or from `lup.MutableModel` where values must ' +
+            'change, or `lup.Settings`; never write `frozen`.',
         check(file) {
             const pydantic = ['pydantic.main.BaseModel', 'pydantic_settings.main.BaseSettings'];
-            const lups = ['lup.types.Model', 'lup.types.MutableModel', 'lup.types.Settings'];
+            const lups = ['lup.core.types.Model', 'lup.core.types.MutableModel', 'lup.core.types.Settings'];
             for (const declared of file.classes()) {
                 if (lups.includes(declared.fullName)) {
                     continue;
@@ -484,7 +484,7 @@ export const shapes = {
                             x: int
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Point(Model):
@@ -496,7 +496,7 @@ export const shapes = {
             ],
             passes: [
                 python`
-                    from lup.types import MutableModel
+                    from lup.core.types import MutableModel
 
 
                     class Tally(MutableModel):
@@ -512,7 +512,7 @@ export const shapes = {
         category: 'design',
         mistake: 'A `TypedDict` of our own is a second way to declare a shape, beside pydantic models, and validates nothing.',
         steer:
-            'Declare the shape as a model deriving from `lup.types.Model`; a `TypedDict` appears only where a ' +
+            'Declare the shape as a model deriving from `lup.Model`; a `TypedDict` appears only where a ' +
             "library's API is typed with one, and then it's the library's.",
         check(file) {
             const typedDicts = ['typing.TypedDict', 'typing_extensions.TypedDict'];
@@ -540,7 +540,7 @@ export const shapes = {
                             text: str
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Turn(Model):

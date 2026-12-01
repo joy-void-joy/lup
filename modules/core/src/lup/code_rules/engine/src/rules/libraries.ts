@@ -35,7 +35,7 @@ export const libraries = {
                             return subprocess.run(["git", "status"], capture_output=True, text=True).stdout
                     `,
                     rewritten: python`
-                        from lup.programs import run
+                        from lup.core.programs import run
 
 
                         def status() -> str:
@@ -57,7 +57,7 @@ export const libraries = {
                             return output
                     `,
                     rewritten: python`
-                        from lup.programs import awaited
+                        from lup.core.programs import awaited
 
 
                         async def status() -> bytes:
@@ -107,7 +107,7 @@ export const libraries = {
                             return os.system("git fetch")
                     `,
                     rewritten: python`
-                        from lup.programs import run
+                        from lup.core.programs import run
 
 
                         def fetch() -> None:
@@ -356,7 +356,7 @@ export const libraries = {
                             return os.getenv("EDITOR", "vi")
                     `,
                     rewritten: python`
-                        from lup.types import Settings
+                        from lup.core.types import Settings
 
 
                         class Environment(Settings):
@@ -383,7 +383,7 @@ export const libraries = {
                 python`
                     import os
 
-                    from lup.programs import run
+                    from lup.core.programs import run
 
 
                     def log(git_dir: str) -> str:

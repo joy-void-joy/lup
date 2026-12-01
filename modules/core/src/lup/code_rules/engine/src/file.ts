@@ -137,7 +137,7 @@ export interface Narrowing {
 
 export interface DeclaredClass {
     node: ClassNode;
-    // Its fully qualified name: `lup.types.Model`.
+    // Its fully qualified name: `lup.core.types.Model`.
     fullName: string;
     // The bases its header lists, in order.
     bases: Base[];
@@ -706,7 +706,7 @@ export class File {
     // The file's top-level package, as Python imports it: along pyright's import name
     // for the file, the outermost directory holding `__init__.py`, walking up from the
     // file's own until one doesn't. `lup` for `lup.code_rules.errors`, and for
-    // `modules.core.src.lup.errors`, the name pyright gives from the project's root
+    // `modules.core.src.lup.core.errors`, the name pyright gives from the project's root
     // a file its environment doesn't import. None for a file in no package: a script
     // at the root, a `conftest.py`.
     get packageName(): string | undefined {
@@ -1279,7 +1279,7 @@ export class File {
 
     // The functions serving one of lup's tools, each with the tool's name, its method's:
     // a method behind `@lup.tool`, marked or not (`@lup.tool(reads=True)`), on a part
-    // (`lup/doors/README.md`, *The doors*); and each function of this file one of them
+    // (`lup/core/doors/README.md`, *The doors*); and each function of this file one of them
     // names, which serves the same tool.
     private serving(): Map<ParseNode, string> {
         if (this.served) {
@@ -1445,7 +1445,7 @@ export class File {
 const emptyBuilders = ['builtins.list', 'builtins.dict', 'builtins.set'];
 
 // The door putting a method behind a tool: `@lup.tool`, which `lup` re-exports.
-const toolDoor = 'lup.doors.tool.tool';
+const toolDoor = 'lup.core.doors.tool.tool';
 
 // What a call's answer is counted in, beside `max` or `limit` in a parameter's or an
 // option's name saying how many of it the call returns at most: `max_results`,

@@ -12,16 +12,16 @@ lazy from collections.abc import Iterator
 lazy from string.templatelib import Template
 
 import lup
-from lup.declaration.module import Module
-from lup.doors.door import RefusedError
-from lup.doors.events import Stopping
-from lup.doors.parts import Data, Declared, Part, Parts
+from lup.core.declaration.module import Module
+from lup.core.doors.door import RefusedError
+from lup.core.doors.events import Stopping
+from lup.core.doors.parts import Data, Declared, Part, Parts
+from lup.core.runtimes.records import Records, copied
+from lup.core.runtimes.runtime import Runtimes
+from lup.core.shell.blocks import Blocks
+from lup.core.shell.kinds import Folds
 from lup.inbox.part import Inboxes
 from lup.inbox.said import Since
-from lup.runtimes.records import Records, copied
-from lup.runtimes.runtime import Runtimes
-from lup.shell.blocks import Blocks
-from lup.shell.kinds import Folds
 from lup.transcripts.index import Home, Index, Listing, Searching, Showing
 from lup.transcripts.layout import ARCHIVE, HOMES, INDEX, KEPT, LEDGER, LEDGER_COPY
 from lup.transcripts.promises import TranscriptsPromises

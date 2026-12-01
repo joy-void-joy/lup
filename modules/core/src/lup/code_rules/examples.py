@@ -18,7 +18,7 @@ from lup import Program
 from lup.code_rules.engine import Engine, Source
 from lup.code_rules.reports import FileReport, Finding, Reads, RuleInfo
 from lup.code_rules.ruff import ruff_findings
-from lup.types import Model
+from lup.core.types import Model
 
 
 class Example(Model):

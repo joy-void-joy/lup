@@ -22,14 +22,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
-from lup.programs.git import Git, GitError, Store
-from lup.types import Model, MutableModel
+from lup.core.programs.git import Git, GitError, Store
+from lup.core.types import Model, MutableModel
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
     from datetime import datetime
 
-    from lup.doors.parts import Program
+    from lup.core.doors.parts import Program
 
 
 class Unmerged(Model):
