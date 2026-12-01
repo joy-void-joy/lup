@@ -851,8 +851,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
 
         It's on the part of it at `part`, where one is given; else on the
         parts the lines it quotes are in; else on the item whole. Its heading
-        alone, who wrote it, is none of its lines, and picks nothing out of it.
-        Raise `InboxError` where it has no part at `part`.
+        alone, as its views head it (`heading`), is none of its lines, and
+        picks nothing out of it. Raise `InboxError` where it has no part at
+        `part`.
         """
         operator = self.operator()
         writer = [] if on.by is None or on.by == operator.key else [on.by]
@@ -862,7 +863,10 @@ class Inbox(Model, arbitrary_types_allowed=True):
             if part is None
             else Quoted(part=self.part(on, part).part.place)
         )
-        heading = said.lines == [self.writer(on)]
+        heading = said.lines in (
+            ["".join(self.heading(on, writing=True))],
+            ["".join(self.heading(on, writing=False))],
+        )
         if heading and (part is not None or on_parts is None):
             said = Commenting(words=said.words, version=said.version)
         comment = self.database.kept(
@@ -889,6 +893,21 @@ class Inbox(Model, arbitrary_types_allowed=True):
             part=None if on_parts is None else on_parts.part,
         )
         return comment
+
+    def heading(self, item: Item, *, writing: bool) -> list[str]:
+        """Return what heads `item` in the operator's views, as the second lup headed an item: its number, its kind, and who wrote it where `writing` says to, in a buffer that isn't theirs.
+
+        >>> from lup.inbox.records import KINDS
+        >>> inbox = Inbox(database=Database.opened(":memory:", KINDS), repository="r")
+        >>> felt = inbox.felt(inbox.agent(Agent.of("s1"), "port"), "fine")
+        >>> inbox.heading(felt, writing=True)
+        ['@1', ' how-it-felt', ' · @port']
+        """
+        return [
+            f"@{item.number}",
+            f" {item.kind.removeprefix('inbox:')}",
+            *([f" · {self.writer(item)}"] if writing else []),
+        ]
 
     def told_party(self, party: PartyRecord, said: Commenting) -> Comment:
         """Keep the operator's words `said` to `party` alone: to an agent, or to a pile, where they open a concern."""

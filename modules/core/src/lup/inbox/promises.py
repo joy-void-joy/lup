@@ -590,7 +590,7 @@ async def texts(started: Started, number: int) -> list[Markdown]:
     shown = await viewed(started, "waiting", PartiesOf(repository="harness"))
     return [
         each
-        for each in shown.blocks
+        for each in shown.every()
         if isinstance(each, Markdown) and each.id.startswith(f"item-{number}-")
     ]
 
@@ -738,9 +738,9 @@ class InboxPromises(Part):
         shown = await viewed(started, "waiting", PartiesOf(repository="harness"))
         heading = "".join(
             span.text
-            for each in shown.blocks
-            if isinstance(each, Line) and each.id == f"item-{number}"
-            for span in each.spans
+            for each in shown.every()
+            if isinstance(each, Fold) and each.id == f"item-{number}"
+            for span in each.summary
         )
         on = OnItem(item=number)
         await commented(
@@ -1289,7 +1289,11 @@ class InboxPromises(Part):
         number = posted.output.number
         assert number in (await inboxed(started)).waiting
         shown = await viewed(started, "waiting", PartiesOf(repository="harness"))
-        [fold] = [each for each in folds(shown) if each.id == f"item-{number}-laid"]
+        [fold] = [
+            each
+            for each in shown.every()
+            if isinstance(each, Fold) and each.id == f"item-{number}-laid"
+        ]
         assert fold.content == Viewing(
             module="reviewing", view="review", given={"change": "tidy"}
         )

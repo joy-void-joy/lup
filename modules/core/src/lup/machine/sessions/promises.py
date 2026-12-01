@@ -1163,15 +1163,15 @@ class SessionsPromises(Part):
             assert isinstance(buffer.output, lup.Blocks)
             [heading] = [
                 each
-                for each in buffer.output.blocks
-                if isinstance(each, lup.Line) and each.id == f"item-{new}"
+                for each in buffer.output.every()
+                if isinstance(each, lup.Fold) and each.id == f"item-{new}"
             ]
             [text] = [
                 each
-                for each in buffer.output.blocks
+                for each in buffer.output.every()
                 if isinstance(each, lup.Markdown) and each.id == f"item-{new}-text"
             ]
-            assert any("turn-end" in span.text for span in heading.aside)
+            assert any("turn-end" in span.text for span in heading.summary)
             assert text.text == words
 
     @lup.promise
