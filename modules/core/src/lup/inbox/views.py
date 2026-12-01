@@ -8,6 +8,8 @@ whoever wrote an item, whoever holds a concern, the party a buffer is
 (`README.md` here, *What the operator sees*).
 """
 
+from collections.abc import Sequence
+
 from lup.core.doors.door import Method
 from lup.core.doors.parties import Agent
 from lup.core.shell.blocks import (
@@ -28,6 +30,7 @@ from lup.inbox.parts import ItemPart, stretches
 from lup.inbox.records import (
     AgentRecord,
     AgentState,
+    Comment,
     Concern,
     Item,
     PartyRecord,
@@ -188,19 +191,30 @@ def concern_fold(inbox: Inbox, concern: Concern, shows: Shows) -> Fold:
     )
 
 
-def item_blocks(inbox: Inbox, item: Item, shows: Shows) -> list[Block]:
-    """Return `item` as its heading, who wrote it, of what kind, its number, what it's on, whether it's new or waits, then its words; then, for a module's own kind of item, the fold its kind lays out, opening on the module's view.
+def item_blocks(
+    inbox: Inbox,
+    item: Item,
+    shows: Shows,
+    replies: Sequence[Item] = (),
+    *,
+    nested: bool = False,
+    among: PartyRecord | None = None,
+) -> list[Block]:
+    """Return `item` as a fold of the `item` kind, as the second lup headed one: its summary its number and kind, then who wrote it where it isn't `among`, the party whose buffer it's in; aside what it's on; standing new or waiting; under it its words, then, for a module's own kind of item, the fold its kind lays out, opening on the module's view; then each of `replies`, the operator's comments on it, `nested`.
+
+    Nested in the item it's on, an item shows closed, its summary who wrote it
+    and its first line, aside its kind and number, and says what it quoted
+    before its words.
 
     Its text is one block, each of its parts anchored at its line by its id;
     what it says beyond its text, a question's decisions or an answer's
-    rulings, is a block each. Each of its blocks offers a comment on it, or on
-    the part it is alone, and what its kind offers beside; clearing it where
-    its kind offers nothing under that verb, so Space d on an item clears the
-    item, never the concern around it.
+    rulings, is a block each. The fold and each of its blocks offer a comment
+    on it, or on the part the block is alone, and what its kind offers beside;
+    clearing it where its kind offers nothing under that verb, so Space d on an
+    item clears the item, never the concern around it.
     """
     new = inbox.unseen(item)
     waits = item in inbox.waits_on_operator()
-    writer = inbox.by(item)
     number = item.number or 0
     laid = item.laid()
     kind = [] if laid is None else laid.offers
@@ -219,7 +233,6 @@ def item_blocks(inbox: Inbox, item: Item, shows: Shows) -> list[Block]:
         """Return what a block of the item offers: a comment on it, or on the part the block is alone, and what each of its blocks does."""
         return [Offer.of(shows.comment, OnItem(item=number, part=part)), *beside]
 
-    tone = "operator" if writer.key == inbox.operator().key else "plain"
     on = inbox.on(item)
     named = None if on is None else on.named()
     offers = offered(None)
@@ -236,27 +249,87 @@ def item_blocks(inbox: Inbox, item: Item, shows: Shows) -> list[Block]:
             )
         ]
     )
+    quoted = (
+        []
+        if on is None or not nested
+        else [
+            Markdown(
+                id=f"item-{item.number}-on",
+                text=quote(on.quote or on.opening or ""),
+                tone="muted",
+                offers=offers,
+            )
+        ]
+    )
+    first = next(iter(item.words().strip().splitlines()), "") if nested else ""
     return [
-        Line(
+        Fold(
             id=f"item-{item.number}",
-            spans=[Span(text=inbox.writer(item), tone="strong")],
+            kind="item",
+            open=False if nested else None,
+            summary=(
+                [
+                    Span(text=inbox.writer(item), tone="strong"),
+                    Span(text=f"  {first}" if first else "", tone="operator"),
+                ]
+                if nested
+                else [
+                    Span(text=said, tone="strong" if at == 0 else "plain")
+                    for at, said in enumerate(
+                        inbox.heading(
+                            item, writing=among is None or item.by != among.key
+                        )
+                    )
+                ]
+            ),
             aside=[
-                Span(text=item.kind.removeprefix("inbox:"), tone="muted"),
-                Span(text=f"@{item.number}", tone="muted"),
+                *(
+                    [
+                        Span(text=item.kind.removeprefix("inbox:"), tone="muted"),
+                        Span(text=f"@{item.number}", tone="muted"),
+                    ]
+                    if nested
+                    else []
+                ),
                 *([] if named is None else [Span(text=f"on @{named}", tone="muted")]),
             ],
             standing="waiting" if waits else "new" if new else None,
             offers=offers,
             sighted=Offer.of(shows.seen, Showing(items=[number])),
-        ),
-        *(
-            each.block().model_copy(
-                update={"tone": tone, "offers": offered(each.alone)}
-            )
-            for each in stretches(item)
-        ),
-        *folded,
+            content=[
+                *quoted,
+                *(
+                    each.block().model_copy(
+                        update={
+                            "tone": tone(inbox, item),
+                            "offers": offered(each.alone),
+                        }
+                    )
+                    for each in stretches(item)
+                ),
+                *folded,
+                *(
+                    block
+                    for reply in replies
+                    for block in item_blocks(inbox, reply, shows, nested=True)
+                ),
+            ],
+        )
     ]
+
+
+def tone(inbox: Inbox, item: Item) -> str:
+    """Return the tone an item's words are drawn in: the operator's own, or plain."""
+    return "operator" if inbox.by(item).key == inbox.operator().key else "plain"
+
+
+def quote(text: str) -> str:
+    r"""Return `text` as a Markdown quote, each of its lines after `> `.
+
+    >>> quote("one\ntwo")
+    '> one\n> two'
+    """
+    return "\n".join(f"> {each}" for each in text.splitlines())
 
 
 def part_blocks(inbox: Inbox, found: ItemPart, shows: Shows) -> list[Block]:
@@ -316,6 +389,7 @@ def laid_out(
     parties: list[PartyRecord],
     items: list[Item],
     shows: Shows,
+    among: PartyRecord | None = None,
 ) -> list[Block]:
     """Return `concerns`, `parties` and `items` as a buffer or a concern lays them out, in that order: but what's been cleared or declined set aside at the end, in a fold of the `cleared` kind saying how many, closed, of id `key`; something new in one brings it back out, since what has something newer than its clearing isn't cleared.
 
@@ -324,20 +398,38 @@ def laid_out(
     """
     concern_blocks = {each.key: concern_fold(inbox, each, shows) for each in concerns}
     done = [each for each in concerns if settled(inbox, each)]
-    gone = [each for each in items if inbox.is_cleared(each)]
+    # The operator's comment on an item laid out here goes in that item, after
+    # its words, rather than standing apart: what it answers above it, the
+    # agent's next words after it.
+    replies = {
+        each.key: [
+            reply
+            for reply in items
+            if isinstance(reply, Comment) and reply.on == each.key
+        ]
+        for each in items
+    }
+    standing = [
+        each for each in items if not (isinstance(each, Comment) and each.on in replies)
+    ]
+    gone = [each for each in standing if inbox.is_cleared(each)]
     live: list[Block] = [
         *(concern_blocks[each.key] for each in concerns if each not in done),
         *(party_fold(inbox, each, shows) for each in parties),
         *(
             block
-            for item in items
+            for item in standing
             if item not in gone
-            for block in item_blocks(inbox, item, shows)
+            for block in item_blocks(inbox, item, shows, replies[item.key], among=among)
         ),
     ]
     aside: list[Block] = [
         *(concern_blocks[each.key] for each in done),
-        *(block for item in gone for block in item_blocks(inbox, item, shows)),
+        *(
+            block
+            for item in gone
+            for block in item_blocks(inbox, item, shows, replies[item.key], among=among)
+        ),
     ]
     if not aside:
         return live
@@ -360,6 +452,7 @@ def buffer(inbox: Inbox, party: PartyRecord, shows: Shows) -> Blocks:
             inbox.beneath(party),
             inbox.loose(party),
             shows,
+            party,
         )
     )
 
@@ -380,6 +473,7 @@ def concern(inbox: Inbox, concern: Concern, shows: Shows) -> Blocks:
             [],
             inbox.said_in(concern),
             shows,
+            inbox.holder(concern),
         ),
     )
 
