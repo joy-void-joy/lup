@@ -147,15 +147,27 @@ class AgentOf(Model):
     agent: Agent
 
 
+class RoomHid(Done):
+    """How many of the repository's files and directories a session's room hid as it started, each named in the answer's data alone: a busy repository's run to dozens, the same at every start."""
+
+    line: ClassVar[str] = (
+        "its room hides {count} of the repository's files and directories, "
+        "`--json` naming each"
+    )
+    count: int
+
+
 class SessionBegun(Done):
-    """A session started, in a room of its own, held by lup."""
+    """A session started, in a room of its own, held by lup: how many files its room hides said under its line, each named in its data."""
 
     line: ClassVar[str] = "started {name}, a {runtime} session in {worktree}"
     name: str
     runtime: str
     worktree: Path
+    hid: RoomHid | None = None
+    """How many its room hides, where it hides any."""
     hidden: list[Hidden] = []
-    """What its room hides of the repository, each said on a line of its own."""
+    """What its room hides of the repository, each with why (`Roomed.hidden`)."""
 
 
 class TurnInterrupted(Done):
@@ -276,7 +288,11 @@ class Sessions(Part, machine=True, shared=True):
         if starting.prompt:
             await self.ordered(session, Order(order="turn", text=starting.prompt))
         return SessionBegun(
-            name=name, runtime=starting.runtime, worktree=worktree, hidden=run.hidden
+            name=name,
+            runtime=starting.runtime,
+            worktree=worktree,
+            hid=RoomHid(count=len(run.hidden)) if run.hidden else None,
+            hidden=run.hidden,
         )
 
     def limited(self, repository: str) -> None:

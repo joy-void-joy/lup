@@ -4,7 +4,7 @@ import { look, overview, Shell } from "./shell/shell";
 import { bindVim, verbBindings, vimBindings } from "./shell/keymap";
 import { margin, placeholder } from "./shell/margin";
 import { painted } from "./shell/palette";
-import { remembered, Server } from "./server";
+import { closed, remembered, Server } from "./server";
 import "./theme.css";
 
 painted(document.documentElement);
@@ -59,7 +59,7 @@ const server: Server = new Server(
     (refused) => {
         said.textContent = refused.reason;
     },
-    (why) => {
-        said.textContent = why;
+    (code) => {
+        said.textContent = closed(code, localStorage);
     },
 );

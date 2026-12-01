@@ -13,11 +13,12 @@ import importlib.util
 import keyword
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Annotated, ClassVar
 
 from pydantic import ValidationError
 
 import lup
+from lup.command_line.asking import Ask
 from lup.command_line.names import typed_methods
 from lup.declaration.layout import RepositoryLayout
 from lup.declaration.module import Module
@@ -62,7 +63,13 @@ class Initializing(Model):
 class Making(Model):
     """A project to make, set up for lup, from a template."""
 
-    name: str
+    name: Annotated[
+        str,
+        Ask(
+            "What's it called?",
+            hint="lowercase letters and digits, words joined by -, e.g. maths-papers",
+        ),
+    ]
     """Its name: its directory's, made in `directory`, and its workspace's;
     from `empty`, its own module's too, and, each `-` a `_`, its package's;
     lowercase letters and digits, words joined by `-` (`ProjectName`), which

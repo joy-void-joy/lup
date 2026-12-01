@@ -20,6 +20,7 @@ import typer
 from pydantic import Field, JsonValue
 from typer.main import get_command_name
 
+from lup.command_line.asking import ASKED, Asked, Question
 from lup.command_line.filled import MARK, Filled, Marked, TypedIn
 from lup.types import JsonObject, Model
 
@@ -93,6 +94,23 @@ class Schema(Model):
     required: list[str] = []
     defs: dict[str, Schema] = Field(default={}, alias="$defs")
     marked: Marked | None = Field(default=None, alias=MARK)
+    asked: Asked | None = Field(default=None, alias=ASKED)
+    """How it's asked at a terminal where it's left out, where it's marked so
+    (`lup.Ask`, `lup.Hidden`)."""
+
+    def asking(self, defs: dict[str, Schema]) -> Asked | None:
+        """Return how it's asked, as it or the schema it refers to is marked, an optional field's among them; none where neither is."""
+        if self.asked is not None:
+            return self.asked
+        if self.ref is not None:
+            named = {f"#/$defs/{name}": each for name, each in defs.items()}
+            found = named.get(self.ref)
+            return None if found is None else found.asking(defs)
+        others = [each for each in self.any_of if each.type != "null"]
+        if self.any_of and len(others) == 1:
+            return others[0].asking(defs)
+        return None
+
     """What its mark says of it: filled from where it's typed, or the words
     said with a verb; none where it's unmarked."""
 
@@ -173,6 +191,8 @@ class Parameter(Model):
     said: bool = False
     """Whether it takes the words said with a verb (`lup.Words`): what's typed
     after what's cited."""
+    asked: Asked | None = None
+    """How it's asked at a terminal where it's left out; none where it isn't."""
 
     @classmethod
     def of(cls, position: int, key: str, field: Schema, model: Schema) -> Parameter:
@@ -193,6 +213,36 @@ class Parameter(Model):
             description=field.description or plain.description,
             filled=field.filling(model.defs),
             said=field.marking(model.defs) == "words",
+            asked=field.asking(model.defs),
+        )
+
+    def optional_here(self, typed_in: TypedIn) -> bool:
+        """Say whether typer takes it left out though it's required: where it's asked here, at a terminal, or hidden, whose words may come on standard input."""
+        if self.asked is None:
+            return False
+        return typed_in.asking or self.asked.hidden
+
+    def question(self) -> Question:
+        """Return the question it's asked by: its own, else its description, else its key; one word of a list where it takes one of some, any ticked where several, yes or no for a flag, hidden or plain words otherwise."""
+        asked = self.asked or Asked()
+        words = asked.choices or dict.fromkeys(self.words, "")
+        kind: Literal["text", "hidden", "pick", "check", "confirm"] = (
+            "hidden"
+            if asked.hidden
+            else "check"
+            if self.many and words
+            else "pick"
+            if words
+            else "confirm"
+            if self.kind == "flag"
+            else "text"
+        )
+        return Question(
+            kind=kind,
+            question=asked.question or self.description or f"{self.key}?",
+            hint=asked.hint,
+            choices=words if kind in ["pick", "check"] else {},
+            default=self.default if self.defaulted else None,
         )
 
     @property
@@ -237,15 +287,16 @@ class Parameter(Model):
         return self.annotation() | None
 
     def parameter(self, typed_in: TypedIn) -> inspect.Parameter:
-        """Return it as a parameter of the function typer builds a command from: an argument, required, or an option, left out where it isn't given; one filled from where it's typed is an option, whatever its default, its help saying what fills it there (`typed_in`)."""
+        """Return it as a parameter of the function typer builds a command from: an argument, required but where it may be asked or piped (`optional_here`), or an option, left out where it isn't given; one filled from where it's typed is an option, whatever its default, its help saying what fills it there (`typed_in`)."""
         if self.required and self.filled is None:
+            left_out = self.optional_here(typed_in)
             given = typer.Argument(
-                ...,
+                None if left_out else ...,
                 metavar=self.key.upper(),
                 help=self.description,
                 show_default=False,
             )
-            annotation = self.annotation()
+            annotation = self.optional() if left_out else self.annotation()
         else:
             given = typer.Option(
                 None,

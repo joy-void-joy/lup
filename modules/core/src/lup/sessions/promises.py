@@ -727,9 +727,16 @@ class Said(Model):
     path: Path
 
 
-class Begun(Model):
-    """A session's start as it answers, of which the promises read what its room hides."""
+class Counted(Model):
+    """How many things an answer's line says there are."""
 
+    count: int
+
+
+class Begun(Model):
+    """A session's start as it answers, of which the promises read what its room hides, and how many it says under its line."""
+
+    hid: Counted | None = None
     hidden: list[Said] = []
 
 
@@ -996,7 +1003,7 @@ class SessionsPromises(Part):
 
     @lup.promise
     async def a_room_hides_what_holds_a_secret(self, by: Testing) -> None:
-        """A session's room hides each file whose path its project's plan names as holding a secret, lup's own names where it names none, unless the repository's git objects hold its exact content: one never committed, or changed since, or too large to read, or in a repository nested in this one, whatever it holds. It hides each directory lup can't look in, and each worktree's own `.venv`, which the operator's uv runs. Each is covered read-only by something empty of the machine's own, and the session's start says each but the environments; a file as committed, and anything else, stays in view."""
+        """A session's room hides each file whose path its project's plan names as holding a secret, lup's own names where it names none, unless the repository's git objects hold its exact content: one never committed, or changed since, or too large to read, or in a repository nested in this one, whatever it holds. It hides each directory lup can't look in, and each worktree's own `.venv`, which the operator's uv runs. Each is covered read-only by something empty of the machine's own, and the session's start names each but the environments in its data, saying under its line only how many, which on a busy repository run to dozens; a file as committed, and anything else, stays in view."""
         planted = by.any(Planted)
         async with machined(by, real=GIT, plan=planted.plan()) as machine:
             expected = await asyncio.to_thread(planted.made, machine.common)
@@ -1010,9 +1017,9 @@ class SessionsPromises(Part):
                 for each in machine.started.ran("podman")
                 if "--detach" in each and f"--name=lup-{REPOSITORY}-" in "".join(each)
             ]
-        said = [
-            each.path for each in Begun.model_validate_json(started.answer()).hidden
-        ]
+        begun = Begun.model_validate_json(started.answer())
+        said = [each.path for each in begun.hidden]
+        assert (begun.hid.count if begun.hid is not None else 0) == len(said)
         for path, hidden in expected.items():
             assert covered(session, path) == hidden, path
             assert (path in said) == (hidden and path.name != ".venv"), path

@@ -744,7 +744,7 @@ scenario("A table's rows stay a line each, as the view answered them, its column
 
 /** What a block offers under each of `verbs`: a command of the root view's module, given the block's id. */
 function offersOf(id: string, verbs: readonly string[]): Offer[] {
-    return verbs.map((verb) => ({ command: `${verb}-it`, module: null, given: { id }, verb, says: `${verb} ${id}`, draws: null }));
+    return verbs.map((verb) => ({ command: `${verb}-it`, module: null, given: { id }, verb, says: `${verb} ${id}`, draws: null, replied: false }));
 }
 
 /** A line saying `text`, of id `id`. */
@@ -996,7 +996,7 @@ scenario("]a goes to the next block waiting on the operator, opening the fold ov
 });
 
 scenario("A block offering what being seen does is said seen once it has shown, once, and one a closed fold hides only once it's opened", async (by) => {
-    const seeing = (id: string): Offer => ({ command: "see", module: null, given: { id }, verb: "seen", says: "seen", draws: null });
+    const seeing = (id: string): Offer => ({ command: "see", module: null, given: { id }, verb: "seen", says: "seen", draws: null, replied: false });
     const shown: Line = { ...lineOf("shown", "new to you"), sighted: seeing("shown") };
     const hidden: Line = { ...lineOf("hidden", "new, folded"), sighted: seeing("hidden") };
     const closed: Fold = { ...foldOf("f", [hidden]), open: false };
