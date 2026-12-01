@@ -1225,3 +1225,28 @@ scenario("\"+yy writes the line to the system clipboard, and \"+p in a comment p
         parent.remove();
     }
 });
+
+scenario("A verb's key marks nothing a closed fold hides, where the cursor rests in it or a choice holds it: what the fold offers, else nothing", async (by) => {
+    const offersOnFold = by.any(fc.boolean());
+    const reaching = by.any(fc.constantFrom("the cursor", "a choice"));
+    const hidden: Fold = { ...foldOf("hidden", [lineOf("inside", "inside")]), offers: offersOf("hidden", ["decline"]) };
+    const closed: Fold = { ...foldOf("f", [lineOf("first", "first"), hidden]), open: false, offers: offersOnFold ? offersOf("f", ["decline"]) : [] };
+    const { shell: opened, memory, parent } = shellOn([lineOf("top", "the top"), closed]);
+    try {
+        if (reaching === "the cursor") {
+            // Where `G` can leave vim's cursor: on the hidden fold's line itself.
+            opened.go(offsetOf(opened.document.node("root/f/hidden") ?? opened.document.root));
+            await press(opened, ["<Space>", "x"]);
+        } else {
+            // Every note, the hidden one among them.
+            opened.go(0);
+            await press(opened, ["<Space>", "F", "n"]);
+            expect(opened.chosen()).toContain("root/f/hidden");
+            await press(opened, ["<Space>", "x"]);
+        }
+        expect(memory.draft.marks.map((each) => each.on.block)).toEqual(offersOnFold ? ["f"] : []);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});

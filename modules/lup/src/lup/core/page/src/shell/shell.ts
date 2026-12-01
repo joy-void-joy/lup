@@ -489,16 +489,24 @@ export class Shell {
                 return false;
             }
             const start = offsetOf(node);
-            if (start < range.from || start > range.to) {
-                return false;
-            }
-            for (let at = node.parent; at !== null; at = at.parent) {
-                if (foldKind(at) !== null && !this.isOpen(at)) {
-                    return false;
-                }
-            }
-            return true;
+            return start >= range.from && start <= range.to && this.shows(node);
         });
+    }
+
+    /** Say whether `node` shows: whether no closed fold holds it. */
+    shows(node: Node): boolean {
+        return this.hiding(node) === null;
+    }
+
+    /** Return the outermost closed fold holding `node`, whose summary line is where it reads as; none where it shows. */
+    hiding(node: Node): Node | null {
+        let outermost: Node | null = null;
+        for (let at = node.parent; at !== null; at = at.parent) {
+            if (foldKind(at) !== null && !this.isOpen(at)) {
+                outermost = at;
+            }
+        }
+        return outermost;
     }
 
     /** Leave vim's visual mode, the cursor where it is. */
