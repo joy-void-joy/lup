@@ -15,13 +15,14 @@ import { press } from "../testing/keys";
 import { Memory, looks } from "../testing/memory";
 import { law, scenario, type Machine } from "../testing/promise";
 import { quotedIn } from "./comments";
+import { keysHere } from "./frame";
 import { framed } from "./frame";
-import { bindVim, vimBindings } from "./keymap";
+import { bindVim, verbBindings, vimBindings } from "./keymap";
 import { hiddenOn } from "./markdown";
 import { beside, cursorFolds, type Beside } from "./margin";
 import { Shell, type ShellState } from "./shell";
 
-bindVim(vimBindings);
+bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))]);
 
 const root: Viewing = { module: "notes", view: "pile", given: { pile: "p" } };
 
@@ -989,6 +990,117 @@ scenario("The header says what cites the line the cursor is on, the nearest anch
         expect(memory.draft.comments.map((each) => each.on.lines)).toEqual([lines]);
         framed(opened, header, null);
         expect(header.textContent).toContain(anchors.at(-1)?.cited);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("A comment typed above another leaves the lower one drawn as it is: its first line says whom it reaches, at each key typed", async (by) => {
+    const upper = by.any(fc.constantFrom("a", "first line"));
+    const lower = by.any(fc.constantFrom("b", "second line"));
+    const block: Markdown = { block: "markdown", id: "text", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], anchors: [], text: `${upper}\n${lower}`, tone: "plain" };
+    const { shell: opened, parent } = shellOn([block]);
+    const firsts = (): string[] => [...parent.querySelectorAll(".lup-comment-first")].map((line) => line.textContent ?? "");
+    try {
+        await press(opened, ["G", "o", ..."both", "<Esc>"]);
+        expect(firsts()).toEqual(["both"]);
+        await press(opened, ["g", "g", "o"]);
+        for (const key of "which?") {
+            await press(opened, [key]);
+            expect(firsts()).toContain("both");
+        }
+        await press(opened, ["<Esc>"]);
+        expect(firsts()).toEqual(["which?", "both"]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("A verb a module declares with a letter of its own marks, on Space and its letter, what offers it, and the line of keys says so", async (by) => {
+    const verb = by.any(fc.constantFrom("release", "retry"));
+    const declared = { name: verb, letter: "r", says: `${verb} it` };
+    bindVim(verbBindings([declared]));
+    const extended = { ...looks, verbs: [...looks.verbs, { module: "notes", kind: declared }] };
+    const item: Line = { ...lineOf("item", "an item"), offers: offersOf("item", [verb]) };
+    const memory = new Memory();
+    memory.set(root, answer([item]));
+    const parent = document.createElement("div");
+    const keys = document.createElement("div");
+    document.body.append(parent, keys);
+    const opened = new Shell(parent, root, extended, memory, { keys });
+    try {
+        opened.go(0);
+        opened.reframe();
+        expect(keys.textContent).toContain(`${verb} item`);
+        await press(opened, ["<Space>", "r"]);
+        expect(memory.draft.marks.map((each) => each.offer.verb)).toEqual([verb]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+        keys.remove();
+    }
+});
+
+scenario("Once Space is pressed the line of keys lists each key that may follow and what it does here, and after the command, the keys it listed before", async (by) => {
+    const verb = by.any(fc.constantFrom("done", "decline"));
+    const item: Line = { ...lineOf("item", "an item"), offers: offersOf("item", [verb]) };
+    const { shell: opened, parent } = shellOn([item]);
+    try {
+        opened.go(0);
+        const before = keysHere(opened);
+        await press(opened, ["<Space>"]);
+        const after = keysHere(opened);
+        expect(after).toContainEqual({ keys: verb === "done" ? "d" : "x", does: `${verb} item` });
+        expect(after).toContainEqual({ keys: "f", does: "choose one of a kind" });
+        expect(after.at(-1)).toEqual({ keys: "Esc", does: "cancel" });
+        await press(opened, ["<Esc>"]);
+        expect(keysHere(opened)).toEqual(before);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+/** A file's change, of path `path`, from `before` to `after`, closed under its header. */
+function diffOf(path: string, before: string, after: string): Block {
+    return {
+        block: "diff",
+        id: path,
+        version: null,
+        offers: [],
+        reaches: null,
+        sighted: null,
+        standing: null,
+        aside: [],
+        path,
+        before: { kind: "text", text: before },
+        after: { kind: "text", text: after },
+        says: [],
+        marks: [],
+        open: false,
+    } as Block;
+}
+
+scenario("A file's added and removed lines are drawn as such, and ]f and ]c go to the next file and the next change, ]c opening the file", async (by) => {
+    const kept = by.any(fc.constantFrom("same", "kept line"));
+    const first = diffOf("a.py", `${kept}\nold\n`, `${kept}\nnew\n`);
+    const second = diffOf("b.py", "", "added\n");
+    const { shell: opened, parent } = shellOn([lineOf("top", "the review"), first, second]);
+    try {
+        opened.go(0);
+        await press(opened, ["]", "f"]);
+        expect(nodeAt(opened.document.root, opened.view.state.selection.main.head).key).toBe("root/a.py");
+        expect(opened.isOpen(opened.document.node("root/a.py") ?? opened.document.root)).toBe(false);
+        await press(opened, ["]", "c"]);
+        expect(opened.isOpen(opened.document.node("root/a.py") ?? opened.document.root)).toBe(true);
+        const head = opened.view.state.selection.main.head;
+        expect(opened.view.state.doc.lineAt(head).text.trim()).toBe("old");
+        const drawn = [...parent.querySelectorAll(".lup-removed, .lup-added")].map((line) => `${line.classList.contains("lup-added") ? "+" : "-"}${(line.textContent ?? "").trim()}`);
+        expect(drawn).toEqual(["-old", "+new"]);
+        await press(opened, ["]", "c"]);
+        expect(nodeAt(opened.document.root, opened.view.state.selection.main.head).key).toBe("root/b.py");
     } finally {
         opened.destroy();
         parent.remove();

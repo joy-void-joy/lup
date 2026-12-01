@@ -140,6 +140,13 @@ body {
     color: var(--lup-muted);
 }
 
+/* Every key that may follow one pressed, as Space: all of them, the line wrapping where they don't fit. */
+.lup-keys.lup-keys-chord {
+    flex-wrap: wrap;
+    white-space: normal;
+    color: var(--lup-fg);
+}
+
 .lup-keys kbd {
     font: inherit;
     color: var(--lup-info);

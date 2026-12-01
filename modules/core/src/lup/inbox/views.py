@@ -9,6 +9,7 @@ whoever wrote an item, whoever holds a concern, the party a buffer is
 """
 
 from lup.doors.door import Method
+from lup.doors.parties import Agent
 from lup.inbox.parts import ItemPart, stretches
 from lup.inbox.records import AgentRecord, Concern, Item, PartyRecord, PileRecord
 from lup.inbox.said import (
@@ -32,10 +33,17 @@ from lup.shell.blocks import (
     Span,
     Viewing,
 )
+from lup.shell.kinds import Offering
 from lup.store.records import Node
 from lup.types import Model
-lazy from lup.doors.parties import Agent
 lazy from lup.inbox.inbox import Inbox, InboxError
+
+
+class OfferedOn(Model):
+    """A command another module offers on a thing the inbox's blocks show: the module, and what it offers (`lup.Offering`)."""
+
+    module: str
+    offering: Offering
 
 
 class Shows(Model, arbitrary_types_allowed=True):
@@ -50,6 +58,9 @@ class Shows(Model, arbitrary_types_allowed=True):
     clear: Method
     decline: Method
     seen: Method
+    offered: list[OfferedOn] = []
+    """What other modules offer on the things the inbox's blocks show, as
+    each module declares it (`Offerings`): stopping an agent's session."""
 
 
 def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
@@ -64,7 +75,7 @@ def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
 
 
 def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
-    """Return `party` as a fold of a list: its name, what it holds, and what of it is new or waits; its buffer read as it opens, and offering to tell it something, where it's an agent or a pile."""
+    """Return `party` as a fold of a list: its name, what it holds, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and what other modules offer on a party of its class, until it has ended."""
     reaches = reached(inbox, party)
     held = inbox.holding(party)
     new = len(inbox.new_involving(party))
@@ -87,9 +98,26 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
             PartyOf(repository=inbox.repository, name=inbox.called(party)),
         ),
         reaches=reaches,
-        offers=[]
-        if reaches is None
-        else [Offer.of(shows.tell, Reached(party=reaches))],
+        offers=[
+            *(
+                []
+                if reaches is None
+                else [Offer.of(shows.tell, Reached(party=reaches))]
+            ),
+            *(
+                Offer(
+                    command=each.offering.command,
+                    module=each.module,
+                    given={each.offering.field: reaches.model_dump(mode="json")},
+                    verb=each.offering.verb,
+                    says=each.offering.says,
+                )
+                for each in shows.offered
+                if reaches is not None
+                and type(reaches).__name__ == each.offering.party
+                and not (isinstance(party, AgentRecord) and inbox.ended(party))
+            ),
+        ],
     )
 
 

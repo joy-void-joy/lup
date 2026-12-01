@@ -84,9 +84,10 @@ from lup.inbox.said import (
     WaitSaid,
     WithdrawSaid,
 )
-from lup.inbox.views import Shows
+from lup.inbox.views import OfferedOn, Shows
 from lup.shell.blocks import Blocks
 from lup.shell.draft import Commented, Commenting
+from lup.shell.kinds import Offerings
 from lup.store.database import Database
 from lup.store.errors import StoreError
 from lup.store.records import Edge, Kinds, Node, Recorded
@@ -586,6 +587,11 @@ class Inboxes(Part, approved=True, shared=True):
             concern=Inboxes.concern_view,
             comment=Inboxes.comment,
             tell=Inboxes.comment_to,
+            offered=[
+                OfferedOn(module=module.name, offering=each)
+                for module in self.declared.modules
+                for each in module.held(Offerings)
+            ],
             clear=Inboxes.clear,
             decline=Inboxes.decline,
             seen=Inboxes.shown,

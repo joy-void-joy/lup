@@ -7,9 +7,10 @@
 
 import { Vim, getCM } from "@replit/codemirror-vim";
 
-import type { FoldKind } from "../generated/read";
-import { counted, every, foldKind, nodeAt, offsetOf, type Node } from "../document/tree";
+import type { FoldKind, Verb } from "../generated/read";
+import { counted, every, foldKind, nodeAt, offsetOf, ownLines, type Node } from "../document/tree";
 import { bindIndenting } from "./markdown";
+import { looksOf, matters } from "./rows";
 import { shells, type Shell } from "./shell";
 
 /** A mode a binding works in. */
@@ -104,6 +105,8 @@ function nearest(shell: Shell, kind: FoldKind): boolean {
 /** One of the shell's commands: what it does, as the palette of commands says it, and what runs it. */
 export interface Command {
     readonly says: string;
+    /** What it does in a few words, as the line of keys lists it after a key leading it, as Space; none says it whole. */
+    readonly short?: string;
     readonly run: (shell: Shell, given: Given) => void;
 }
 
@@ -112,6 +115,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Open or close what's chosen, or the innermost fold the cursor is in, as `za` does. */
     "fold-toggle": {
         says: "open or close the fold the cursor is in, or every fold chosen or selected",
+        short: "open or close",
         run: (shell) => {
             folded(shell, reached(shell));
         },
@@ -119,6 +123,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Open what's chosen, or the innermost fold the cursor is in. */
     "fold-open": {
         says: "open the fold the cursor is in, or every fold chosen or selected",
+        short: "open",
         run: (shell) => {
             folded(shell, reached(shell), true);
         },
@@ -126,6 +131,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Close what's chosen, or the innermost fold the cursor is in. */
     "fold-close": {
         says: "close the fold the cursor is in, or every fold chosen or selected",
+        short: "close",
         run: (shell) => {
             folded(shell, reached(shell), false);
         },
@@ -133,6 +139,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Choose the nearest fold of the kind typed after the key, then open or close it: `zf` and its letter. */
     "fold-nearest": {
         says: "open or close the nearest fold of a kind",
+        short: "open or close one of a kind",
         run: (shell, given) => {
             const kind = typed(shell, given);
             if (kind !== null && nearest(shell, kind)) {
@@ -144,6 +151,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Choose the nearest fold of the kind typed after the key around the cursor, in place of what was chosen. */
     "choose-nearest": {
         says: "choose the nearest fold of a kind; in visual mode, every one selected",
+        short: "choose one of a kind",
         run: (shell, given) => {
             const kind = typed(shell, given);
             const selected = shell.visual();
@@ -160,6 +168,7 @@ export const commands: Readonly<Record<string, Command>> = {
      */
     "choose-every": {
         says: "choose every fold of a kind within what's chosen, or everywhere; in visual mode, every one selected",
+        short: "choose every one of a kind",
         run: (shell, given) => {
             const kind = typed(shell, given);
             if (kind === null) {
@@ -229,6 +238,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Keep the comment or the mark at the cursor back from sends, or let it go: Space h, there or on its line in the review. */
     "hold": {
         says: "keep a comment or a mark back from sends, or let it go",
+        short: "keep back",
         run: (shell) => {
             held(shell);
         },
@@ -253,30 +263,35 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Enter pane mode, to move between the outline, the document and the window: Space w w, or Esc twice. */
     "panes": {
         says: "move between the outline, the document and the window, in pane mode",
+        short: "pane mode",
         run: (shell) => {
             (shell.owner ?? shell).panes?.enter();
         },
     },
     "pane-left": {
         says: "go to the pane on the left",
+        short: "pane left",
         run: (shell) => {
             (shell.owner ?? shell).panes?.go(shell, "h");
         },
     },
     "pane-down": {
         says: "go to the pane below",
+        short: "pane below",
         run: (shell) => {
             (shell.owner ?? shell).panes?.go(shell, "j");
         },
     },
     "pane-up": {
         says: "go to the pane above",
+        short: "pane above",
         run: (shell) => {
             (shell.owner ?? shell).panes?.go(shell, "k");
         },
     },
     "pane-right": {
         says: "go to the pane on the right",
+        short: "pane right",
         run: (shell) => {
             (shell.owner ?? shell).panes?.go(shell, "l");
         },
@@ -284,6 +299,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Choose whom the comment at the cursor, or on its line in the review, reaches, or write one to whom's chosen: Space s. */
     "address": {
         says: "choose whom a comment reaches",
+        short: "send to",
         run: (shell) => {
             (shell.owner ?? shell).comments.address(shell.owner === null ? null : shell.lineId());
         },
@@ -303,6 +319,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Comment on the innermost block at the cursor whole, rather than on one of its lines: Space `c`. */
     "comment-whole": {
         says: "comment on the block the cursor is in, whole",
+        short: "comment on it whole",
         run: (shell) => {
             shell.comments.commentWhole();
         },
@@ -310,6 +327,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the next block that offers something to do, as an item, a concern or a landing, on the closed fold's line where one hides it: `]]`. */
     "item-next": {
         says: "go to the next thing that offers something to do",
+        short: "next to do",
         run: (shell) => {
             went(shell, true, (node) => (node.block?.offers.length ?? 0) > 0, "thing to do", false);
         },
@@ -317,6 +335,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the thing to do before the cursor: `[[`. */
     "item-previous": {
         says: "go to the thing to do before",
+        short: "to do before",
         run: (shell) => {
             went(shell, false, (node) => (node.block?.offers.length ?? 0) > 0, "thing to do", false);
         },
@@ -324,6 +343,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the next block that waits on the operator, opening what folds over it: `]a`. */
     "waiting-next": {
         says: "go to the next thing waiting on you",
+        short: "next waiting on you",
         run: (shell) => {
             went(shell, true, (node) => node.block?.standing === "waiting", "thing waiting on you", true);
         },
@@ -331,13 +351,47 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the thing waiting on the operator before the cursor: `[a`. */
     "waiting-previous": {
         says: "go to the thing waiting on you before",
+        short: "waiting before",
         run: (shell) => {
             went(shell, false, (node) => node.block?.standing === "waiting", "thing waiting on you", true);
+        },
+    },
+    /** Go to the next file's header, on a closed fold's line where one hides it: `]f`. */
+    "file-next": {
+        says: "go to the next file's header",
+        short: "next file",
+        run: (shell) => {
+            went(shell, true, (node) => node.block?.block === "diff" || node.block?.block === "code", "file", false);
+        },
+    },
+    /** Go to the file's header before the cursor: `[f`. */
+    "file-previous": {
+        says: "go to the file's header before",
+        short: "file before",
+        run: (shell) => {
+            went(shell, false, (node) => node.block?.block === "diff" || node.block?.block === "code", "file", false);
+        },
+    },
+    /** Go to the next stretch of a file that matters, a change or a mark, opening what folds over it: `]c`. */
+    "change-next": {
+        says: "go to the next line a change makes or a mark covers",
+        short: "next change",
+        run: (shell) => {
+            changed(shell, true);
+        },
+    },
+    /** Go to the stretch of a file that matters before the cursor: `[c`. */
+    "change-previous": {
+        says: "go to the line a change makes or a mark covers before",
+        short: "change before",
+        run: (shell) => {
+            changed(shell, false);
         },
     },
     /** Go to the next comment after the cursor, opening what folds over it: `]n`. */
     "comment-next": {
         says: "go to the next comment",
+        short: "next comment",
         run: (shell) => {
             jumped(shell, true);
         },
@@ -345,6 +399,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Go to the comment before the cursor, opening what folds over it: `[n`. */
     "comment-previous": {
         says: "go to the comment before",
+        short: "comment before",
         run: (shell) => {
             jumped(shell, false);
         },
@@ -366,7 +421,7 @@ export const commands: Readonly<Record<string, Command>> = {
             if (window === null) {
                 return;
             }
-            const choices = vimBindings
+            const choices = [...vimBindings, ...verbBindings(owner.kinds.verbs.values())]
                 .filter((bind) => bind.command !== "palette")
                 .map((bind) => ({ name: `${said(bind.keys).padEnd(14)} ${commandOf(bind.command)?.says ?? ""}`, value: bind }));
             window.pick("Run a command…", choices, (bind) => {
@@ -387,6 +442,7 @@ export const commands: Readonly<Record<string, Command>> = {
     },
     "open-all": {
         says: "open every fold",
+        short: "open all",
         run: (shell) => {
             shell.level(true);
         },
@@ -394,6 +450,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Close every fold, as `zM` does. */
     "close-all": {
         says: "close every fold",
+        short: "close all",
         run: (shell) => {
             shell.level(false);
         },
@@ -401,6 +458,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Open the next level of folds, as `zr` does: every fold whose kind's level is the shallowest still closed. */
     "open-more": {
         says: "open the next level of folds",
+        short: "open a level",
         run: (shell) => {
             const closed = levels(shell, false);
             if (closed.length > 0) {
@@ -411,6 +469,7 @@ export const commands: Readonly<Record<string, Command>> = {
     /** Close the deepest level of folds open, as `zm` does. */
     "close-more": {
         says: "close the deepest level of folds open",
+        short: "close a level",
         run: (shell) => {
             const open = levels(shell, true);
             if (open.length > 0) {
@@ -560,6 +619,37 @@ function went(shell: Shell, forward: boolean, wanted: (node: Node) => boolean, c
     shell.go(offsetOf(found.node));
 }
 
+/**
+ * Move the cursor to the first line of the next stretch of a file that matters after it, a change's lines or a mark's,
+ * or of the last before it, opening every fold over it.
+ */
+function changed(shell: Shell, forward: boolean): void {
+    const head = shell.view.state.selection.main.head;
+    const starts = every(shell.document.root).flatMap((node) => {
+        const looks = node.block === null ? null : looksOf(node.block, shell.kinds.marks);
+        if (looks === null) {
+            return [];
+        }
+        const lines = ownLines(node);
+        return lines.flatMap((line, at) => (matters(looks[at] ?? null) && !matters(looks[at - 1] ?? null) ? [{ node, at: line.from }] : []));
+    });
+    const found = forward ? starts.find((each) => each.at > head) : starts.filter((each) => each.at < head).at(-1);
+    if (found === undefined) {
+        shell.say(`no change ${forward ? "after" : "before"} the cursor`);
+        return;
+    }
+    const over: string[] = [];
+    for (let at: Node | null = found.node; at !== null; at = at.parent) {
+        if (foldKind(at) !== null && !shell.isOpen(at)) {
+            over.push(at.key);
+        }
+    }
+    if (over.length > 0) {
+        shell.fold(over, true);
+    }
+    shell.go(found.at);
+}
+
 /** Return the levels of the folds open, or closed, in the shell's document. */
 function levels(shell: Shell, open: boolean): number[] {
     return every(shell.document.root).flatMap((node) => {
@@ -580,9 +670,6 @@ export const vimBindings: readonly Bind[] = [
     { keys: "<Esc>", command: "choose-none", modes: ["normal"] },
     { keys: "<C-CR>", command: "send", modes: ["normal", "insert"] },
     { keys: "<Space>c", command: "comment-whole", modes: ["normal"] },
-    { keys: "<Space>d", command: "verb:done", modes: ["normal", "visual"] },
-    { keys: "<Space>x", command: "verb:decline", modes: ["normal", "visual"] },
-    { keys: "<Space>t", command: "verb:toggle", modes: ["normal", "visual"] },
     { keys: "<Space>h", command: "hold", modes: ["normal"] },
     { keys: "<Space>s", command: "address", modes: ["normal"] },
     { keys: "<CR>", command: "enter", modes: ["normal"] },
@@ -598,6 +685,10 @@ export const vimBindings: readonly Bind[] = [
     { keys: "[[", command: "item-previous", modes: ["normal"] },
     { keys: "]a", command: "waiting-next", modes: ["normal"] },
     { keys: "[a", command: "waiting-previous", modes: ["normal"] },
+    { keys: "]f", command: "file-next", modes: ["normal"] },
+    { keys: "[f", command: "file-previous", modes: ["normal"] },
+    { keys: "]c", command: "change-next", modes: ["normal"] },
+    { keys: "[c", command: "change-previous", modes: ["normal"] },
     { keys: "[n", command: "comment-previous", modes: ["normal"] },
     { keys: ":w", command: "draft-write", modes: ["normal"] },
     { keys: "zR", command: "open-all", modes: ["normal"] },
@@ -605,6 +696,19 @@ export const vimBindings: readonly Bind[] = [
     { keys: "zr", command: "open-more", modes: ["normal"] },
     { keys: "zm", command: "close-more", modes: ["normal"] },
 ];
+
+/**
+ * Return the bindings of the verbs a project's modules declare, each Space and its letter, marking what offers it
+ * where the cursor is (`verb:` and its name), in Normal mode and over a selection; a verb with no letter, or whose
+ * letter the shell's own keys take after Space, as Space c writes a comment, gets none.
+ */
+export function verbBindings(verbs: Iterable<Verb>): Bind[] {
+    const taken = new Set(vimBindings.map((bind) => bind.keys));
+    return [...verbs].flatMap((verb) => {
+        const keys = verb.letter === null ? null : `<Space>${verb.letter}`;
+        return keys === null || taken.has(keys) ? [] : [{ keys, command: `verb:${verb.name}`, modes: ["normal", "visual"] as const }];
+    });
+}
 
 /**
  * Thread `bindings` into vim's mode: each command an action of vim's, reached by its keys in its modes.
