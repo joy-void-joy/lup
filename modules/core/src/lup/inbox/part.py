@@ -116,6 +116,9 @@ class Inboxes(Part, approved=True, shared=True):
     waits on, each waiter reading what it waits for again once it's set."""
     state: Everywhere | None = None
     """Every repository's inbox as data, as last read: read again only once the database has taken a write since."""
+    holding: list[int] = []
+    """The keys of the agents holding on the operator, a wait of theirs under
+    way, once for each wait: what shows them as waiting on the operator."""
     state_at: int = -1
     """How many writes the database had taken when `state` was read."""
     longest: timedelta = timedelta(days=7)
@@ -277,12 +280,16 @@ class Inboxes(Part, approved=True, shared=True):
             on = [inbox.awaitable(each) for each in given.said.on]
         since = inbox.latest()
         within = given.said.within or self.longest
+        self.holding = [*self.holding, agent.key]
         try:
             async with asyncio.timeout(within.total_seconds()):
                 while not inbox.woken(agent, on, since):
                     await self.change().wait()
         except TimeoutError:
             return inbox.waited(agent, on, since, within=within)
+        finally:
+            at = self.holding.index(agent.key)
+            self.holding = [*self.holding[:at], *self.holding[at + 1 :]]
         return inbox.waited(agent, on, since)
 
     @lup.service
@@ -381,10 +388,14 @@ class Inboxes(Part, approved=True, shared=True):
 
     @lup.service
     async def turn_ended(self, given: Ended, by: Machine) -> str:
-        """Keep an agent's last words of a turn, answering what the operator told them since their last."""
+        """Say an agent's turn ended, and keep their last words of it, where they said any, answering what the operator told them since their last."""
         del by
         inbox = self.inbox(given.repository)
-        item = inbox.turn_ended(inbox.agent(given.agent), given.text)
+        agent = inbox.agent(given.agent)
+        inbox.turned(agent)
+        if not given.text:
+            return "Kept."
+        item = inbox.turn_ended(agent, given.text)
         return f"Kept, @{item.number}."
 
     @lup.service
@@ -402,6 +413,13 @@ class Inboxes(Part, approved=True, shared=True):
         del by
         inbox = self.inbox(given.repository)
         inbox.end(inbox.agent(given.agent), told_by_runtime=given.told_by_runtime)
+
+    @lup.service
+    async def turn_started(self, given: Ending, by: Machine) -> None:
+        """Say a turn of an agent's started: they're at work until a turn's end of theirs."""
+        del by
+        inbox = self.inbox(given.repository)
+        inbox.turning(inbox.agent(given.agent))
 
     @lup.service
     async def agent_started(self, given: Ending, by: Machine) -> None:
@@ -596,6 +614,7 @@ class Inboxes(Part, approved=True, shared=True):
             clear=Inboxes.clear,
             decline=Inboxes.decline,
             seen=Inboxes.shown,
+            holding=self.holding,
         )
 
     @lup.view

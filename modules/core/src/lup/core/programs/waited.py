@@ -23,6 +23,7 @@ from lup.core.programs.ended import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
 
@@ -103,6 +104,7 @@ async def awaited(
     kept: int | None = None,
     within: timedelta | None = None,
     letting: timedelta = timedelta(seconds=10),
+    lines: Callable[[str], Awaitable[None]] | None = None,
 ) -> Ran:
     """Run `program` with `arguments` to its end on the event loop, which goes on meanwhile, and return how it ended.
 
@@ -121,6 +123,9 @@ async def awaited(
     - `letting`: once it's killed, how long its pipes may take to close, read
       to their end, before they're left to whatever holds them: a process
       that left its group, which the kill doesn't reach.
+    - `lines`: handed each line it prints, on its output and its error, as
+      text, as it prints it, without its line's end, a blank one left out:
+      to show a long run as it goes. What's captured is kept as ever.
 
     It runs as the leader of a process group of its own, and where it's killed,
     past `within` or `limit` or as the wait is cancelled, the whole group is,
@@ -185,35 +190,53 @@ async def awaited(
         while await reader.read(64 * 1024):
             pass
 
+    async def relayed(chunk: bytes, unended: bytearray) -> None:
+        """Hand `lines` each line `chunk` ends, `unended` holding what came of the line before it and keeping what's left unended; at the end, an empty `chunk`, what's left as a last line."""
+        if lines is None:
+            return
+        pieces = (bytes(unended) + chunk).splitlines(keepends=True)
+        unended.clear()
+        if chunk and pieces and not pieces[-1].endswith((b"\n", b"\r")):
+            unended += pieces.pop()
+        for line in b"".join(pieces).decode(errors="replace").splitlines():
+            if line.strip():
+                await lines(line)
+
     async def drained(
         reader: asyncio.StreamReader | None, most: int | None
     ) -> bytes | None:
-        """Read `reader` to its end; none where it gives more than `most` bytes, the program killed at once and the rest read to its end, kept nowhere."""
+        """Read `reader` to its end, each line relayed as it comes; none where it gives more than `most` bytes, the program killed at once and the rest read to its end, kept nowhere."""
         if reader is None:
             return b""
         kept = bytearray()
+        unended = bytearray()
         while chunk := await reader.read(64 * 1024):
             kept += chunk
+            await relayed(chunk, unended)
             if most is not None and len(kept) > most:
                 kill()
                 await emptied(reader)
                 return None
+        await relayed(b"", unended)
         return bytes(kept)
 
     async def tailed(reader: asyncio.StreamReader | None) -> bytes:
-        """Read `reader` to its end, keeping its last `kept` bytes, give or take a read, and saying first how many before them were dropped."""
+        """Read `reader` to its end, each line relayed as it comes, keeping its last `kept` bytes, give or take a read, and saying first how many before them were dropped."""
         if reader is None:
             return b""
         chunks: deque[bytes] = deque()
+        unended = bytearray()
         held = 0
         dropped = 0
         while chunk := await reader.read(64 * 1024):
+            await relayed(chunk, unended)
             chunks.append(chunk)
             held += len(chunk)
             while kept is not None and held - len(chunks[0]) >= kept:
                 gone = chunks.popleft()
                 held -= len(gone)
                 dropped += len(gone)
+        await relayed(b"", unended)
         said = b"".join(chunks)
         if not dropped:
             return said

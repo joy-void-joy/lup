@@ -15,7 +15,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from pydantic import Field
 
 import lup
 from lup.core.programs import (
@@ -54,6 +56,13 @@ ESCAPING = (
 """A script leaving a process outside its process group, which the group's kill
 doesn't reach, holding its output and waiting to open the named pipe `$1` for
 good; that process says on the named pipe `$2` once it's out."""
+
+
+class Printed(lup.Model):
+    """The lines a program prints, a blank one among them."""
+
+    lines: list[Literal["one", "two words", " ", "", "  three"]] = Field(max_length=8)
+
 
 TRICKY = "$HOME `true` 'quoted' \"too\" ; | & > * \\n %s"
 """An argument a shell would read as much more than text."""
@@ -110,7 +119,7 @@ class ProgramsPromises(lup.Part):
     @lup.promise
     async def what_it_is_given_and_prints_arrives_whole(self, by: Testing) -> None:
         """What a program is given reaches its input whole, and what it prints and what it says come back apart, or joined in the order written where merged, through `run` and `awaited` alike."""
-        given = by.any(str).encode()
+        given = by.any(bytes)
 
         async def through_awaited() -> list[Ran]:
             return [
@@ -224,6 +233,31 @@ class ProgramsPromises(lup.Part):
         assert ran.output == b"done"
         assert ran.error.endswith(b" " * 997 + b"end")
         assert len(ran.error) < 1000 + 64 * 1024 + 1000
+
+    @lup.promise
+    async def each_line_printed_is_handed_on_as_it_comes(self, by: Testing) -> None:
+        """Each line a program prints, on its output or its error, is handed on as text without its end, a blank one left out and one past a read whole, its last handed on unended; what it prints is kept whole all the same."""
+        printed = by.any(Printed)
+        script = (
+            'for each in "$@"; do printf "%s\\n" "$each"; done; '
+            "printf '%070000d\\n' 0 >&2; printf last"
+        )
+        heard: list[str] = []
+
+        async def told(line: str) -> None:
+            heard.append(line)
+
+        async def relayed() -> Ran:
+            return await awaited("sh", "-c", script, "sh", *printed.lines, lines=told)
+
+        ran = looped(relayed)
+        shown = [each for each in printed.lines if each.strip()]
+        assert [each for each in heard if each != "0" * 70000] == [*shown, "last"]
+        assert "0" * 70000 in heard
+        assert (
+            ran.output
+            == "".join(f"{each}\n" for each in printed.lines).encode() + b"last"
+        )
 
     @lup.promise
     async def discarded_output_is_waited_on_by_nothing(self, by: Testing) -> None:

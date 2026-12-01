@@ -402,6 +402,7 @@ class Rooms(Part, machine=True, shared=True):
             project=making.repository,
         )
         await Containers.built(image)
+        await lup.saying(f"making {making.name}'s worktree, from {making.start}")
         tree = mounted(making.common)
         path = making.common / "tree" / making.name
         hooks = making.common / "hooks"
@@ -474,11 +475,11 @@ class Rooms(Part, machine=True, shared=True):
             version = await channel.latest(got, scratch)
             into = self.clis.path / runtime / version
             record = into / "fetched.json"
-            fetched = (
-                Fetched.model_validate_json(record.read_text())
-                if record.is_file()
-                else await channel.fetched(version, into / "cli", got)
-            )
+            if record.is_file():
+                fetched = Fetched.model_validate_json(record.read_text())
+            else:
+                await lup.saying(f"fetching {runtime}'s command line, {version}")
+                fetched = await channel.fetched(version, into / "cli", got)
             record.write_text(fetched.model_dump_json())
         except (OSError, ValueError) as failed:
             if fresh is not None:

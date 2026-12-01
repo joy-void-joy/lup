@@ -267,7 +267,7 @@ class Crossing(ABC):
 
     @abstractmethod
     async def crossed(self, text: bytes) -> bytes:
-        """Answer one message that crossed to the container running the parts, as it would: its call through a door answered, or why it's refused."""
+        """Answer one message that crossed to the container running the parts, as it would: its call through a door answered, or why it's refused, after what's said as it's answered where it asks to be heard, a line each, as the connection carries them."""
 
 
 class Happening(ABC):
@@ -364,7 +364,7 @@ class Started(Model, arbitrary_types_allowed=True):
     """Its methods run at an event, as lup runs them where they run."""
 
     async def crossed(self, text: bytes) -> bytes:
-        """Answer one message as the container running its parts would: a call through a door, carrying the version of its shape (`lup.core.running.wire`)."""
+        """Answer one message as the container running its parts would: a call through a door, carrying the version of its shape (`lup.core.running.wire`); what it writes on the connection, what's said as it's answered where the call asks to be heard, a line each, then the reply."""
         return await self.crossing.crossed(text)
 
     def ran(self, program: str) -> list[list[str]]:
@@ -515,6 +515,13 @@ class Testing(Party, ABC):
     """The harness: what checks a module's promises, handed to each as `by`, starting lup for them and drawing the values they explore.
 
     A party of its own, since it's who calls a promise.
+
+    Each run is made on a loop that may run what's ready in another order than
+    asyncio's, and fire a timer before what's ready, as a loaded machine
+    would: a timeout lup sets, a day's or a week's, can come before what it
+    waits for. So a scenario asserts what holds whichever comes first, or
+    checks the timeout's case on its own; asyncio's own order is still the first
+    run, and the one a broken run shrinks towards.
     """
 
     @abstractmethod
@@ -549,5 +556,6 @@ class Testing(Party, ABC):
     def any[T](self, kind: type[T]) -> T:
         """Return a value of `kind`, generated: each run of the promise draws another, and one that breaks it is shrunk to the smallest that does.
 
-        A model's every field is explored, its defaults among the values.
+        Every field of a model is drawn, one with a default too: a field the
+        promise needs as it is, it types as a `Literal` of that value.
         """

@@ -33,7 +33,16 @@ from lup import (
     Verb,
     Verbs,
 )
-from lup.core.testing import Accepted, Answers, Started, Testing, TypedIn, raises
+from lup.core.testing import (
+    Accepted,
+    Answering,
+    Answers,
+    Scripted,
+    Started,
+    Testing,
+    TypedIn,
+    raises,
+)
 from lup.inbox import Inboxed, Nothing
 lazy from lup import Core
 
@@ -301,6 +310,44 @@ class Finished(Module):
     """A module named as one of the core's verbs."""
 
     name = "done"
+
+
+class Inking(Model):
+    """A note to press."""
+
+    text: Literal["proof", "final"] = "proof"
+
+
+class Inked(Done):
+    """A note pressed."""
+
+    line: ClassVar[str] = "pressed {text}"
+    text: str
+
+
+class Pressing(Part):
+    """A press, run as a program, its steps said as it works."""
+
+    press: lup.Program = lup.Program(name="press")
+
+    @lup.command
+    async def press_note(self, inking: Inking, by: Agent | Operator) -> Inked:
+        """Press a note, saying each step as it goes."""
+        await lup.saying("inking")
+        await self.press.ran(inking.text, relayed=True)
+        await lup.saying("drying")
+        return Inked(text=inking.text)
+
+
+class Pressroom(Module):
+    """A press saying its steps as it works."""
+
+    name = "pressroom"
+    parts: Parts = Parts.of(Pressing)
+
+
+PRESS = Scripted(answers=[Answering(output="one\ntwo\n")])
+"""The press, as a promise stands it in: two lines printed."""
 
 
 def jotting() -> Project:
@@ -657,6 +704,30 @@ class CommandLinePromises(Part):
         with raises(ProjectError) as refused:
             await by.started(Project(modules=shadowing))
         assert "stamp" in refused.raised().about
+
+    @lup.promise
+    async def what_a_command_says_as_it_works_comes_before_its_answer(
+        self, by: Testing
+    ) -> None:
+        """What a command's method says as it works is said on standard error as it comes, a step a line after the command line's name, its answer after it on standard output; piped, the lines of a program it relays are left out, as a terminal's window leaves them, and with `--json` nothing is said."""
+        data = by.any(bool)
+        inking = by.any(Inking)
+        started = await by.started(
+            Project(modules=Modules.default().add(Pressroom())),
+            programs={"press": PRESS},
+        )
+        typed = await started.typed(
+            [
+                "pressroom",
+                "press-note",
+                f"--text={inking.text}",
+                *(["--json"] if data else []),
+            ],
+            by.any(Agent) if by.any(bool) else Operator(),
+        )
+        assert typed.status == 0
+        assert typed.error == ("" if data else "lup: inking\nlup: drying\n")
+        assert inking.text in typed.output
 
     @lup.promise
     async def a_command_marked_here_runs_in_the_worktree_typed_in(
