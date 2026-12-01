@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import Field, JsonValue
 
 import lup
+import lup.rooms
 from lup import (
     Agent,
     Blocks,
@@ -106,6 +107,9 @@ class Courier(Module):
 
     name = "courier"
     parts: Parts = Parts.of(Ledger, Vault, Archive)
+    secret_files: lup.rooms.SecretFiles = lup.rooms.SecretFiles.of(
+        lup.rooms.SecretFile(pattern="config/seal.toml", why="the seal's key")
+    )
 
 
 def couriered() -> Project:
@@ -147,6 +151,26 @@ class RunningPromises(Part):
         assert "Vault" in apart
         assert "Archive" in apart
         assert all(each.apart() == each.holds.anything() for each in started.plan.parts)
+
+    @lup.promise
+    async def a_plan_names_the_files_its_modules_keep_secrets_in(
+        self, by: Testing
+    ) -> None:
+        """A plan names the files every module of the project keeps secrets in, which its sessions' rooms hide: lup's own, by the names tools give them, and a module's own beside them; one a layer drops isn't named."""
+        dropped = by.any(bool)
+        project = couriered()
+        if dropped:
+            project = Project(
+                modules=Modules.default().add(
+                    Courier(
+                        secret_files=lup.rooms.SecretFiles().drop("config/seal.toml")
+                    )
+                )
+            )
+        started = await by.started(project, secrets={"key": by.any(str)})
+        named = [each.pattern for each in started.plan.secret_files]
+        assert "**/.env*" in named
+        assert ("config/seal.toml" in named) != dropped
 
     @lup.promise
     async def a_plan_routes_every_call_a_party_makes(self, by: Testing) -> None:

@@ -17,6 +17,8 @@ import csv
 import hashlib
 import io
 import json
+import os
+import shlex
 import sys
 import tarfile
 import tempfile
@@ -36,6 +38,7 @@ from lup.testing import (
     Answering,
     Guidance,
     ProgramRun,
+    RealGit,
     Refused,
     Responding,
     Scripted,
@@ -132,6 +135,8 @@ renders it."""
 class Podman(MutableModel, Responding, arbitrary_types_allowed=True):
     """podman as the promises stand it in: images there, the project's plan and guidance rendered, every start and stop succeeding, and each container asked to stop heard."""
 
+    plan: JsonValue = PLAN
+    """The project's plan, as planning its declaration prints it."""
     stops: list[str] = []
     """Each container asked to stop, by its name, in order."""
     heard: asyncio.Event = Field(default_factory=asyncio.Event)
@@ -154,7 +159,7 @@ class Podman(MutableModel, Responding, arbitrary_types_allowed=True):
             case ["run", "--interactive", *_] if (
                 f"--name=lup-plan-{REPOSITORY}" in arguments
             ):
-                return Answering(output=json.dumps(PLAN))
+                return Answering(output=json.dumps(self.plan))
             case ["run", "--interactive", *_] if (
                 f"--name=lup-told-{REPOSITORY}" in arguments
             ):
@@ -499,23 +504,40 @@ class Machined(Model, arbitrary_types_allowed=True):
         )
 
 
-def placed(place: Path) -> Path:
-    """Make the project's common git directory in `place`, its configuration and its worktrees' directory, as a room mounts them, and return it."""
+def placed(place: Path, real: RealGit | None = None) -> Path:
+    """Make the project's common git directory in `place`, its configuration and its worktrees' directory, as a room mounts them, and return it: a repository of `real` git's, bare, holding the commit the operator approves, where it's given."""
     common = place / f"{REPOSITORY}.git"
+    if real is not None:
+        real.made(common, bare=True)
+        for kind, stored in [("tree", TREE), ("commit", COMMIT)]:
+            real.git(
+                "hash-object",
+                "-t",
+                kind,
+                "-w",
+                "--stdin",
+                cwd=common,
+                given=stored.content,
+            )
     (common / "tree").mkdir(parents=True)
     (common / "config").touch()
     return common
 
 
 async def machine_started(
-    by: Testing, settings: list[str], kept: Path, podman: Podman, holder: Holder
+    by: Testing,
+    settings: list[str],
+    kept: Path,
+    podman: Podman,
+    holder: Holder,
+    real: RealGit | None = None,
 ) -> Started:
-    """Start the machine's parts as the machine's own, the sessions' module given `settings`, its rooms keeping what they share in `kept`, never where the operator's are, podman stood in for by `podman` and each session's holder by `holder`."""
+    """Start the machine's parts as the machine's own, the sessions' module given `settings`, its rooms keeping what they share in `kept`, never where the operator's are, podman stood in for by `podman`, each session's holder by `holder`, and git by `real` git where it's given."""
     return await by.started(
         lup.testing.Repository(declaration=home(kept, *settings)),
         programs={
             "podman": podman,
-            "git": Store(),
+            "git": Store() if real is None else real,
             "uv": UV,
             "curl": Curl(),
             sys.executable: holder,
@@ -525,14 +547,19 @@ async def machine_started(
 
 
 @asynccontextmanager
-async def machined(by: Testing, *settings: str) -> AsyncGenerator[Machined]:
-    """Start the machine's parts as the machine's own, the sessions' module given `settings`, and open the project the operator approved a commit of, in a directory of the promise's own, removed once the parts have stopped."""
+async def machined(
+    by: Testing,
+    *settings: str,
+    real: RealGit | None = None,
+    plan: JsonValue = PLAN,
+) -> AsyncGenerator[Machined]:
+    """Start the machine's parts as the machine's own, the sessions' module given `settings`, and open the project the operator approved a commit of, its plan `plan`, in a directory of the promise's own, removed once the parts have stopped: its repository `real` git's where it's given."""
     with tempfile.TemporaryDirectory(prefix="lup-sessions-") as directory:
         place = await asyncio.to_thread(Path(directory).resolve)
-        common = await asyncio.to_thread(placed, place)
-        podman, holder = Podman(), Holder()
+        common = await asyncio.to_thread(placed, place, real)
+        podman, holder = Podman(plan=plan), Holder()
         started = await machine_started(
-            by, list(settings), place / "kept", podman, holder
+            by, list(settings), place / "kept", podman, holder, real
         )
         approved = await started.run(
             "machine",
@@ -551,14 +578,18 @@ async def machined(by: Testing, *settings: str) -> AsyncGenerator[Machined]:
             await started.stopped()
 
 
-def mounted(command: list[str], destination: Path) -> list[list[str]]:
-    """Return each mount among podman's arguments `command` landing at `destination`, as its fields."""
-    mounts = [
+def mounts(command: list[str]) -> list[list[str]]:
+    """Return each mount among podman's arguments `command`, as its fields."""
+    return [
         next(csv.reader([each.removeprefix("--mount=")]))
         for each in command
         if each.startswith("--mount=")
     ]
-    return [each for each in mounts if f"destination={destination}" in each]
+
+
+def mounted(command: list[str], destination: Path) -> list[list[str]]:
+    """Return each mount among podman's arguments `command` landing at `destination`, as its fields."""
+    return [each for each in mounts(command) if f"destination={destination}" in each]
 
 
 def source_of(mount: list[str]) -> Path:
@@ -584,6 +615,118 @@ type Wall = Literal[
     "--security-opt=no-new-privileges",
 ]
 """What every container lup starts stands behind, as podman's options."""
+
+
+GIT = RealGit()
+"""git, run for real, for the promises whose room hides what's in the repository."""
+
+
+class Planted(Model):
+    """What a promise plants in a worktree of the project before a room starts, each of it there or not, and whether the project's plan names its own files that hold secrets in place of lup's."""
+
+    committed: bool = False
+    """`.env`, as committed."""
+    changed: bool = False
+    """`config/.env`, committed, then changed to content git never held."""
+    untracked: bool = False
+    """`.env.local`, never committed."""
+    nested: bool = False
+    """`tmp/clone/.env`, as `.env` is committed, in a repository of its own."""
+    large: bool = False
+    """`big.pem`, over a mebibyte, never committed."""
+    locked: bool = False
+    """`locked/`, a directory nobody may list."""
+    environments: bool = False
+    """`.venv/` at the worktree's root, and `tools/.venv/` below it."""
+    own: bool = False
+    """`config/bot.toml`, never committed, which the plan names alone where it
+    names its own."""
+    declared: bool = False
+    """Whether the plan names `config/bot.toml` alone, in place of lup's own
+    names."""
+
+    def plan(self) -> JsonValue:
+        """Return the project's plan: naming no files that hold secrets, which leaves lup's own, or naming its own alone."""
+        if not self.declared:
+            return PLAN
+        named: JsonValue = [{"pattern": "config/bot.toml", "why": "the bot's token"}]
+        return {
+            "format": 1,
+            "parts": [],
+            "tools": [],
+            "files": [],
+            "secret_files": named,
+        }
+
+    def made(self, common: Path) -> dict[Path, bool]:
+        """Make a worktree of the repository at `common`, its first commit holding `.env` and `config/.env`, then what's planted; and return each path planted, whether the room should hide it."""
+        worktree = common / "tree" / "main"
+        GIT.git(
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "main",
+            str(worktree),
+            COMMIT.id,
+            cwd=common,
+        )
+        GIT.committed(worktree, {".env": "TOKEN=\n", "config/.env": "TOKEN=\n"})
+        named = not self.declared
+        planted: dict[Path, bool] = {}
+        if self.committed:
+            planted[worktree / ".env"] = False
+        if self.changed:
+            (worktree / "config" / ".env").write_text("TOKEN=never-committed\n")
+            planted[worktree / "config" / ".env"] = named
+        if self.untracked:
+            (worktree / ".env.local").write_text("TOKEN=secret\n")
+            planted[worktree / ".env.local"] = named
+        if self.nested:
+            clone = GIT.made(worktree / "tmp" / "clone")
+            (clone / ".env").write_text("TOKEN=\n")
+            planted[clone / ".env"] = named
+        if self.large:
+            with (worktree / "big.pem").open("wb") as big:
+                big.truncate((1 << 20) + 1)
+            planted[worktree / "big.pem"] = named
+        if self.locked and os.geteuid() != 0:
+            (worktree / "locked").mkdir(mode=0)
+            planted[worktree / "locked"] = True
+        if self.environments:
+            (worktree / ".venv").mkdir()
+            (worktree / "tools" / ".venv").mkdir(parents=True)
+            planted[worktree / ".venv"] = True
+            planted[worktree / "tools" / ".venv"] = False
+        if self.own:
+            (worktree / "config" / "bot.toml").write_text("token = 'secret'\n")
+            planted[worktree / "config" / "bot.toml"] = self.declared
+        return planted
+
+
+class Said(Model):
+    """A path a session's start says its room hides."""
+
+    path: Path
+
+
+class Begun(Model):
+    """A session's start as it answers, of which the promises read what its room hides."""
+
+    hidden: list[Said] = []
+
+
+def unlocked(planted: dict[Path, bool]) -> None:
+    """Let each directory planted be listed again, so the promise's directory can be removed."""
+    for path in planted:
+        if path.name == "locked":
+            path.chmod(0o755)
+
+
+def covered(command: list[str], path: Path) -> bool:
+    """Say whether podman's arguments `command` cover `path` read-only by something empty of the machine's own, mounted after what holds it."""
+    landing = mounted(command, path)
+    return any("ro=true" in each and source_of(each) != path for each in landing)
 
 
 class Named(Model):
@@ -718,6 +861,63 @@ class SessionsPromises(Part):
             [mount] = mounted(command, directory)
             assert "ro=true" in mount
             assert source_of(mount) == directory.resolve()
+
+    @lup.promise
+    async def a_rooms_uv_places_each_projects_environment(self, by: Testing) -> None:
+        """A session's room names no project's environment for every process, which would have uv sync a scratch project's lock into the worktree's: its own `uv`, on its `PATH` before the image's, places each project's environment among the session's own, in a directory the room mounts read-write apart from the repository, so an environment's files are links into uv's cache and none sits in a worktree, where the operator's own uv would run it."""
+        async with machined(by) as machine:
+            session = await machine.begun(by.any(Named).name)
+            command = machine.room(session)
+        variables = [each.removeprefix("--env=") for each in command]
+        assert not any(each.startswith("UV_PROJECT_ENVIRONMENT=") for each in variables)
+        [path] = [
+            each.removeprefix("PATH=") for each in variables if each.startswith("PATH=")
+        ]
+        searched = [Path(each) for each in os.get_exec_path({"PATH": path})]
+        own = next(each for each in searched if (each / "uv").is_file())
+        assert any(
+            "ro=true" in each and own.is_relative_to(source_of(each))
+            for each in mounts(command)
+            if "type=bind" in each
+        )
+        launched = (own / "uv").read_text().splitlines()[-1]
+        exec_, python, isolated, script, environments, uv, rest = shlex.split(launched)
+        assert (exec_, isolated, rest) == ("exec", "-I", "$@")
+        assert Path(script).name == "environments.py"
+        assert Path(uv) == Path("/usr/bin/uv")
+        writable = [
+            source_of(each)
+            for each in mounts(command)
+            if "type=bind" in each
+            and "ro=true" not in each
+            and Path(environments).is_relative_to(source_of(each))
+        ]
+        assert writable
+        assert not Path(environments).is_relative_to(machine.common)
+        assert Path(python).is_absolute()
+
+    @lup.promise
+    async def a_room_hides_what_holds_a_secret(self, by: Testing) -> None:
+        """A session's room hides each file whose path its project's plan names as holding a secret, lup's own names where it names none, unless the repository's git objects hold its exact content: one never committed, or changed since, or too large to read, or in a repository nested in this one, whatever it holds. It hides each directory lup can't look in, and each worktree's own `.venv`, which the operator's uv runs. Each is covered read-only by something empty of the machine's own, and the session's start says each but the environments; a file as committed, and anything else, stays in view."""
+        planted = by.any(Planted)
+        async with machined(by, real=GIT, plan=planted.plan()) as machine:
+            expected = await asyncio.to_thread(planted.made, machine.common)
+            try:
+                started = await machine.session(by.any(Named).name)
+            finally:
+                await asyncio.to_thread(unlocked, expected)
+            assert isinstance(started, Accepted), started
+            [session] = [
+                each
+                for each in machine.started.ran("podman")
+                if "--detach" in each and f"--name=lup-{REPOSITORY}-" in "".join(each)
+            ]
+        said = [
+            each.path for each in Begun.model_validate_json(started.answer()).hidden
+        ]
+        for path, hidden in expected.items():
+            assert covered(session, path) == hidden, path
+            assert (path in said) == (hidden and path.name != ".venv"), path
 
     @lup.promise
     async def a_subagents_call_to_lups_tools_is_stamped(self, by: Testing) -> None:

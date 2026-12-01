@@ -19,6 +19,7 @@ from lup.doors.service import ServiceDoor
 from lup.doors.tool import ToolDoor
 from lup.environment.declaration import Resolved, load, resolve
 from lup.rooms.packages import Packages
+from lup.rooms.secret_files import SecretFiles
 from lup.running.plan import Doorway, ModulePlan, PartPlan, Plan
 from lup.shell.view import ViewDoor
 from lup.types import schema_of
@@ -64,6 +65,9 @@ def plan_of(resolved: Resolved, loaded: list[str], root: Path | None = None) -> 
         looks=resolved.looks,
         packages=[
             package for each in resolved.modules for package in each.held(Packages)
+        ],
+        secret_files=[
+            secret for each in resolved.modules for secret in each.held(SecretFiles)
         ],
     )
 

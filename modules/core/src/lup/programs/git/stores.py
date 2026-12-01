@@ -210,6 +210,29 @@ class Store(Model):
                 ),
             )
 
+    async def holding(self, objects: list[str]) -> list[str]:
+        """Return those of `objects` the store holds, in order, asked of one `git cat-file --batch-check`: whether it's there, never what it holds.
+
+        So an object a room planted under an id counts as held: only whoever
+        knows what the id names can plant it, and a room reads every object
+        anyway. Raise `GitError` where git fails or answers otherwise.
+        """
+        if not objects:
+            return []
+        asked = "".join(f"{each}\n" for each in objects)
+        ran = await self.ran("cat-file", "--batch-check=%(objecttype)", given=asked)
+        answers = tab_separated(ran.text())
+        if ran.status != 0 or len(answers) != len(objects):
+            message = (
+                f"git couldn't say which objects {self.common} holds: {ran.said()}"
+            )
+            raise GitError(message)
+        return [
+            each
+            for each, answer in zip(objects, answers, strict=True)
+            if answer != [f"{each} missing"]
+        ]
+
     async def blob(self, content: bytes) -> str:
         """Write `content` into the store as a blob, its bytes as given, and return its id."""
         return await self.text(

@@ -12,7 +12,9 @@ from lup.doors.promises import DoorsPromises, EventsPromises, PartsPromises
 from lup.inbox.module import Inbox
 from lup.programs.git.promises import GitPromises
 from lup.programs.promises import ProgramsPromises
+from lup.rooms import secret_files
 from lup.rooms.packages import Packages, standard
+from lup.rooms.secret_files import SecretFiles
 from lup.running.plan import CORE
 from lup.running.promises import RunningPromises, WithinPromises
 from lup.runtimes.known import known
@@ -107,6 +109,10 @@ class Core(Module):
     packages: Packages = Packages.of(*standard())
     """The standard machine every session's room holds, which a module's own
     packages add to (`lup.rooms`)."""
+    secret_files: SecretFiles = SecretFiles.of(*secret_files.standard())
+    """The files that hold secrets by the names tools give them, which every
+    session's room hides where the repository's git objects don't hold their
+    content, and which a module's own add to (`lup.rooms`)."""
     home: Path | None = None
     """The home repository, a worktree of it, whose approved commit's machine
     parts run on this machine: lup's own checkout, for whoever works on lup.
