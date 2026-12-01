@@ -7,7 +7,17 @@ Each is checked through the harness, as lup's start resolves a declaration
 from datetime import UTC, datetime
 
 import lup
-from lup import LupError, Module, Modules, Node, Part, Project, ProjectError, Recorded
+from lup import (
+    Edge,
+    LupError,
+    Module,
+    Modules,
+    Node,
+    Part,
+    Project,
+    ProjectError,
+    Recorded,
+)
 from lup.core.store import Database, Kinds
 from lup.core.testing import Testing, raises
 
@@ -17,6 +27,25 @@ class Note(Node):
 
     kind: str = "example:note"
     text: str = ""
+
+
+class Remark(Note):
+    """A remark: a note of a kind only the code writing it knows, as a project's own kind is to a store running lup's code alone."""
+
+    kind: str = "example:remark"
+    said: str = ""
+
+
+class About(Edge):
+    """A note drawn to what it's about."""
+
+    kind: str = "example:about"
+
+
+class Pointing(About):
+    """A note pointing at what it's about: an edge of a kind only the code drawing it knows."""
+
+    kind: str = "example:pointing"
 
 
 class Notes(Module):
@@ -71,4 +100,22 @@ class StorePromises(Part):
             message = "rolled back"
             raise UndoneError(message)
         assert database.nodes("notes", Note) == []
+        database.close()
+
+    @lup.promise
+    async def a_kind_unknown_reads_as_what_it_derives_from(self, by: Testing) -> None:
+        """A record of a kind no class the store reads declares, as a project's own is to the store, reads as the nearest kind it derives from that one does, every field it was kept with kept, and a read of that kind finds it among its own."""
+        database = Database.opened(":memory:", Kinds(nodes=[Note], edges=[About]))
+        at = datetime(2026, 1, 1, tzinfo=UTC)
+        remark = Remark(repository="notes", at=at, text=by.any(str), said=by.any(str))
+        kept = database.kept(remark)
+        noted = database.kept(Note(repository="notes", at=at))
+        database.drawn(
+            Pointing(repository="notes", at=at, source=kept.key, target=noted.key)
+        )
+        found = database.found(kept.key)
+        assert isinstance(found, Note)
+        assert Remark.model_validate(found.model_dump()) == kept
+        assert kept.key in [each.key for each in database.every(Note)]
+        assert [each.kind for each in database.drawn_of(About)] == [Pointing.declared()]
         database.close()

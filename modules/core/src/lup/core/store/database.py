@@ -23,6 +23,10 @@ from strings and the queries can't drift from the tables.
 - **Plain records** beside the graph: what's rewritten in place by its name,
   with no version and no key, such as a draft that changes at every pause in
   typing (`plain`, `rewritten`).
+- **Kinds it has no class for** read as the nearest kind their record derives
+  from that one declares (`Record.ancestry`), and their lineage is kept as
+  they're first written (`LINEAGE`), so a read of a kind finds the records of
+  every kind deriving from it, a project's own among them.
 """
 
 import threading
@@ -33,6 +37,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import (
     Column,
+    ColumnElement,
     Connection,
     Index,
     Integer,
@@ -46,9 +51,11 @@ from sqlalchemy import (
     event,
     func,
     insert,
+    or_,
     select,
     update,
 )
+from sqlalchemy.dialects.sqlite import insert as inserted
 from sqlalchemy.pool import StaticPool
 
 from lup.core.store.errors import StoreError
@@ -122,6 +129,23 @@ PLAIN = Table(
 )
 """The plain records, each by its name."""
 
+LINEAGE = Table(
+    "lineage",
+    TABLES,
+    Column("ancestor", String, primary_key=True),
+    Column("kind", String, primary_key=True),
+)
+"""Each kind the store has kept a record of with no class declaring it, under
+each kind it derives from: what a read of a kind finds beside the kinds its
+classes declare. Added since version 1 of the tables, and made as the store
+opens: an earlier lup, which doesn't read it, leaves it alone."""
+
+
+class Descent(Model, extra="ignore"):
+    """What a record says of the kinds it derives from, read alone, where its own kind has no class to read it as."""
+
+    ancestry: list[str] = []
+
 
 def latest() -> Select[str, str]:
     """Return the query reading each node's latest version, kind and record, which a read narrows by what `nodes` indexes."""
@@ -133,7 +157,7 @@ def latest() -> Select[str, str]:
 def declared(
     kind: type[Record], among: list[type[Node]] | list[type[Edge]]
 ) -> list[str]:
-    """Return the kinds declared by `kind` and each of `among` derived from it: those a read of `kind` finds."""
+    """Return the kinds declared by `kind` and each of `among` derived from it: those a read of `kind` finds, beside the kinds no class declares that derive from one of them (`LINEAGE`)."""
     return list(
         dict.fromkeys(
             name
@@ -141,6 +165,12 @@ def declared(
             if issubclass(each, kind) and (name := each.declared()) is not None
         )
     )
+
+
+def of_kinds(column: Column[str], names: list[str]) -> ColumnElement[bool]:
+    """Return what holds of a row whose kind, in `column`, is one of `names`, or one no class declares that derives from one of them."""
+    descended = select(LINEAGE.c.kind).where(LINEAGE.c.ancestor.in_(names))
+    return or_(column.in_(names), column.in_(descended))
 
 
 class Drawn(Model):
@@ -230,8 +260,9 @@ class Database(MutableModel, arbitrary_types_allowed=True):
         connection = engine.connect()
         with connection.begin():
             found = connection.exec_driver_sql("PRAGMA user_version").scalar_one()
-            if found == 0:
+            if found <= schema:
                 TABLES.create_all(connection)
+            if found == 0:
                 connection.execute(insert(SEQUENCE).values(next=1))
                 connection.exec_driver_sql(f"PRAGMA user_version = {schema}")
         if found > schema:
@@ -287,21 +318,45 @@ class Database(MutableModel, arbitrary_types_allowed=True):
             watcher()
 
     def node_read(self, row: Row[str, str]) -> Node:
-        """Read a node from its row, kind and record, as the class declaring its kind, or `Node`; raise `StoreError` where it doesn't read."""
+        """Read a node from its row, kind and record, as the class declaring its kind, else the nearest kind it derives from that one declares, else `Node`; raise `StoreError` where it doesn't read."""
         kind, record = row
         try:
-            return self.kinds.node(kind).model_validate_json(record)
+            return self.kinds.node(
+                kind, self.ancestry(kind, record)
+            ).model_validate_json(record)
         except ValidationError as unread:
             message = f"a `{kind}` the store holds doesn't read: {unread}"
             raise StoreError(message) from unread
 
     def edge_read(self, kind: str, record: str) -> Edge:
-        """Read an edge's `record`, of `kind`, as the class declaring its kind, or `Edge`; raise `StoreError` where it doesn't read."""
+        """Read an edge's `record`, of `kind`, as the class declaring its kind, else the nearest kind it derives from that one declares, else `Edge`; raise `StoreError` where it doesn't read."""
         try:
-            return self.kinds.edge(kind).model_validate_json(record)
+            return self.kinds.edge(
+                kind, self.ancestry(kind, record)
+            ).model_validate_json(record)
         except ValidationError as unread:
             message = f"a `{kind}` the store holds doesn't read: {unread}"
             raise StoreError(message) from unread
+
+    def ancestry(self, kind: str, record: str) -> list[str]:
+        """Return the kinds a record of `kind` derives from, as it says them, where no class it reads declares `kind`: none where one does, which reads it whole."""
+        if self.kinds.declares(kind):
+            return []
+        return Descent.model_validate_json(record).ancestry
+
+    def descent(self, record: Record) -> None:
+        """Keep the lineage of `record`'s kind, where no class the store reads declares it: what a read of a kind it derives from finds it by."""
+        if record.ancestry and not self.kinds.declares(record.kind):
+            self.connection.execute(
+                inserted(LINEAGE)
+                .values(
+                    [
+                        {"ancestor": each, "kind": record.kind}
+                        for each in record.ancestry
+                    ]
+                )
+                .on_conflict_do_nothing()
+            )
 
     def one(self, query: Select[str, str]) -> Node | None:
         """Return the node `query` finds, as it stands; none where it finds none."""
@@ -394,7 +449,7 @@ class Database(MutableModel, arbitrary_types_allowed=True):
         """Return each node of `kind` as it stands, of every repository, in the order first kept."""
         query = (
             latest()
-            .where(NODES.c.kind.in_(declared(kind, self.kinds.nodes)))
+            .where(of_kinds(NODES.c.kind, declared(kind, self.kinds.nodes)))
             .order_by(NODES.c.key)
         )
         with self.writing() as database:
@@ -449,6 +504,7 @@ class Database(MutableModel, arbitrary_types_allowed=True):
                 .where(NODES.c.key == node.key)
                 .values(version=version, name=node.name)
             )
+            self.descent(node)
             self.wrote()
         return node
 
@@ -503,6 +559,7 @@ class Database(MutableModel, arbitrary_types_allowed=True):
                     record=edge.model_dump_json(),
                 )
             )
+            self.descent(edge)
             self.wrote()
         return edge
 
@@ -550,7 +607,7 @@ class Database(MutableModel, arbitrary_types_allowed=True):
     def drawn_of[E: Edge](self, kind: type[E]) -> list[E]:
         """Return every edge of `kind`, to any node of any repository, in the order drawn."""
         query = select(EDGES.c.drawn, EDGES.c.kind, EDGES.c.record).where(
-            EDGES.c.kind.in_(declared(kind, self.kinds.edges))
+            of_kinds(EDGES.c.kind, declared(kind, self.kinds.edges))
         )
         return [each.edge for each in self.placed(query) if isinstance(each.edge, kind)]
 
