@@ -1022,6 +1022,44 @@ class InboxPromises(Part):
         assert not placed(again, "a direction").cleared
 
     @lup.promise
+    async def what_is_cleared_is_set_aside_in_its_buffer(self, by: Testing) -> None:
+        """What the operator clears leaves its place in the agent's buffer for one closed fold at its end, counting it; something new said in a concern cleared brings it back out."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        await started.serve(
+            "agent_named",
+            Naming(repository="harness", agent=agent, name="builder"),
+            Machine(),
+        )
+        await said(
+            started, "concern", ConcernSaid(text="first", title="a direction"), agent
+        )
+        await said(started, "note", NoteSaid(remark="a doubt"), agent)
+        buffer = PartyOf(repository="harness", name="builder")
+        state = await inboxed(started)
+        concern = placed(state, "a direction")
+        for what in [str(concern.number), *(str(each) for each in state.new)]:
+            cleared = await started.run(
+                "inbox",
+                "clear",
+                Clearing(repository="harness", what=what),
+                Operator(),
+            )
+            assert isinstance(cleared, Accepted)
+        shown = await viewed(started, "party", buffer)
+        [aside] = [each for each in folds(shown) if each.kind == "cleared"]
+        assert aside is shown.blocks[-1]
+        assert aside.open is not True
+        assert isinstance(aside.content, list)
+        assert f"concern-{concern.number}" in [each.id for each in aside.content]
+        assert not [each for each in folds(shown) if each.kind == "concern"]
+        await said(
+            started, "note", NoteSaid(remark="another", thread="a-direction"), agent
+        )
+        again = await viewed(started, "party", buffer)
+        assert f"concern-{concern.number}" in [each.id for each in folds(again)]
+
+    @lup.promise
     async def a_comment_on_agents_exchange_reaches_both(self, by: Testing) -> None:
         """The operator's comment on a message one agent sent another reaches both: whoever wrote it, and whoever it was for."""
         started = await by.started(project())
