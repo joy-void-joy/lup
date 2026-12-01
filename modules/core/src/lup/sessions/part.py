@@ -38,7 +38,7 @@ from lup.inbox.part import Inboxes
 from lup.inbox.said import Ended, Ending, On, ToldItem, Untelling
 from lup.inbox.said import Naming as Named2
 from lup.rooms.layout import Kept
-from lup.rooms.part import RoomFor, Rooms, WorktreeFor
+from lup.rooms.part import Hidden, RoomFor, Rooms, WorktreeFor
 from lup.running.plan import Name
 from lup.runtimes.known import named
 from lup.runtimes.runtime import Answer, Begin, Spoken, Stamp
@@ -103,10 +103,12 @@ class Nothing(Model):
 
 
 class Run(Model):
-    """A session running: its room, its holder's control socket, and when it was last heard from or told something."""
+    """A session running: its room, what the room hides, its holder's control socket, and when it was last heard from or told something."""
 
     container: str
     sockets: Path
+    hidden: list[Hidden] = []
+    """What its room hides of the repository, as it started (`Roomed.hidden`)."""
     control: Path
     busy: bool = False
     heard: float
@@ -151,6 +153,8 @@ class SessionBegun(Done):
     name: str
     runtime: str
     worktree: Path
+    hidden: list[Hidden] = []
+    """What its room hides of the repository, each said on a line of its own."""
 
 
 class TurnInterrupted(Done):
@@ -287,13 +291,15 @@ class Held(Part, machine=True, shared=True):
             effort=starting.effort,
         )
         self.keep(kept)
-        await self.opened(kept, Begin(begun="start", session=session))
+        run = await self.opened(kept, Begin(begun="start", session=session))
         await Inboxes.agent_named(
             Named2(repository=kept.repository, agent=Agent.of(session), name=kept.name)
         )
         if starting.said:
             await self.ordered(session, Order(order="turn", text=starting.said))
-        return SessionBegun(name=name, runtime=starting.runtime, worktree=worktree)
+        return SessionBegun(
+            name=name, runtime=starting.runtime, worktree=worktree, hidden=run.hidden
+        )
 
     def limited(self, repository: str) -> None:
         """Refuse a session past the limits on sessions running: on the machine, and of one repository."""
@@ -346,7 +352,7 @@ class Held(Part, machine=True, shared=True):
             )
         )
         located = await Projects.located(Locating(repository=session.repository))
-        await Rooms.readied(
+        roomed = await Rooms.readied(
             RoomFor(
                 repository=session.repository,
                 common=session.common,
@@ -359,6 +365,7 @@ class Held(Part, machine=True, shared=True):
                 guidance=guidance.text(),
                 account=session.account,
                 packages=located.opened.plan.packages,
+                secret_files=located.opened.plan.secret_files,
                 declaration=located.opening.declaration,
                 serving=[each.named() for each in located.opened.plan.rooms()],
                 kept=Kept(data=self.module.kept)
@@ -369,6 +376,7 @@ class Held(Part, machine=True, shared=True):
         run = Run(
             container=container,
             sockets=sockets,
+            hidden=roomed.hidden,
             control=control,
             heard=asyncio.get_running_loop().time(),
         )

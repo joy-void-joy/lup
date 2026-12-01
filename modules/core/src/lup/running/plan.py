@@ -12,11 +12,12 @@ import pydoc
 from collections import Counter
 from typing import Annotated, Literal, get_args
 
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from lup.doors.parts import Holds
 from lup.doors.tool import ToolSpec
 from lup.rooms.packages import Package
+from lup.rooms.secret_files import SecretFile, standard
 from lup.shell.looks import Looks
 from lup.types import JsonObject, Model
 
@@ -149,6 +150,10 @@ class Plan(Model):
     packages: list[Package] = []
     """What its modules add to the standard machine in its sessions' rooms
     (`lup.rooms`)."""
+    secret_files: list[SecretFile] = Field(default_factory=standard)
+    """The files its modules keep secrets in, which its sessions' rooms hide
+    (`lup.rooms`): lup's own names in a plan that says none, as one made
+    before plans said them, never none."""
     files: list[str] = []
     """The files of the project loading the declaration imported, relative to
     its root: what an approval may point at, never what it approves, which is
