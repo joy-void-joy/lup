@@ -22,7 +22,7 @@ from functools import cached_property
 from typing import override
 lazy from pathlib import Path
 
-from pydantic import BaseModel, JsonValue, PydanticUserError, ValidationError
+from pydantic import BaseModel, Field, JsonValue, PydanticUserError, ValidationError
 
 from lup.declaration.errors import ProjectError
 from lup.declaration.grammar import listed
@@ -176,15 +176,18 @@ class Doors(Model):
             for name, method in served(each.part).items()
         ]
 
+    @cached_property
+    def serving(self) -> dict[Method, Entry]:
+        """Each method served behind a door, to its entry, the first where two classes share it (read last to first, so it's the one kept): how a service's call made in a module's code finds what serves it, at every call, read once as `listed` is."""
+        return {entry.method: entry for entry in reversed(self.listed)}
+
     def entries(self) -> list[Entry]:
         """List every method each class serves behind a door, in the order of their modules."""
         return list(self.listed)
 
     def through(self, door: type[Door]) -> list[Entry]:
         """List every method behind a door of `door`'s class."""
-        return [
-            entry for entry in self.entries() if isinstance(entry.method.door, door)
-        ]
+        return [entry for entry in self.listed if isinstance(entry.method.door, door)]
 
     def keyed(self, door: type[Door], *, scoped: bool = False) -> list[Keyed]:
         """List every method behind a door of `door`'s class by its name, within its module where `scoped`."""
@@ -201,7 +204,7 @@ class Doors(Model):
         """Return what a session is told of each tool the modules serve."""
         return [
             entry.method.door.spec(entry.method.taken)
-            for entry in self.entries()
+            for entry in self.listed
             if isinstance(entry.method.door, ToolDoor)
         ]
 
@@ -337,7 +340,8 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     caller: Codebase | Machine
     """The project whose code this is: who a service's call made here is
     by."""
-    made: list[Made]
+    made: list[Made] = Field(frozen=True)
+    """Each part made here, once: never replaced, since `parts` reads it once."""
     beyond: Carrier | None = None
     """What carries a call to a service of a part made elsewhere; none where
     every part is made here."""
@@ -347,17 +351,19 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     """Each part not made here for a program it declares that isn't there, or
     isn't at a version it takes, the program being optional."""
 
-    def instance(self, entry: Entry) -> Part | None:
-        """Return the part `entry` belongs to, as it was made here; none where it runs elsewhere.
+    @cached_property
+    def parts(self) -> dict[str, Part]:
+        """Each part made here by its name in the plan, `module.Part`, the first where two share one (read last to first, so it's the one kept).
 
-        A part is found by its name in the plan, its module's and its class's:
-        a run finds one for every method at every event, and comparing the
-        modules whole each time would be most of a scenario's time.
+        Read once from `made`, which is never replaced: a run finds a part for
+        every method at every event, and comparing the modules whole each time,
+        or every part's name, would be most of a scenario's time.
         """
-        named = entry.serves.named()
-        return next(
-            (each.made for each in self.made if each.serves.named() == named), None
-        )
+        return {each.serves.named(): each.made for each in reversed(self.made)}
+
+    def instance(self, entry: Entry) -> Part | None:
+        """Return the part `entry` belongs to, as it was made here, by its name in `parts`; none where it runs elsewhere."""
+        return self.parts.get(entry.serves.named())
 
     def part(self, entry: Entry) -> Part:
         """Return the part `entry` belongs to, made here.
@@ -563,17 +569,17 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
                 "own parts may name: a project's code calls its own project's parts"
             )
             raise RefusedError(message, about=[name])
-        found = [entry for entry in self.doors.entries() if entry.method is method]
-        elsewhere = not found or self.instance(found[0]) is None
+        found = self.doors.serving.get(method)
+        elsewhere = found is None or self.instance(found) is None
         if elsewhere and project is not None and self.beyond is not None:
             return await self.beyond.carried(method, value)
-        if not found:
+        if found is None:
             message = f"`{name}` isn't served by any module of this project"
             raise RefusedError(message, about=[name])
-        if self.instance(found[0]) is None and self.beyond is not None:
+        if elsewhere and self.beyond is not None:
             return await self.beyond.carried(method, value)
         answered = await self.answered(
-            found[0], value.model_dump(mode="json"), CALLER.get() or self.caller
+            found, value.model_dump(mode="json"), CALLER.get() or self.caller
         )
         match answered:
             case Refused(rejection=rejection):
