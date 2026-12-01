@@ -27,6 +27,7 @@ name: alone, its names would read as lup's own (`lup.run`).
 each module lists its promises, which import `lup` itself.
 """
 
+from lup.command_line.asking import Ask, Hidden
 from lup.command_line.filled import Common, Declaration, Repository, Words
 from lup.declaration.errors import ProjectError
 from lup.declaration.grammar import Layer, Named, Selection
@@ -112,6 +113,7 @@ lazy from lup.transcripts.module import Transcripts
 __all__ = [
     "Agent",
     "Anchor",
+    "Ask",
     "BlockError",
     "Blocks",
     "Chosen",
@@ -140,6 +142,7 @@ __all__ = [
     "GitDirectory",
     "GitHubLogin",
     "GuidanceError",
+    "Hidden",
     "JsonObject",
     "Landing",
     "Layer",
