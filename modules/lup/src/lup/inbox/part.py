@@ -747,7 +747,9 @@ class Speaking(Part):
         through `wait_inbox`: go on with what doesn't need them meanwhile. With
         `wait`, it holds until they answer, or until other news of theirs
         reaches you, and returns it. Waiting on them is fine: wait whenever
-        nothing useful can go on without their answer.
+        nothing useful can go on without their answer. Where the wait is cut,
+        as lup restarting what holds it cuts it, the question is asked all the
+        same: `inbox` lists it, and `wait_inbox` waits on it again.
         """
         asked = await Inboxes.ask(Spoken(agent=by, said=said))
         if not said.wait:

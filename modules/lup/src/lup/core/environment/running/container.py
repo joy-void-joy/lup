@@ -12,6 +12,7 @@ otherwise sent to the program, which carries it to the part's container
 
 import asyncio
 import signal
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 lazy from collections.abc import Awaitable, Callable
@@ -160,26 +161,107 @@ async def answering(
         return await answer(text)
 
 
+CUT = (
+    "what answers it stopped before it could answer, as a container does as its "
+    "project opens again at a newer commit, or as lup's machine stops: what it did "
+    "before stands, so call it again only where that's what's needed"
+)
+"""Why a call held as what answers it stops is refused: said to whoever made
+it, rather than leaving them an empty answer."""
+
+
+class Calls(MutableModel, arbitrary_types_allowed=True):
+    """The calls a socket is answering, each its connection's task, kept while it's answered, so a stop lets them finish a while and cuts the rest with a refusal saying why (`CUT`).
+
+    A call held however long, as a wait on the operator is, carried through a
+    hop as the machine carries one to a container, comes back refused in words
+    where what answers it is stopped, never as an empty answer:
+
+    >>> import tempfile
+    >>> async def held() -> bool:
+    ...     with tempfile.TemporaryDirectory() as scratch:
+    ...         inner, outer = Path(scratch) / "in.sock", Path(scratch) / "out.sock"
+    ...         calls, began = Calls(), asyncio.Event()
+    ...         async def waits(text: bytes) -> bytes:
+    ...             began.set()
+    ...             await asyncio.Event().wait()
+    ...             return text
+    ...         async def carries(text: bytes) -> bytes:
+    ...             return await asked(inner, text)
+    ...         answering = await listening(inner, waits, limit=2**16, calls=calls)
+    ...         carrying = await listening(outer, carries, limit=2**16)
+    ...         call = asyncio.ensure_future(asked(outer, b"{}"))
+    ...         await began.wait()
+    ...         answering.close()
+    ...         await calls.cut(timedelta())
+    ...         reply = read(await call, REPLIES)
+    ...         carrying.close()
+    ...         return isinstance(reply, Declined) and reply.rejection.reason == CUT
+    >>> asyncio.run(held())
+    True
+    """
+
+    answering: list[SkipValidation[asyncio.Task[None]]] = []
+
+    def began(self, task: asyncio.Task[None]) -> None:
+        """Keep `task` as answering a call."""
+        self.answering = [*self.answering, task]
+
+    def ended(self, task: asyncio.Task[None]) -> None:
+        """Forget `task`, its call answered or cut."""
+        self.answering = [each for each in self.answering if each is not task]
+
+    async def cut(self, within: timedelta) -> None:
+        """Let each call being answered finish, for `within` at most, then cut each still held, its caller told why (`CUT`), and wait for them to end."""
+        held = list(self.answering)
+        if not held:
+            return
+        _, left = await asyncio.wait(held, timeout=within.total_seconds())
+        for each in left:
+            each.cancel()
+        await asyncio.gather(*left, return_exceptions=True)
+
+
 async def listening(
-    socket: Path, answer: Callable[[bytes], Awaitable[bytes]], *, limit: int
+    socket: Path,
+    answer: Callable[[bytes], Awaitable[bytes]],
+    *,
+    limit: int,
+    calls: Calls | None = None,
 ) -> asyncio.Server:
-    """Answer each connection on `socket`, a file, a stale one replaced: one message each way, what's said as it's answered before the reply where it asks to be heard, a message past `limit` bytes refused rather than read."""
+    """Answer each connection on `socket`, a file, a stale one replaced: one message each way, what's said as it's answered before the reply where it asks to be heard, a message past `limit` bytes refused rather than read.
+
+    Each call being answered is kept in `calls`, where given, for a stop to
+    cut (`Calls.cut`): one cut is answered with a refusal saying why, never
+    with nothing.
+    """
 
     async def connected(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         frames = Frames(writer=writer)
+        task = asyncio.current_task()
+        if calls is not None and task is not None:
+            calls.began(task)
         try:
             try:
                 text = await reader.readline()
             except ValueError:
                 reply = declined(f"a message past {limit} bytes isn't read")
             else:
-                reply = await answering(text, answer, frames)
+                try:
+                    reply = await answering(text, answer, frames)
+                except asyncio.CancelledError:
+                    frames.open = False
+                    writer.write(declined(CUT) + b"\n")
+                    await writer.drain()
+                    raise
             frames.open = False
             writer.write(reply + b"\n")
             await writer.drain()
         finally:
+            if calls is not None and task is not None:
+                calls.ended(task)
             writer.close()
 
     await asyncio.to_thread(socket.unlink, missing_ok=True)
@@ -192,7 +274,27 @@ async def asked(socket: Path, text: bytes, *, limit: int = 16 * 2**20) -> bytes:
     What's said as it's answered, crossing first where it asked to be heard,
     is said here in turn (`lup.saying`), to whoever hears this, so it reaches
     whoever made the call that crossed. Raise `FormatError` where what's said
-    is of another version of its shape.
+    is of another version of its shape, and `ConnectionError` where the
+    connection ends before an answer: what answers there stopped without
+    replying, which no hop passes on as an empty answer.
+
+    >>> import tempfile
+    >>> async def dropped() -> str:
+    ...     with tempfile.TemporaryDirectory() as scratch:
+    ...         socket = Path(scratch) / "dropped.sock"
+    ...         async def drop(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    ...             await reader.readline()
+    ...             writer.close()
+    ...         server = await asyncio.start_unix_server(drop, path=socket)
+    ...         try:
+    ...             await asked(socket, b"{}")
+    ...         except ConnectionError:
+    ...             return "refused"
+    ...         finally:
+    ...             server.close()
+    ...         return "answered"
+    >>> asyncio.run(dropped())
+    'refused'
     """
     reader, writer = await asyncio.open_unix_connection(socket, limit=limit)
     try:
@@ -200,6 +302,12 @@ async def asked(socket: Path, text: bytes, *, limit: int = 16 * 2**20) -> bytes:
         await writer.drain()
         while True:
             line = await reader.readline()
+            if not line:
+                message = (
+                    f"{socket} closed the connection without answering: what "
+                    "answers there stopped before it replied"
+                )
+                raise ConnectionError(message)
             said = said_in(line)
             if said is None:
                 return line
@@ -308,13 +416,22 @@ async def started(start: Start, resolved: Resolved) -> Running:
     )
 
 
-async def served(start: Start, *, limit: int = 16 * 2**20) -> None:
+async def served(
+    start: Start,
+    *,
+    limit: int = 16 * 2**20,
+    letting: timedelta = timedelta(seconds=5),
+) -> None:
     """Load the project's declaration from its tree, start the parts `start` names, and answer each call that comes in on its socket until the container is stopped, a message past `limit` bytes refused.
 
-    Stopped (podman sends `SIGTERM`), it takes no new call, finishes each it's
-    answering, then runs the parts' `Stopping` before it ends: the machine
-    starts a project's next containers and routes calls to them before
-    stopping these, so a restart cuts no call.
+    Stopped (podman sends `SIGTERM`), it takes no new call, lets each it's
+    answering finish for `letting`, then cuts each still held, its caller
+    told why rather than left with nothing (`Calls.cut`), then runs the parts'
+    `Stopping` before it ends. The machine starts a project's next containers
+    and routes calls to them before stopping these, so a restart cuts no call
+    but one held longer than `letting`, as a wait on the operator is:
+    `letting` is under the ten seconds podman gives it before it kills it
+    (`Containers.stopped`), so the refusal is written first.
     """
     resolved = resolve(load(start.root / start.declaration))
     running = await started(start, resolved)
@@ -322,12 +439,14 @@ async def served(start: Start, *, limit: int = 16 * 2**20) -> None:
     async def answer(text: bytes) -> bytes:
         return await answered(running, text, looks=resolved.looks)
 
-    server = await listening(start.listening, answer, limit=limit)
+    calls = Calls()
+    server = await listening(start.listening, answer, limit=limit, calls=calls)
     stopping = asyncio.Event()
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stopping.set)
     try:
         await stopping.wait()
         server.close()
+        await calls.cut(letting)
         await server.wait_closed()
     finally:
         await running.stopped()
