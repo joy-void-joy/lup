@@ -504,9 +504,9 @@ class Machined(Model, arbitrary_types_allowed=True):
         )
 
 
-def placed(place: Path, real: RealGit | None = None) -> Path:
-    """Make the project's common git directory in `place`, its configuration and its worktrees' directory, as a room mounts them, and return it: a repository of `real` git's, bare, holding the commit the operator approves, where it's given."""
-    common = place / f"{REPOSITORY}.git"
+def placed(place: Path, real: RealGit | None = None, *, clone: bool = False) -> Path:
+    """Make the project's common git directory in `place`, its configuration and its worktrees' directory, as a room mounts them, and return it: a bare repository's own directory, or a clone's `.git` where `clone`; a repository of `real` git's, bare, holding the commit the operator approves, where it's given."""
+    common = place / REPOSITORY / ".git" if clone else place / f"{REPOSITORY}.git"
     if real is not None:
         real.made(common, bare=True)
         for kind, stored in [("tree", TREE), ("commit", COMMIT)]:
@@ -552,11 +552,12 @@ async def machined(
     *settings: str,
     real: RealGit | None = None,
     plan: JsonValue = PLAN,
+    clone: bool = False,
 ) -> AsyncGenerator[Machined]:
     """Start the machine's parts as the machine's own, the sessions' module given `settings`, and open the project the operator approved a commit of, its plan `plan`, in a directory of the promise's own, removed once the parts have stopped: its repository `real` git's where it's given."""
     with tempfile.TemporaryDirectory(prefix="lup-sessions-") as directory:
         place = await asyncio.to_thread(Path(directory).resolve)
-        common = await asyncio.to_thread(placed, place, real)
+        common = await asyncio.to_thread(placed, place, real, clone=clone)
         podman, holder = Podman(plan=plan), Holder()
         started = await machine_started(
             by, list(settings), place / "kept", podman, holder, real
@@ -896,6 +897,33 @@ class SessionsPromises(Part):
         assert writable
         assert not Path(environments).is_relative_to(machine.common)
         assert Path(python).is_absolute()
+
+    @lup.promise
+    async def a_room_cant_swap_its_repositorys_git_directory(self, by: Testing) -> None:
+        """A session's room can't rename or replace its repository's git directory, whose `config` the machine's git reads: a bare repository's is the root of the room's mount of it, and a clone's `.git` a mount of its own inside the clone's, read-write; its `config` and `hooks/` are read-only mounts after it."""
+        clone = by.any(bool)
+        async with machined(by, clone=clone) as machine:
+            session = await machine.begun(by.any(Named).name)
+            command = machine.room(session)
+        destinations = [
+            Path(each.removeprefix("destination="))
+            for mount in mounts(command)
+            for each in mount
+            if each.startswith("destination=")
+        ]
+        [own] = mounted(command, machine.common)
+        assert "ro=true" not in own
+        assert source_of(own) == machine.common
+        if clone:
+            [tree] = mounted(command, machine.common.parent)
+            assert "ro=true" not in tree
+            assert destinations.index(machine.common.parent) < destinations.index(
+                machine.common
+            )
+        for each in [machine.common / "config", machine.common / "hooks"]:
+            [mount] = mounted(command, each)
+            assert "ro=true" in mount
+            assert destinations.index(each) > destinations.index(machine.common)
 
     @lup.promise
     async def a_room_hides_what_holds_a_secret(self, by: Testing) -> None:

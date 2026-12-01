@@ -118,7 +118,8 @@ class Core(Module):
     session's room hides where the repository's git objects don't hold their
     content, and which a module's own add to (`lup.rooms`)."""
     home: Path | None = None
-    """The home repository, a worktree of it, whose approved commit's machine
-    parts run on this machine: lup's own checkout, for whoever works on lup.
-    Set in the machine's layer; none to run the installed `lup`'s own parts,
-    as whoever only builds with lup does."""
+    """The home repository, by its git directory (a clone's `.git`, or a bare
+    repository's own), whose approved commit's machine parts run on this
+    machine: lup's own, for whoever works on lup. Never a worktree, whose
+    `.git` file a room writes. Set in the machine's layer; none to run the
+    installed `lup`'s own parts, as whoever only builds with lup does."""
