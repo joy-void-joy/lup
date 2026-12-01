@@ -9,6 +9,9 @@ from pathlib import Path
 
 import lup
 from lup import Agent, Blocks, Fold, Model, Part, Span, Ticking, Viewing
+from lup.inbox.part import Inboxes
+from lup.inbox.records import Item, Laid
+from lup.inbox.said import Posting, Settling
 from papers.kinds import Of, Run, Submission
 from papers.paper import Paper
 from papers.shown import shown
@@ -41,7 +44,37 @@ class RunOf(Model):
     run: int
 
 
-class Editor(Part, project=True):
+class Version(Model):
+    """A version of a run's paper, as the inbox's item telling the operator of it says it."""
+
+    run: int
+    """The run's key in the store."""
+    version: int
+    slug: str
+
+
+class NewVersion(Item):
+    """A version of a run's paper to read: waiting on the operator until they comment on it, or the next version comes, opening on the paper as it reads."""
+
+    kind: str = "papers:new-version"
+    run: int
+    version: int
+    slug: str
+
+    def waits(self) -> bool:
+        """Say it waits on the operator, until they comment on it or the next version comes."""
+        return True
+
+    def laid(self) -> Laid:
+        """Return it under a fold of the paper kind, opening on the paper as it reads."""
+        return Laid(
+            fold="paper",
+            summary=f"{self.slug}, version {self.version}",
+            opens=Viewing.of(Editor.paper, RunOf(run=self.run), module="papers"),
+        )
+
+
+class Editor(Part, project=True, calls=[Inboxes]):
     """The editor's desk: each run's paper kept as its agent submits it, and shown as it reads."""
 
     @lup.service
@@ -49,16 +82,37 @@ class Editor(Part, project=True):
         """Keep a version of the paper of the caller's run.
 
         The run is the session `by` is in, kept first where this is its first.
+        The operator is told of it by an item waiting on them, which opens on
+        the paper; the item telling them of the version before it is settled,
+        so only the last waits.
         """
         run = await running(by, uploading.path)
-        await lup.store.kept(
+        before = await latest(run)
+        kept = await lup.store.kept(
             Submission(source=uploading.source, path=uploading.path.as_posix()),
             by=by,
             drawn=[Of(target=run.key)],
         )
-        return Uploaded(
-            run=run.key, versions=len(await lup.store.drawn_to(run.key, Of))
+        versions = len(await lup.store.drawn_to(run.key, Of))
+        posted = await Inboxes.post(
+            Posting.of(
+                NewVersion,
+                Version(run=run.key, version=versions, slug=run.slug),
+                by=by,
+                repository=run.repository,
+                text=f"Version {versions} of `{run.slug}` is ready to read.",
+            )
         )
+        await lup.store.kept(kept.model_copy(update={"item": posted.number}))
+        if before is not None and before.item is not None:
+            await Inboxes.settle(
+                Settling(
+                    repository=run.repository,
+                    item=before.item,
+                    text=f"version {versions} came after it",
+                )
+            )
+        return Uploaded(run=run.key, versions=versions)
 
     @lup.view
     async def papers(self, listing: Listing) -> Blocks:

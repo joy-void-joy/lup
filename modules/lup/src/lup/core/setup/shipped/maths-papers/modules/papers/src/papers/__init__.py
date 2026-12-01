@@ -1,7 +1,7 @@
 """`papers`: agents writing maths papers, which the operator reads and comments on, statement by statement."""
 
 from lup import FoldKind, Folds, Module, Parts, Recorded
-from papers.editor import Editor
+from papers.editor import Editor, NewVersion
 from papers.guidance import Guide
 from papers.kinds import Of, Run, Submission
 from papers.promises import PapersPromises
@@ -22,7 +22,7 @@ class Papers(Module):
     name = "papers"
     # lup: defer(issue=4, why="the writing guide is told to every session of the project, those working on its code among them, until a project declares rooms of its own and a section reaches one room's sessions alone")
     parts: Parts = Parts.of(Guide, Editor, Writing, PapersPromises)
-    kinds: Recorded = Recorded.of(Run, Submission, Of)
+    kinds: Recorded = Recorded.of(Run, Submission, Of, NewVersion)
     folds: Folds = Folds.of(
         FoldKind(name="paper", letter="w", called="paper", level=1, outlined=True),
         FoldKind(

@@ -15,7 +15,7 @@ A paper is LaTeX, `papers/<slug>/paper.tex` from the project's root, laid out as
 
 ## Runs and the editor's desk
 
-A run is a session writing one paper. Its tools are `Writing`'s, a part in each session's room, on its worktree as it stands (`papers.writing`): `compile` runs tectonic, declared as the room's program, and `submit` compiles a paper, then hands its LaTeX to the editor's desk. `Editor`, the project's own part (`papers.editor`), keeps each version in lup's store (`papers.kinds`): a `Run` for each session, named after the paper's directory, and each `Submission` drawn to its run. Its views show every run's paper (`papers`), and a run's last version as it reads (`paper`), each block reaching the run's agent, so a comment on a passage goes to whoever wrote it.
+A run is a session writing one paper. Its tools are `Writing`'s, a part in each session's room, on its worktree as it stands (`papers.writing`): `compile` runs tectonic, declared as the room's program, and `submit` compiles a paper, then hands its LaTeX to the editor's desk. `Editor`, the project's own part (`papers.editor`), keeps each version in lup's store (`papers.kinds`): a `Run` for each session, named after the paper's directory, and each `Submission` drawn to its run. Its views show every run's paper (`papers`), and a run's last version as it reads (`paper`), each block reaching the run's agent, so a comment on a passage goes to whoever wrote it. Each version is told to the operator by an item of `papers`' own kind (`NewVersion`), waiting on them until they comment on it or the next version comes, which settles it, and opening on the paper as it reads.
 
 ## What a session is told
 

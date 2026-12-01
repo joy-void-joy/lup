@@ -20,6 +20,8 @@ class Submission(Node):
     source: str
     path: str
     """The paper's file, from the worktree's root: `papers/<slug>/paper.tex`."""
+    item: int | None = None
+    """The inbox's item telling the operator of it, once it's posted."""
 
 
 class Of(Edge):
