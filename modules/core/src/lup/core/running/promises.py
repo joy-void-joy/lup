@@ -96,9 +96,9 @@ class Archive(Part, shared=True):
     @lup.service
     async def pinned(self, note: Note, by: Codebase) -> Noted:
         """Pin a note on the desk while the archive runs, under the project asking, and read back what's pinned, on the desk and not the shelf."""
-        (self.desk.path / by.repository).write_text(note.text)
+        (self.desk.path / by.repository).write_text(note.text, newline="")
         shelved = (self.shelf.path / by.repository).exists()
-        pinned = (self.desk.path / by.repository).read_text()
+        pinned = (self.desk.path / by.repository).read_text(newline="")
         return Noted(text=pinned if not shelved else "")
 
 

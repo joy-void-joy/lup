@@ -998,7 +998,7 @@ class Escaping(Model):
 def files_in(path: Path) -> dict[str, str]:
     """Return each file under `path`, by its path from it, with its text."""
     return {
-        each.relative_to(path).as_posix(): each.read_text()
+        each.relative_to(path).as_posix(): each.read_text(newline="")
         for each in path.rglob("*")
         if each.is_file()
     }
