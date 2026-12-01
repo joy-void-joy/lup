@@ -19,14 +19,21 @@ class Page(Module):
 
     Its gate step installs the page's packages from its lockfile, generates its
     types from what it reads of the core, type-checks it, checks its promises
-    and builds it (`modules/core/page/package.json`, `gate`).
+    and builds it (`modules/core/src/lup/core/page/package.json`, `gate`).
     """
 
     name = "page"
     steps: Steps = Steps.of(
         Step(
             name="page",
-            command=["pnpm", "--dir", "modules/core/page", "run", "--silent", "gate"],
+            command=[
+                "pnpm",
+                "--dir",
+                "modules/core/src/lup/core/page",
+                "run",
+                "--silent",
+                "gate",
+            ],
             together=True,
         )
     )

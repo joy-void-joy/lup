@@ -6,11 +6,11 @@ from lup.core.types import Model
 
 
 class ShellLayout(Model):
-    """Where the dashboard's page is: its source in the core's directory, and the page built beside this package by the page's build (`modules/core/page/vite.config.ts`), which git ignores."""
+    """Where the dashboard's page is: its source in the core's directory (`lup/core/page/`), and the page its build writes into the core's environment side (`vite.config.ts` there), which git ignores."""
 
     page: Path = Path(__file__).resolve().parent.parent / "page"
     """The built page: `index.html` and its assets."""
-    source: Path = Path(__file__).resolve().parents[5] / "page"
+    source: Path = Path(__file__).resolve().parents[2] / "page"
     """The page's source, as git holds it: there where lup runs from a
     repository's files, as the machine runs the commit approved, and not in
     the installed `lup`, which ships none."""

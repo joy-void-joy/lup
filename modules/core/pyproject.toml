@@ -67,6 +67,13 @@ lup = "lup.core.environment.testing.plugin"
 
 [tool.uv.build-backend]
 module-name = "lup"
+# The dashboard's page ships as what its build wrote into the core's
+# environment side (`lup/core/environment/page`), where it was built before the
+# wheel, never as its sources: the machine builds it from the commit it runs
+# (`lup/core/shell/README.md`). No module's TypeScript ships the packages it
+# installs. uv's build backend reads no `.gitignore`, so these are said here.
+source-exclude = ["lup/core/page", "**/node_modules"]
+wheel-exclude = ["lup/core/page", "**/node_modules"]
 
 [build-system]
 requires = ["uv_build>=0.9,<1"]

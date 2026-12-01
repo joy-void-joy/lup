@@ -6,7 +6,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
     plugins: [react()],
     build: {
-        outDir: "../src/lup/core/environment/page",
+        outDir: "../environment/page",
         emptyOutDir: true,
     },
     test: {
