@@ -50,6 +50,36 @@ class Ticking(Model):
     first: str | None = None
     """What it says instead for its first minute, where that's other: `just in`."""
 
+    def saying(self, now: datetime) -> str:
+        """Return what it says at `now`, as the page says it then (`page/src/shell/ticking.ts`): what it says for its first minute where it says other, else its words with the time since its moment for `{}`.
+
+        >>> from datetime import UTC, timedelta
+        >>> since = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+        >>> Ticking(since=since, said="waiting {}").saying(since + timedelta(minutes=19))
+        'waiting 19m'
+        """
+        seconds = (now - self.since).total_seconds()
+        if self.first is not None and seconds < 60:
+            return self.first
+        # lup: ignore("string-replace", why="a template's one placeholder filled, as the page fills it, not text taken apart")
+        return self.said.replace("{}", passed(seconds))
+
+
+def passed(seconds: float) -> str:
+    """Say how long `seconds` is, as the page says a time since a moment: `3s`, `5m`, `2h`, `4d`.
+
+    >>> [passed(each) for each in [3, 300, 7200, 345600]]
+    ['3s', '5m', '2h', '4d']
+    """
+    whole = max(0, int(seconds))
+    if whole < 60:
+        return f"{whole}s"
+    if whole < 3600:
+        return f"{whole // 60}m"
+    if whole < 86400:
+        return f"{whole // 3600}h"
+    return f"{whole // 86400}d"
+
 
 class Gauge(Model):
     """How full what a span measures is: how much of it is used, of how much there is, as a context's tokens of its window."""
@@ -387,6 +417,11 @@ class Markdown(Shown):
     the cursor's line is under, and its text form says each after its line. A
     comment says which of the block's lines it's on (`Commenting.line`), so its
     module knows what's cited there. None for a text cited whole."""
+    macros: dict[str, str] = {}
+    """The TeX macros its maths is drawn with, each name (`\\R`) to what it
+    stands for (`\\mathbb{R}`), as a paper's preamble defines them; a comment
+    under it draws its maths with them too. Its text keeps each as written, so
+    a comment quotes what the text says."""
     shows: ClassVar[dict[str, bool]] = {"text": True}
 
     def runs(self, indent: str = "") -> list[list[Run]]:

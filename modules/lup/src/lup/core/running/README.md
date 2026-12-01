@@ -11,7 +11,7 @@ A declaration is code, so it's loaded where running a branch's code is harmless,
 What a part holds says where it runs (`PartPlan.apart`):
 - **holding nothing,** it runs in each session's own room, from the worktree's own code (`Plan.rooms`), the room's image holding its programs' packages beside what the modules add (`Plan.roomed`);
 - **holding nothing but being the project's own** (`project`), it runs with every other such part in the project's own container, from the project's running commit (`Plan.together`);
-- **holding a secret, the machine, what only approved code may, or being the whole machine's** (`shared`), it runs apart, from a commit the operator approved: a container of its own, with what it holds alone, or the machine itself. A shared part runs once on the machine, from the home repository, and serves every project.
+- **holding a secret, the machine, what only approved code may, or being the whole machine's** (`shared`), it runs apart, from a commit the operator approved: a container of its own, with what it holds alone, or the machine itself. A shared part runs once on the machine, from the home repository, and serves every project; every part holding the store's database (`store`) runs in one, the store's, sharing it.
 
 Whether a part runs in the room is written in its plan (`Holds.room`) as the lup planning it decided, never worked out again by the program reading it, so a plan an older lup made, saying none, runs its parts holding nothing in the project's container as that lup meant.
 

@@ -3,7 +3,8 @@
 A part is made once where it runs, as its container starts, so it may keep what
 it holds between calls: a connection, a cache, a count (`README.md` here,
 *Parts*). What must outlast it, or be read by others, it keeps in the core's
-store.
+store, through its door (`lup.store`), or, holding the store's database (a
+field typed `Database`), on it directly, in the store's own process.
 
 Where it runs follows from what it holds. A part holding nothing runs in each
 session's own room, from the worktree's own code, acting for that session's
@@ -14,7 +15,8 @@ what the operator's machine lends it (the project's `GitDirectory`, their
 `SshAgent`, their `GitHubLogin`), the operator's machine itself (`machine=True`)
 or anything else only approved code may hold (`approved=True`) runs in a
 container of its own, from a commit the operator approved, with what it holds
-alone, or on the machine.
+alone, or on the machine. Every part holding the store's database runs in one,
+the store's, one for the machine, sharing the database there.
 """
 
 from abc import ABC, abstractmethod
@@ -76,6 +78,17 @@ class Data(Model):
 
     path: Path
     """The directory: it's there, and the part's alone to write."""
+
+
+class Stored:
+    """What the store's database derives from, so a part's field typed as it is read for here without importing the database, which loads SQLAlchemy and which `import lup` leaves out.
+
+    A field typed `Database` (`lup.core.store.Database`), given where the part
+    runs, is the store's database itself, every repository's records: the part
+    runs in the store's own process, one for the machine, from approved code,
+    with every other part holding it, so each reads and writes it directly, in
+    one transaction where it needs, rather than through the store's door.
+    """
 
 
 class Runtime(Model):
@@ -356,6 +369,9 @@ class Given(Model, arbitrary_types_allowed=True):
     ssh: SshAgent | None = None
     """The operator's SSH agent, which each field typed `SshAgent` holds; none
     where nothing gives it."""
+    database: Stored | None = None
+    """The store's database, which each field typed `Database` holds; none
+    where nothing gives it."""
 
 
 class Holds(Model):
@@ -370,7 +386,11 @@ class Holds(Model):
     holds the operator's acts."""
     shared: bool = False
     """Whether it's one for the whole machine, serving every project, as the
-    store is: run once, from the home repository's approved code."""
+    store is: run once, from the home repository's approved code. One holding
+    the store's database is."""
+    store: bool = False
+    """Whether it holds the store's database: a field typed `Database`, which
+    runs it in the store's own process, with every other part holding it."""
     project: bool = False
     """Whether it's the project's own, one for the project, serving the
     operator and every session: run in the project's container, from the
@@ -401,6 +421,7 @@ class Holds(Model):
             self.machine
             or self.approved
             or self.shared
+            or self.store
             or self.git
             or self.ssh
             or bool(self.github)
@@ -486,6 +507,7 @@ class Part(MutableModel, arbitrary_types_allowed=True):
             for field, info in cls.model_fields.items()
             if field != "module"
             and info.is_required()
+            and field not in cls.stores()
             and info.annotation
             not in (
                 Secret,
@@ -507,12 +529,14 @@ class Part(MutableModel, arbitrary_types_allowed=True):
 
     @classmethod
     def holds(cls) -> Holds:
-        """Return what the class holds: its secrets, what it holds of the operator's, what its header says, and so whether it runs in each session's room, holding none of it."""
+        """Return what the class holds: its secrets, what it holds of the operator's, the store's database, what its header says, and so whether it runs in each session's room, holding none of it."""
+        store = bool(cls.stores())
         holds = Holds(
             secrets=cls.fields_typed(Secret),
             machine=cls.machine,
             approved=cls.approved,
-            shared=cls.shared,
+            shared=cls.shared or store,
+            store=store,
             project=cls.project,
             git=bool(cls.fields_typed(GitDirectory)),
             ssh=bool(cls.fields_typed(SshAgent)),
@@ -526,6 +550,15 @@ class Part(MutableModel, arbitrary_types_allowed=True):
     def reaches(cls, method: Method) -> bool:
         """Say whether the class's code may call `method`, a service: it's one of its own, or of a part its header says it calls, or of a class either derives from."""
         return any(method in served(each).values() for each in [cls, *cls.calls])
+
+    @classmethod
+    def stores(cls) -> list[str]:
+        """Return the names of the class's fields holding the store's database, typed `Database`, in the order it declares them."""
+        return [
+            field
+            for field, info in cls.model_fields.items()
+            if isinstance(info.annotation, type) and issubclass(info.annotation, Stored)
+        ]
 
     @classmethod
     def fields_typed(cls, kind: type[Model]) -> list[str]:
@@ -550,6 +583,12 @@ class Part(MutableModel, arbitrary_types_allowed=True):
             message = (
                 f"`{cls.__name__}` holds the project's git directory, and nothing "
                 "gives it one"
+            )
+            raise ProjectError(message, about=[cls.__name__])
+        if holds.store and given.database is None:
+            message = (
+                f"`{cls.__name__}` holds the store's database, and nothing gives "
+                "it: only the store's own process does"
             )
             raise ProjectError(message, about=[cls.__name__])
         if holds.ssh and given.ssh is None:
@@ -586,7 +625,7 @@ class Part(MutableModel, arbitrary_types_allowed=True):
                 "which nothing stored: the operator stores each under its name"
             )
             raise ProjectError(message, about=[cls.__name__])
-        fields: dict[str, Model | Module] = {
+        fields: dict[str, Model | Module | Stored] = {
             name: Secret(value=secrets[name]) for name in holds.secrets
         }
         for name in holds.github:
@@ -599,6 +638,9 @@ class Part(MutableModel, arbitrary_types_allowed=True):
         for name in cls.fields_typed(SshAgent):
             if given.ssh is not None:
                 fields[name] = given.ssh
+        for name in cls.stores():
+            if given.database is not None:
+                fields[name] = given.database
         for name in kept:
             if data is not None:
                 directory = data / name

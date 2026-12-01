@@ -1107,7 +1107,7 @@ def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
             Span(text=landed.branch, tone="strong"),
             Span(text=f"  {stands}  "),
             Span(text=landed.agent.id, tone="muted"),
-            Span(text="  ", ticking=Ticking(since=landed.at, said="{} ago")),
+            Span(text="  ", ticking=Ticking(since=landed.at, said="  {} ago")),
             *wanted,
         ],
         content=Viewing.of(Landings.review, naming),

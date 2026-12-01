@@ -20,8 +20,11 @@ import { framed } from "./frame";
 import { defineClipboard } from "./clipboard";
 import { bindVim, verbBindings, vimBindings } from "./keymap";
 import { hiddenOn } from "./markdown";
+import { formulas } from "./maths";
+import { colours } from "./palette";
 import { beside, cursorFolds, type Beside } from "./margin";
 import { Shell, type ShellState } from "./shell";
+import { ticked } from "./ticking";
 
 bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))]);
 
@@ -553,6 +556,15 @@ scenario("Space s on a comment sends it to the party chosen in the window among 
     }
 });
 
+scenario("A span that ticks says, when it's drawn, the time since its moment in whole seconds, minutes, hours or days, or its first minute's words where it has them", (by) => {
+    const since = Date.parse("2026-12-01T09:00:00Z");
+    const seconds = by.any(fc.integer({ min: 0, max: 30 * 86400 }));
+    const first = by.any(fc.constantFrom(null, "just in"));
+    const [size, unit] = ([[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]] as const).find(([each]) => seconds >= each) ?? [1, "s"];
+    const said = ticked({ since: new Date(since).toISOString(), said: "waiting {}", first }, since + seconds * 1000);
+    expect(said).toBe(seconds < 60 && first !== null ? first : `waiting ${Math.floor(seconds / size)}${unit}`);
+});
+
 test("Every modal the page draws is the window: no module but its own draws a panel, a dialog or an overlay", () => {
     // The gate runs the promises from the page's directory, its sources under `src`.
     const sources = join(process.cwd(), "src");
@@ -643,7 +655,7 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
 
 /** Return a Markdown block saying `text`, keyed `id`. */
 function written(id: string, text: string): Markdown {
-    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], text, tone: "plain", anchors: [] };
+    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], text, tone: "plain", anchors: [], macros: {} };
 }
 
 /** Return where the Markdown hides marks on the line `number` of `shell`'s text, from 1, as stretches from the line's start. */
@@ -743,6 +755,141 @@ scenario("A table's rows stay a line each, as the view answered them, its column
     }
 });
 
+/** Open a shell on one Markdown block saying `text`, drawing `macros`, in a page the document holds, so what's drawn can be read from it; and return it with that page. */
+function drawing(text: string, macros: Record<string, string> = {}): { readonly opened: Shell; readonly parent: HTMLElement } {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const opened = new Shell(parent, root, looks, single(answer([{ ...written("m", text), macros }])));
+    return { opened, parent };
+}
+
+/** Return how many formulas `parent` shows drawn, and how many of them say something KaTeX couldn't read, which it draws in the colour of what's wrong. */
+function drawnIn(parent: HTMLElement): { readonly drawn: number; readonly wrong: number } {
+    const drawn = [...parent.querySelectorAll(".lup-maths")];
+    const wrong = drawn.filter((each) => each.classList.contains("lup-maths-wrong") || each.querySelector(`.katex-error, [style*="${colours.err}"]`) !== null);
+    return { drawn: drawn.length, wrong: wrong.length };
+}
+
+scenario("Maths is drawn over its LaTeX, which stays the text, and nothing in a formula is read as Markdown", async (by) => {
+    const inside = by.any(fc.constantFrom("\\{x\\}", "a_1 * b_2 * c", "\\left[ x \\right]", "x_{*}^{**}"));
+    const text = `Let $${inside}$ be, and $$\\sum_i ${inside}$$ too.`;
+    const { opened, parent } = drawing(text);
+    try {
+        expect(opened.state().text).toBe(text);
+        expect(formulas(opened.view.state).map((each) => [each.tex, each.display, each.drawn])).toEqual([
+            [inside, false, true],
+            [`\\sum_i ${inside}`, true, true],
+        ]);
+        expect(hiddenOnLine(opened, 1)).toEqual([]);
+        expect(drawnIn(parent)).toEqual({ drawn: 2, wrong: 0 });
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("A dollar that opens or closes nothing stays text: prices, a dollar before a space, an escaped one", async (by) => {
+    const text = by.any(fc.constantFrom("It costs $5 and $10.", "Pay $ 3 or $4.", "From \\$x\\$ on.", "a $b $ c", "$$"));
+    const { opened, parent } = drawing(text);
+    try {
+        expect(formulas(opened.view.state)).toEqual([]);
+        expect(drawnIn(parent).drawn).toBe(0);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("The cursor in a formula shows its LaTeX, and the formula is drawn again once the cursor leaves it", async (by) => {
+    const before = by.any(fc.constantFrom("a", "ab ", "x y "));
+    const text = `${before}$x^2$ end`;
+    const { opened, parent } = drawing(text);
+    try {
+        const start = before.length;
+        for (let pressed = 0; pressed < text.length; pressed++) {
+            const head = opened.view.state.selection.main.head;
+            const inside = head >= start && head < start + "$x^2$".length;
+            expect(formulas(opened.view.state).map((each) => each.drawn)).toEqual([!inside]);
+            expect(drawnIn(parent).drawn).toBe(inside ? 0 : 1);
+            await press(opened, ["l"]);
+        }
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("Display maths on lines of its own is one formula, whatever its lines start with, as is a ```math fence", async (by) => {
+    const lines = by.any(fc.constantFrom(["\\begin{aligned}", "+ a &= b \\\\", "- c &= d", "\\end{aligned}"], ["- x + y", "1. z"]));
+    const tex = lines.join("\n");
+    const fence = by.any(fc.constantFrom(["$$", "$$"], ["```math", "```"]));
+    const text = `Proof.\n${fence[0]}\n${tex}\n${fence[1]}\nDone.`;
+    const { opened, parent } = drawing(text);
+    try {
+        expect(opened.state().text).toBe(text);
+        expect(formulas(opened.view.state).map((each) => [each.tex, each.display, each.drawn])).toEqual([[tex, true, true]]);
+        expect(drawnIn(parent)).toEqual({ drawn: 1, wrong: 0 });
+        expect(parent.querySelectorAll(".cm-line").length).toBe(3);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("Display maths with a comment written between its lines shows as written while the comment is there", async (by) => {
+    const words = by.any(fc.constantFrom("why", "this term?"));
+    const { opened, parent } = drawing("Then:\n$$\na = b \\\\\nc = d\n$$\nDone.");
+    try {
+        expect(formulas(opened.view.state).map((each) => each.drawn)).toEqual([true]);
+        await press(opened, [":3", "o", ...words, "<Esc>", "G"]);
+        expect(opened.state().text).toBe(`Then:\n$$\na = b \\\\\n${words}\nc = d\n$$\nDone.`);
+        expect(formulas(opened.view.state).map((each) => each.drawn)).toEqual([false]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("Maths is drawn with its block's macros, and so is maths in a comment under the block", async (by) => {
+    const name = by.any(fc.constantFrom("\\foo", "\\Rr"));
+    const { opened, parent } = drawing(`Take $${name}$.`, { [name]: "\\mathbb{R}" });
+    const bare = drawing(`Take $${name}$.`);
+    try {
+        expect(drawnIn(parent)).toEqual({ drawn: 1, wrong: 0 });
+        expect(drawnIn(bare.parent)).toEqual({ drawn: 1, wrong: 1 });
+        await press(opened, ["o", ..."in $", ...name, "$", "<Esc>", "gg"]);
+        expect(drawnIn(parent)).toEqual({ drawn: 2, wrong: 0 });
+    } finally {
+        opened.destroy();
+        parent.remove();
+        bare.opened.destroy();
+        bare.parent.remove();
+    }
+});
+
+scenario("In a comment, every formula on the cursor's line shows as written, and those on its other lines are drawn", async (by) => {
+    const tex = by.any(fc.constantFrom("x", "a^2"));
+    const { opened, parent } = drawing("text");
+    try {
+        await press(opened, ["o", ..."$", ...tex, ..."$ and $b$", "<CR>", ..."$c$"]);
+        expect(opened.state().mode).toBe("insert");
+        expect(formulas(opened.view.state).map((each) => [each.tex, each.drawn])).toEqual([
+            [tex, true],
+            ["b", true],
+            ["c", false],
+        ]);
+        await press(opened, ["<Esc>", "k"]);
+        expect(formulas(opened.view.state).map((each) => [each.tex, each.drawn])).toEqual([
+            [tex, false],
+            ["b", false],
+            ["c", true],
+        ]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
 /** What a block offers under each of `verbs`: a command of the root view's module, given the block's id. */
 function offersOf(id: string, verbs: readonly string[]): Offer[] {
     return verbs.map((verb) => ({ command: `${verb}-it`, module: null, given: { id }, verb, says: `${verb} ${id}`, draws: null, replied: false }));
@@ -781,7 +928,7 @@ function offering(made: readonly Block[], pick: (id: string) => readonly string[
 
 scenario("Space d marks done on the innermost block at the cursor that offers it, Space x puts decline in its place there, and the second Ctrl+Enter sends what's marked", async (by) => {
     const item: Line = { ...lineOf("item", "an item"), offers: offersOf("item", ["done"]) };
-    const body: Markdown = { block: "markdown", id: "body", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], text: by.any(fc.constantFrom("the body", "a\nb")), tone: "plain", anchors: [] };
+    const body: Markdown = { block: "markdown", id: "body", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], text: by.any(fc.constantFrom("the body", "a\nb")), tone: "plain", anchors: [], macros: {} };
     const concern: Fold = { ...foldOf("c", [item, body]), offers: offersOf("c", ["done", "decline"]) };
     const { shell: opened, memory, parent } = shellOn([concern]);
     try {
@@ -1054,7 +1201,7 @@ scenario("The header says what cites the line the cursor is on, the nearest anch
 scenario("A comment typed above another leaves the lower one drawn as it is: its first line says whom it reaches, at each key typed", async (by) => {
     const upper = by.any(fc.constantFrom("a", "first line"));
     const lower = by.any(fc.constantFrom("b", "second line"));
-    const block: Markdown = { block: "markdown", id: "text", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], anchors: [], text: `${upper}\n${lower}`, tone: "plain" };
+    const block: Markdown = { block: "markdown", id: "text", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], anchors: [], text: `${upper}\n${lower}`, tone: "plain", macros: {} };
     const { shell: opened, parent } = shellOn([block]);
     const firsts = (): string[] => [...parent.querySelectorAll(".lup-comment-first")].map((line) => line.textContent ?? "");
     try {

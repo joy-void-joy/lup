@@ -51,6 +51,8 @@ class Planned(Model):
     part: str
     secrets: list[str] = []
     shared: bool = False
+    store: bool = False
+    """Whether it holds the store's database."""
     room: bool = False
     """Whether it runs in each session's own room."""
     git: bool = False
@@ -101,7 +103,8 @@ class Planned(Model):
             "part": self.part,
             "holds": {
                 "secrets": list[JsonValue](self.secrets),
-                "shared": self.shared,
+                "shared": self.shared or self.store,
+                "store": self.store,
                 "room": self.room,
                 "git": self.git,
                 "github": list[JsonValue](self.github),
@@ -2103,6 +2106,49 @@ class MachinewidePromises(Part):
         )
         assert isinstance(hosted, Accepted)
         assert json.loads(hosted.answer())["to"] is not None
+
+    @lup.promise
+    async def every_part_holding_the_store_runs_in_the_stores_container(
+        self, by: Testing
+    ) -> None:
+        """Every part one for the whole machine holding the store's database runs in one container, the store's, which mounts each one's data and the store's own directory writable, so they share the database; a part one for the machine holding nothing else runs in a container of its own."""
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": OPENING_PODMAN, "uv": UV},
+            machine=True,
+        )
+        plan = plan_of(
+            Planned(module="inbox", part="Inboxes", store=True),
+            Planned(module="core", part="Store", store=True),
+            Planned(module="chat", part="Desk", shared=True, tools=["note"]),
+        )
+        with tempfile.TemporaryDirectory() as state:
+            data = Path(state) / "data"
+            sharing: JsonValue = {
+                "repository": "lup",
+                "root": "/srv/lup",
+                "declaration": "lup_project.py",
+                "environment": "/srv/environment",
+                "paths": ["/srv/src"],
+                "data": str(data),
+                "plan": plan,
+            }
+            shared = await started.serve("machinewide", sharing, Machine())
+        assert isinstance(shared, Accepted)
+        ran = podman_ran(started, "run")
+        [store] = [each for each in ran if "--name=lup-machine-store-1" in each]
+        assert [each for each in ran if "--name=lup-machine-chat-Desk-1" in each]
+        assert not [each for each in ran if "Inboxes-1" in each or "Store-1" in each]
+        writable = [
+            each
+            for each in store
+            if each.startswith("--mount=") and "ro=true" not in each
+        ]
+        for kept in ["inbox.Inboxes", "core.Store", "store"]:
+            assert any(f"/data/{kept}," in each for each in writable), kept
+        asked = " ".join(store)
+        assert "inbox.Inboxes" in asked
+        assert "core.Store" in asked
 
     @lup.promise
     async def a_machinewide_container_starts_whatever_its_tree_holds(
