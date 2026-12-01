@@ -42,6 +42,7 @@ from lup.testing import (
     Section,
     Started,
     Testing,
+    TypedIn,
 )
 
 
@@ -804,7 +805,10 @@ class SessionsPromises(Part):
             room = f"lup-{REPOSITORY}-{session}"
             [sockets] = mounted(machine.room(session), Inside().sockets)
             ended = await machine.started.run(
-                "sessions", "end", {"name": named}, Operator()
+                "sessions",
+                "stop",
+                {"agent": Agent.of(session).model_dump(mode="json")},
+                Operator(),
             )
             assert isinstance(ended, Accepted), ended
             runs = machine.started.heard.runs
@@ -828,13 +832,17 @@ class SessionsPromises(Part):
         """Ending a session running ends it; ending one stopped as it was idle ends its agent too, and answers otherwise, since nothing ran; ending one ended already is refused, naming it, until a reply starts it again, when it ends as any running."""
         named, idled = by.any(Named).name, by.any(bool)
 
-        async def end(machine: Machined) -> Accepted | Refused:
-            return await machine.started.run(
-                "sessions", "end", {"name": named}, Operator()
-            )
-
         async with machined(by, "idle=timedelta(minutes=30)") as machine:
             session = await machine.begun(named)
+
+            async def end(machine: Machined) -> Accepted | Refused:
+                return await machine.started.run(
+                    "sessions",
+                    "stop",
+                    {"agent": Agent.of(session).model_dump(mode="json")},
+                    Operator(),
+                )
+
             await machine.hooked(session, "SessionStart", {"source": "startup"})
             if idled:
                 await machine.podman.stopped(f"lup-{REPOSITORY}-{session}")
@@ -850,6 +858,40 @@ class SessionsPromises(Part):
             assert (type(first.output) is type(revived.output)) != idled
 
     @lup.promise
+    async def stopping_an_agent_ends_their_session(self, by: Testing) -> None:
+        """An agent's block offers stopping their session and interrupting its turn, and `lup stop @agent` runs it, as the stop key on that block does: the session ends, and their block offers neither once they've ended."""
+        named = by.any(Named).name
+
+        async def offered(machine: Machined) -> list[str]:
+            cited = await machine.started.view(
+                "inbox",
+                "cited",
+                {"cite": f"@{named}", "repository": REPOSITORY},
+                Operator(),
+            )
+            assert isinstance(cited, Accepted), cited
+            assert isinstance(cited.output, lup.Blocks)
+            return [each.verb for each in cited.output.blocks[0].offers]
+
+        async with machined(by) as machine:
+            await machine.begun(named)
+            before = await offered(machine)
+            assert "stop" in before
+            assert "interrupt" in before
+            where = TypedIn(directory=Path("/"), repository=REPOSITORY)
+            stopped = await machine.started.typed(
+                ["stop", f"@{named}"], Operator(), typed_in=where
+            )
+            assert stopped.status == 0, stopped.error
+            assert stopped.call is not None
+            assert stopped.call.kind == "command"
+            runs = machine.started.heard.runs
+            assert any(ordered(each, "end") for each in runs)
+            after = await offered(machine)
+            assert "stop" not in after
+            assert "interrupt" not in after
+
+    @lup.promise
     async def past_the_most_sessions_running_a_start_is_refused(
         self, by: Testing
     ) -> None:
@@ -857,11 +899,13 @@ class SessionsPromises(Part):
         most, ending = by.any(Most).most, by.any(bool)
         async with machined(by, f"most={most}") as machine:
             names = [f"reader-{each}" for each in range(most)]
-            for name in names:
-                await machine.begun(name)
+            begun = [await machine.begun(name) for name in names]
             if ending:
                 ended = await machine.started.run(
-                    "sessions", "end", {"name": names[0]}, Operator()
+                    "sessions",
+                    "stop",
+                    {"agent": Agent.of(begun[0]).model_dump(mode="json")},
+                    Operator(),
                 )
                 assert isinstance(ended, Accepted), ended
 

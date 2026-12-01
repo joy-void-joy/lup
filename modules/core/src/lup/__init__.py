@@ -85,7 +85,18 @@ from lup.shell.blocks import (
     Viewing,
 )
 from lup.shell.draft import Commented, Commenting
-from lup.shell.kinds import FoldKind, Folds, MarkKind, Marks, Tone, Tones, Verb, Verbs
+from lup.shell.kinds import (
+    FoldKind,
+    Folds,
+    MarkKind,
+    Marks,
+    Offering,
+    Offerings,
+    Tone,
+    Tones,
+    Verb,
+    Verbs,
+)
 from lup.shell.view import view
 from lup.store.records import Edge, Node, Recorded
 from lup.testing.promise import promise
@@ -147,6 +158,8 @@ __all__ = [
     "Named",
     "Node",
     "Offer",
+    "Offering",
+    "Offerings",
     "Operator",
     "Part",
     "Parts",

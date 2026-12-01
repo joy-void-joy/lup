@@ -8,10 +8,16 @@ a selection a project's or the operator's layer changes as any field; the core
 declares the shell's own (`SHELL_TONES`, `SHELL_FOLDS`).
 """
 
-from typing import Literal, override
+from typing import TYPE_CHECKING, Literal, override
 
 from lup.declaration.grammar import Named
+from lup.doors.command import CommandDoor
+from lup.doors.door import DoorError, is_model
+from lup.doors.parties import Party
 from lup.types import Model
+
+if TYPE_CHECKING:
+    from lup.doors.door import Method
 
 type Colour = Literal[
     "fg", "muted", "link", "ok", "err", "warn", "info", "purple", "cyan", "orange"
@@ -156,6 +162,78 @@ class Verbs(Named[Verb]):
         return entry.name
 
 
+class Offering(Model):
+    """A command a module offers on a party another module's block shows, as stopping an agent's session is offered on the inbox's block of the agent: the party's class, the command, the field of its model the party is given in, and its verb.
+
+    The module declares it in a field of `Offerings`, the command taking a model
+    with one field typed as a party (`agent: lup.Agent`), which says what it's
+    offered on. The block showing a party of that class offers it under its
+    verb, given the party, until the party has ended, so its key, or `lup
+    <verb> @agent`, runs it (`lup/command_line/README.md`, *Verbs*).
+    """
+
+    party: str
+    """The party's class, by its name, as a plan names parties: `Agent`."""
+    command: str
+    """The command, by its method's name, of the module declaring it."""
+    field: str
+    """The field of the model it takes that the party is given in."""
+    verb: str
+    says: str
+
+    @classmethod
+    def of(cls, command: Method, *, says: str | None = None) -> Offering:
+        """Return `command`, a command read through its class, offered on the party its model takes under its own verb, saying what its door says or `says`.
+
+        Raise `DoorError` where it isn't a command given a verb, or its model
+        doesn't take one party, in one field.
+        """
+        name = command.taken.qualified
+        match command.door:
+            case CommandDoor(verb=str() as verb, says=str() as said):
+                pass
+            case _:
+                message = (
+                    f"`{name}` is offered on a party another module's block shows, "
+                    "and isn't a command given the verb its key and `lup <verb>` reach"
+                )
+                raise DoorError(message)
+        model = command.taken.one()
+        parties = (
+            []
+            if not is_model(model)
+            else [
+                (field, kind)
+                for field, info in model.model_fields.items()
+                if isinstance(kind := info.annotation, type) and issubclass(kind, Party)
+            ]
+        )
+        match parties:
+            case [(field, kind)]:
+                return cls(
+                    party=kind.__name__,
+                    command=command.taken.name,
+                    field=field,
+                    verb=verb,
+                    says=said if says is None else says,
+                )
+            case _:
+                message = (
+                    f"`{name}` is offered on a party another module's block shows, "
+                    f"and its model takes {len(parties)} fields typed as a party: it "
+                    "takes one, which says what it's offered on"
+                )
+                raise DoorError(message)
+
+
+class Offerings(Named[Offering]):
+    """What a module offers on parties other modules' blocks show, each by the party's class and the command."""
+
+    @override
+    def named(self, entry: Offering) -> str:
+        return f"{entry.party}:{entry.command}"
+
+
 SHELL_VERBS = [
     Verb(name="show", says="Show it: what its block opens."),
     Verb(name="done", letter="d", says="Do what's done with it: clear it, approve it."),
@@ -163,6 +241,7 @@ SHELL_VERBS = [
     Verb(name="toggle", letter="t", says="Toggle it: put it in, or take it out."),
     Verb(name="tell", letter="c", says="Say something to it, or on it."),
     Verb(name="seen", says="Say it's been on your screen."),
+    Verb(name="stop", says="Stop it, or, with nothing cited, lup's machine."),
 ]
 """The verbs every module's commands may be offered under: what's done with a
 thing, declining it, toggling it, telling it something, and saying it's been

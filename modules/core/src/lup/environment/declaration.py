@@ -35,6 +35,7 @@ from lup.landing.module import Landing
 from lup.private.module import Private
 from lup.remote.module import Remote
 from lup.running.plan import typed
+from lup.shell.kinds import Offerings
 from lup.shell.looks import Looks
 from lup.store.records import Edge, Kinds, Node, Recorded
 from lup.transcripts.module import Transcripts
@@ -232,6 +233,18 @@ def verbed(modules: list[Module], doors: Doors, looks: Looks) -> None:
             f"are, in a module's `Verbs`; there are {listed(declared)}"
         )
         raise ProjectError(message, about=[verb for _, verb in unknown])
+    offered = [
+        f"{each.party}:{each.verb}"
+        for module in modules
+        for each in module.held(Offerings)
+    ]
+    doubled = [each for each in dict.fromkeys(offered) if offered.count(each) > 1]
+    if doubled:
+        message = (
+            f"two modules offer {listed(doubled)}, one verb on one party's "
+            "class: a verb's key, and `lup <verb>`, do one thing on what's cited"
+        )
+        raise ProjectError(message, about=doubled)
     alone = [door.verb for _, door in commands if door.alone and door.verb is not None]
     twice = [verb for verb in dict.fromkeys(alone) if alone.count(verb) > 1]
     if twice:
