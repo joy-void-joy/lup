@@ -527,14 +527,18 @@ class Sessions(Part, machine=True, shared=True):
         return runtime.hooks.answered(given.hook, payload, answer)
 
     async def kept_words(self, session: Session, event: Happened | None) -> None:
-        """Keep a conversation's last words of a turn in the inbox, answering what the operator told them since their last."""
+        """Say in the inbox that a conversation's turn started, or ended, keeping its last words of it, which answer what the operator told them since their last: what shows the agent at work, or not."""
         match event:
+            case TurnStarted(agent=agent):
+                await Inboxes.turn_started(
+                    Ending(repository=session.repository, agent=agent)
+                )
             case (
                 TurnEnded(agent=agent, said=said)
                 | ConversationEnded(agent=agent, said=said)
-            ) if said:
+            ):
                 await Inboxes.turn_ended(
-                    Ended(repository=session.repository, agent=agent, text=said)
+                    Ended(repository=session.repository, agent=agent, text=said or "")
                 )
             case _:
                 pass

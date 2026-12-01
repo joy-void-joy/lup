@@ -47,7 +47,7 @@ The inbox is a module of its own, `Inbox` (`lup.inbox.module`), typed `lup inbox
 ## What the operator sees
 
 `Inboxes`' views, each a document of the shell's blocks (`lup/shell/README.md`):
-- `parties`: a repository's parties at the top, each a fold of the `party` kind with what it holds and what of it is new or waits, opening on its buffer;
+- `parties`: a repository's parties at the top, each a fold of the `party` kind with what it holds and what of it is new or waits, and an agent's how they stand (`Inbox.state`): ▶ running while a turn of theirs is under way, ◆ waiting on the operator while they hold on them (an `ask` waited on, a `wait_inbox`) or something they said to them is open (not cleared, answered nor withdrawn), ○ idle, ✕ ended once their session stops; an agent ended with nothing open is set aside at the end, in one closed fold, until something of theirs opens or they start again. The machine says when a turn starts and ends (`turn_started`, `turn_ended`);
 - `party`: a party's buffer: the concerns it holds, each a fold of the `concern` kind with its marks, the parties under it, then what it said or was told outside any concern;
 - `concern_view`: a concern whole: its body, the concerns under it, then what's been said in it, each item under a line saying who, of what kind, its number, and whether it's new or waits;
 - `waiting`: what waits on the operator;
