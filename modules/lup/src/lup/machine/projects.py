@@ -17,11 +17,12 @@ what it synced and kept before, and code running in one container never writes
 what another imports or reads what another keeps.
 """
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, SkipValidation, TypeAdapter, ValidationError
 from tenacity import (
     AsyncRetrying,
     retry_if_exception_type,
@@ -43,7 +44,7 @@ from lup.core.shell.blocks import Blocks, Fold, Line, Span
 from lup.core.told.guidance import Guidance
 from lup.core.types import Model
 from lup.machine.approvals import Approvals, Asking
-from lup.machine.carrying import Carrying, Naming, Placement, Placing
+from lup.machine.carrying import Carrying, Draining, Naming, Placement, Placing
 from lup.machine.containers import (
     Bind,
     Clearing,
@@ -285,6 +286,14 @@ class Projects(Part, machine=True, shared=True):
     """How many times a project was opened since the machine's parts started:
     each opening's containers are named with it, so they start beside those
     they replace."""
+    draining: timedelta = timedelta(days=7)
+    """How long a container a newer opening replaced may go on answering the
+    calls it was answering, at most, before it's stopped with them: as long as
+    a wait on the inbox holds where it says no `within` (`Inboxes.longest`),
+    so a held wait ends first."""
+    retiring: dict[str, SkipValidation[asyncio.Task[None]]] = {}
+    """Each container a newer opening replaced that still answers a call, by
+    its name, and what stops it once it answers none."""
 
     def container(self, source: Source, part: PartPlan | None) -> str:
         """Return the name of the container of this opening running `part`, or the project's own for its parts holding nothing."""
@@ -659,16 +668,20 @@ class Projects(Part, machine=True, shared=True):
 
     @lup.on(Stopping)
     async def closed(self, stopping: Stopping) -> None:
-        """Stop each container of each project running, and of each part one for the whole machine, as the machine's parts stop: nothing would route calls to it.
+        """Stop each container of each project running, each one a newer opening replaced that still answers a call, and each of a part one for the whole machine, as the machine's parts stop: nothing would route calls to it.
 
         Each is asked to stop, whichever another failed to; raise
         `ContainerError` naming each that didn't.
         """
         del stopping
+        for task in self.retiring.values():
+            task.cancel()
         names = [
             *(name for opened in self.projects.values() for name in opened.containers),
+            *self.retiring,
             *self.machinewides.containers,
         ]
+        self.retiring = {}
         refusals: list[str] = []
         for name in names:
             try:
@@ -687,14 +700,15 @@ class Projects(Part, machine=True, shared=True):
         The containers of its parts one for the whole machine, then each
         project open, the commit it runs, each of its containers, whether it's
         running and where what it prints goes, and the parts waiting for a
-        secret or what the machine couldn't lend them; and each project
+        secret or what the machine couldn't lend them; each container a newer
+        opening replaced that still answers the calls it had; and each project
         registered that isn't open, with why where opening it was refused.
         """
         del asking, by
         shared = self.machinewides
         alive = (
             (await Containers.alive(Clearing())).names
-            if self.projects or shared.containers
+            if self.projects or shared.containers or self.retiring
             else []
         )
 
@@ -780,7 +794,25 @@ class Projects(Part, machine=True, shared=True):
             for repository in self.kept()
             if repository not in self.projects
         ]
-        shown = [*machine, *running, *closed]
+        replaced = (
+            [
+                Fold(
+                    id="replaced",
+                    kind="project",
+                    summary=[
+                        Span(text="replaced", tone="strong"),
+                        Span(
+                            text=" by a newer opening, answering the calls they had",
+                            tone="muted",
+                        ),
+                    ],
+                    content=[container(name) for name in self.retiring],
+                )
+            ]
+            if self.retiring
+            else []
+        )
+        shown = [*machine, *running, *replaced, *closed]
         return Blocks.of(
             *(shown or [Line.of("nothing", "nothing is registered or open", "muted")])
         )
@@ -854,7 +886,8 @@ class Projects(Part, machine=True, shared=True):
 
         A restart cuts no call: this opening's containers start beside those
         the project runs, calls are routed to them, and only then are those
-        stopped, each finishing the calls it's answering. Where one of this
+        stopped, each once it answers no call (`retire`), however long one is
+        held, `draining` at most. Where one of this
         opening's containers doesn't start, those that did are stopped, and
         the project runs on as it did. Raise `RefusedError` where nothing of
         it is approved yet, or a container doesn't start.
@@ -940,8 +973,13 @@ class Projects(Part, machine=True, shared=True):
             Placing(repository=opening.repository, plan=plan, placements=placements)
         )
         before = self.projects.get(opening.repository)
-        for name in [] if before is None else before.containers:
-            await Containers.stopped(Named(name=name))
+        replaced = [] if before is None else before.containers
+        busy = await Carrying.drained(Draining(containers=replaced, within=timedelta()))
+        for name in replaced:
+            if name in busy.left:
+                self.retire(name)
+            else:
+                await Containers.stopped(Named(name=name))
         opened = Opened(
             repository=opening.repository,
             commit=approved.commit,
@@ -954,6 +992,18 @@ class Projects(Part, machine=True, shared=True):
         self.projects = {**self.projects, opening.repository: opened}
         self.kept_with(opening)
         return opened
+
+    def retire(self, name: str) -> None:
+        """Stop the container named `name` once it answers no call, or `draining` from now with what it still answers, without holding the opening that replaced it: it's routed no new call."""
+
+        async def retired() -> None:
+            await Carrying.drained(Draining(containers=[name], within=self.draining))
+            self.retiring = {
+                each: task for each, task in self.retiring.items() if each != name
+            }
+            await Containers.stopped(Named(name=name))
+
+        self.retiring = {**self.retiring, name: asyncio.ensure_future(retired())}
 
     async def planned(self, source: Source) -> Plan:
         """Plan the project's declaration in a container, and read the plan it prints.
