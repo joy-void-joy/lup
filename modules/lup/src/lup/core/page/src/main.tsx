@@ -5,6 +5,7 @@ import { defineClipboard } from "./shell/clipboard";
 import { bindVim, verbBindings, vimBindings } from "./shell/keymap";
 import { margin, placeholder } from "./shell/margin";
 import { painted } from "./shell/palette";
+import { stack } from "./shell/stack";
 import { closed, remembered, Server } from "./server";
 import "./theme.css";
 
@@ -47,7 +48,7 @@ const server: Server = new Server(
         );
         parent.append(page);
         const shell = new Shell(main, opened.root, opened.looks, server, {
-            extensions: [look, margin(), placeholder],
+            extensions: [look, margin(), placeholder, stack()],
             outlining: [look, overview],
             aside,
             page,
