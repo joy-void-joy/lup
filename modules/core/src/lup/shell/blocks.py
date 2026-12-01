@@ -149,6 +149,11 @@ class Offer(Model):
     """What the first characters of its block's line read while it's marked,
     in place of what they read: a box ticked (`[x]`) rather than a line struck
     through; none draws the mark as its verb's."""
+    replied: bool = False
+    """Whether a comment written on its block marks it too, where the block
+    holds no mark yet: as a reply clears the item it answers. The mark shows in
+    the review as any does, to untick, and goes with the comment where the
+    comment is taken out."""
 
     @classmethod
     def of(
@@ -159,6 +164,7 @@ class Offer(Model):
         says: str | None = None,
         draws: str | None = None,
         module: str | None = None,
+        replied: bool = False,
     ) -> Offer:
         """Return the offer of `command`, a command read through its class, given `given`: its verb and what it does are the command's own, what the block offering it says closer to what it's on (`says`), and what its line reads marked (`draws`); of the module named `module`, where it's another's than the view offering it.
 
@@ -190,6 +196,7 @@ class Offer(Model):
             verb=verb,
             says=said if says is None else says,
             draws=draws,
+            replied=replied,
         )
 
 

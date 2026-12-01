@@ -96,6 +96,10 @@ class Marked(Model):
     """The block it's on, whole, quoting its first line, which the review names
     it by."""
     offer: Offer
+    comment: str | None = None
+    """The comment whose writing marked it, as a reply marks what clears what
+    it answers (`Offer.replied`): taken out with that comment, and dropped
+    held back once that comment has gone; none for one the operator marked."""
     reason: str | None = None
     """Why it stayed in the draft at the last send; none where it hasn't been
     sent, or nothing kept it."""
@@ -130,7 +134,7 @@ class Draft(Model):
         return self.model_copy(update={"marks": marks})
 
     def settled(self, sent: Draft, outcomes: Mapping[str, Outcome]) -> Draft:
-        """Return this draft once `sent` was sent, each part's outcome by its id: one that went taken out, one that stayed given why, a comment kept back for being outdated marked warned, where it's as it was sent; a part written again or erased while it was sent left as it is."""
+        """Return this draft once `sent` was sent, each part's outcome by its id: one that went taken out, one that stayed given why, a comment kept back for being outdated marked warned, where it's as it was sent; a part written again or erased while it was sent left as it is; and a mark a reply made, held back, taken out once the reply has gone."""
 
         def kept[P: (Comment, Marked)](parts: list[P], was: list[P]) -> Iterator[P]:
             """Yield the parts of `parts`, those of `was` settled."""
@@ -144,16 +148,21 @@ class Draft(Model):
                     warned = {"warned": True} if outcome.outdated else {}
                     yield each.model_copy(update={"reason": outcome.reason, **warned})
 
-        return Draft(
-            comments=list(kept(self.comments, sent.comments)),
-            marks=list(kept(self.marks, sent.marks)),
-        )
+        comments = list(kept(self.comments, sent.comments))
+        written = [each.id for each in comments]
+        # A mark a reply made, held back, goes once its reply has gone.
+        marks = [
+            each
+            for each in kept(self.marks, sent.marks)
+            if not (each.held and each.comment is not None) or each.comment in written
+        ]
+        return Draft(comments=comments, marks=marks)
 
     def erased(self, part: str) -> Draft:
-        """Return the draft without the comment or mark whose id is `part`."""
+        """Return the draft without the comment or mark whose id is `part`, nor a mark that comment's writing made."""
         return Draft(
             comments=[each for each in self.comments if each.id != part],
-            marks=[each for each in self.marks if each.id != part],
+            marks=[each for each in self.marks if part not in (each.id, each.comment)],
         )
 
 
