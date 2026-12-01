@@ -62,9 +62,9 @@ class Exemptions(Model):
     def exempt(self, path: str) -> bool:
         """Say whether lup's rules leave the file at `path` alone.
 
-        >>> Exemptions(patterns=["**/tests/**"]).exempt("modules/core/tests/test_a.py")
+        >>> Exemptions(patterns=["**/tests/**"]).exempt("modules/lup/tests/test_a.py")
         True
-        >>> Exemptions(patterns=["**/tests/**"]).exempt("modules/core/src/lup/a.py")
+        >>> Exemptions(patterns=["**/tests/**"]).exempt("modules/lup/src/lup/a.py")
         False
         """
         return any(PurePosixPath(path).full_match(each) for each in self.patterns)

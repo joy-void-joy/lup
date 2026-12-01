@@ -1,9 +1,9 @@
 // The frame around the document, as the second lup's dashboard had it: the header over the document saying where the
-// cursor is, the path of folds it's in from the outermost, each with its kind's letter in its colour; and the line of
-// keys under it, the keys that do something where the cursor is, ending with the palette of every command; or, once
-// a key that leads others is pressed, as Space is, each key that may follow it and what it does, as the second lup's
-// panel of chords had them. Both are said again as the cursor moves, a key is pressed, the mode changes, or what's open
-// or chosen does.
+// cursor is, the path of folds it's in from the outermost, each with its kind's letter in its colour, and at its end
+// what cites the line it's on; and the line of keys under it, the keys that do something where the cursor is, ending
+// with the palette of every command; or, once a key that leads others is pressed, as Space is, each key that may
+// follow it and what it does, as the second lup's panel of chords had them. Both are said again as the cursor moves, a
+// key is pressed, the mode changes, or what's open or chosen does.
 
 import { getCM } from "@replit/codemirror-vim";
 
@@ -222,17 +222,14 @@ export function framed(shell: Shell, header: HTMLElement | null, keys: HTMLEleme
             part.append(...asideOf(node));
             return part;
         });
-        // The block the cursor is on, where it's no fold and says something aside, an item's kind and number, or its
-        // line is cited, as an item's part is.
+        // What cites the line the cursor is on, as an item's part is, at the header's end in a place of its own, so
+        // the folds before it stay put as the cursor goes from line to line; what the block says aside is after its
+        // line in the document.
         const on = innermostBlock(shell);
-        const cited = on === null ? null : citedAt(on, shell.view.state.selection.main.head);
-        if (on !== null && foldKind(on) === null && ((on.block?.aside.length ?? 0) > 0 || cited !== null)) {
-            const part = document.createElement("span");
-            part.className = "lup-where-part";
-            part.append(...asideOf(on), ...(cited === null ? [] : [aside(cited)]));
-            parts.push(part);
-        }
-        header.replaceChildren(...parts);
+        const cited = document.createElement("span");
+        cited.className = "lup-where-cited";
+        cited.textContent = (on === null ? null : citedAt(on, shell.view.state.selection.main.head)) ?? "";
+        header.replaceChildren(...parts, cited);
     }
     if (keys !== null) {
         // Once a key leading others is pressed, every key that may follow shows, the line wrapping where they don't fit.
