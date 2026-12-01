@@ -16,13 +16,18 @@ from pathlib import Path, PurePosixPath
 from typing import ClassVar, Literal
 
 from pydantic import TypeAdapter
+from tenacity import (
+    AsyncRetrying,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential,
+)
 
 import lup
 from lup.code_rules import Defer, changed_deferrals
 from lup.core.command_line.filled import Repository
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
-from lup.core.doors.events import Starting
 from lup.core.doors.parties import Agent, Codebase, Operator
 from lup.core.doors.parts import Data, Part, Program
 from lup.core.programs.git import Entry, Git, Store
@@ -61,6 +66,7 @@ from lup.remote.remotes import (
     Update,
     Updates,
 )
+lazy from lup.landing.module import Landing
 
 LUP = "lup <lup@localhost>"
 """Who a commit of `live` is by: lup's own, never pushed."""
@@ -121,6 +127,34 @@ class Held(Model):
     merge: Commit
     """lup's merge of it onto today's tip, never pushed: its files are what
     the gate runs on."""
+
+
+class Gated(Model):
+    """How the gate went on a merge lup made: whether it passed, the run recorded on its files where one is, and what the room said."""
+
+    passed: bool
+    run: Run | None = None
+    said: str = ""
+
+    def failed(self) -> str:
+        r"""Say what failed, a line each: each step that failed and what it said, or what the room said where no run says.
+
+        >>> Gated(passed=False, said="no node").failed()
+        '\n- no node'
+        """
+        if self.run is None:
+            return f"\n- {self.said}"
+        return "".join(
+            f"\n- {each.name}: {each.said}"
+            for each in self.run.steps
+            if not each.passed
+        )
+
+
+class Verdicts(Model):
+    """How the gate went on each merge of a project's lup ran it on itself, by what a pass is keyed on: its files and the declaration's layers outside them."""
+
+    passed: dict[str, bool] = {}
 
 
 class Vetted(Model):
@@ -390,11 +424,24 @@ class Queued(Done):
     ahead: list[str] = []
 
 
+class SentBackError(RefusedError):
+    """A branch the queue can't put on the integration branch whose answer is its agent's: it conflicts, its review was read against what the integration branch doesn't hold, or its merge fails the gate."""
+
+
+class UnpushedError(RefusedError):
+    """A merge the remote refused, its integration branch not having moved: a value never published in it, a store reading another's objects, a credential refused. Not tried again."""
+
+
+class UnqueuedError(RefusedError):
+    """A branch that left the queue as it was being accepted: landed again since the operator's yes, taken off trial, or accepted already."""
+
+
 class Awaited(Model):
-    """A branch in a project's queue an accept waits on, by its project and its name."""
+    """A branch in a project's queue an accept waits on, by its project, its name, and when it was queued: accepted again after it left the queue, it's another wait."""
 
     project: str
     branch: str
+    queued: datetime
 
 
 class Unmoved(Done):
@@ -443,6 +490,13 @@ class Landings(Part, machine=True, shared=True):
     queues: dict[str, asyncio.Task[None]] = {}
     """Each project's queue run apart from any call, as an accept that doesn't
     wait starts it: kept so it runs to its end."""
+    gates: Data
+    """How the gate went on each merge lup ran it on itself, a JSON file a
+    project, which no room writes."""
+    gatings: dict[str, asyncio.Lock] = {}
+    """The lock each look at a merge's gate holds, by what its pass is keyed
+    on, so two looks at the same files run it once."""
+    module: Landing
     draining: list[str] = []
     """The projects whose queue runs, in a call or apart: one runs at a time."""
     outcomes: dict[Awaited, asyncio.Future[AcceptedOnto]] = {}
@@ -450,11 +504,12 @@ class Landings(Part, machine=True, shared=True):
     takes it."""
 
     def lock(self, project: str) -> asyncio.Lock:
-        """Return `project`'s lock, made the first time it's asked for."""
+        """Return `project`'s lock, made the first time it's asked for, as anything of its landings is first touched since the machine started: its queue started again then, where a branch waits to be accepted (`resumed`)."""
         found = self.changing.get(project)
         if found is None:
             found = asyncio.Lock()
             self.changing = {**self.changing, project: found}
+            self.resumed(project)
         return found
 
     def kept(self, project: str) -> Trial:
@@ -534,13 +589,9 @@ class Landings(Part, machine=True, shared=True):
         async with self.lock(project):
             vetted = await self.vetted(landing, project)
         if vetted.merge is not None:
-            run = await self.gated(vetted.opening, vetted.merge)
-            if not run.passed:
-                failed = "".join(
-                    f"\n- {each.name}: {each.said}"
-                    for each in run.steps
-                    if not each.passed
-                )
+            gate = await self.gated(vetted.opening, vetted.merge, rooms=True)
+            if not gate.passed:
+                failed = gate.failed()
                 message = (
                     f"{landing.branch} merged onto {vetted.trial.integration} at its "
                     f"tip fails the gate, though its own files pass:{failed}\nMerge "
@@ -618,7 +669,24 @@ class Landings(Part, machine=True, shared=True):
         """Keep `landing` as `vetted` found it, in the project's trial as it is when it's kept: waiting on the operator's review, or, where it changes nothing beyond git's own merge of the integration branch into the tip they said yes to, on trial at its new tip, their yes carried over."""
         git = self.repository(vetted.opening)
         tip, onto = vetted.tip, vetted.onto
-        trial = self.kept(project).model_copy(
+        kept = self.kept(project)
+        settings = [
+            vetted.trial.integration,
+            vetted.trial.remote,
+            vetted.trial.released,
+        ]
+        if kept.landings and settings != [
+            kept.integration,
+            kept.remote,
+            kept.released,
+        ]:
+            message = (
+                f"{project} lands on {kept.integration} at {kept.remote}, "
+                f"{kept.released} its release branch, as a landing kept while this "
+                "one was gated says: land again"
+            )
+            raise RefusedError(message)
+        trial = kept.model_copy(
             update={
                 "integration": vetted.trial.integration,
                 "remote": vetted.trial.remote,
@@ -641,7 +709,7 @@ class Landings(Part, machine=True, shared=True):
             and await git.holds(reviewed, tip)
             else None
         )
-        carried = against == vetted.tree
+        carried = reviewed is not None and (reviewed == tip or against == vetted.tree)
         landed = Landed(
             branch=landing.branch,
             tip=tip,
@@ -669,6 +737,16 @@ class Landings(Part, machine=True, shared=True):
             )
             await self.settled(project, before, stays)
         else:
+            if before is not None and before.queued is not None:
+                message = (
+                    f"{landing.branch} landed again, at {tip}, before it was accepted"
+                )
+                self.answered(
+                    Awaited(
+                        project=project, branch=landing.branch, queued=before.queued
+                    ),
+                    UnqueuedError(message, about=[landing.branch]),
+                )
             if before is not None and before.item is not None:
                 await self.settled(project, before, f"landed again, at {tip}")
             posted = await Inboxes.post(
@@ -729,7 +807,7 @@ class Landings(Part, machine=True, shared=True):
                 )
                 raise RefusedError(message, about=[reviewing.branch])
             trial = trial.with_landing(
-                landed.model_copy(update={"reviewed": landed.tip})
+                landed.model_copy(update={"reviewed": landed.tip, "against": None})
             )
             effect = await self.ran(reviewing.repository, trial)
             done = OnTrial(branch=reviewing.branch, **dict(effect))
@@ -764,6 +842,16 @@ class Landings(Part, machine=True, shared=True):
             trial = self.kept(naming.repository)
             landed = trial.landing(naming.branch)
             trial = trial.with_landing(landed.model_copy(update={"ended": "dropped"}))
+            if landed.queued is not None:
+                message = f"{naming.branch} was taken off trial before it was accepted"
+                self.answered(
+                    Awaited(
+                        project=naming.repository,
+                        branch=naming.branch,
+                        queued=landed.queued,
+                    ),
+                    UnqueuedError(message, about=[naming.branch]),
+                )
             effect = await self.ran(naming.repository, trial)
             done = OffTrial(branch=naming.branch, **dict(effect))
             await self.settled(naming.repository, landed, done)
@@ -800,29 +888,28 @@ class Landings(Part, machine=True, shared=True):
                     "say yes to its review there first, or take it off trial"
                 )
                 raise RefusedError(message, about=[accepting.branch])
+            stamp = landed.queued or datetime.now(UTC)
             ahead = [
                 each.branch
                 for each in trial.landings
                 if each.ended is None
                 and each.queued is not None
-                and each.branch != accepting.branch
+                and each.queued < stamp
             ]
             if landed.queued is None:
-                queued = landed.model_copy(
-                    update={"queued": datetime.now(UTC), "refused": None}
-                )
+                queued = landed.model_copy(update={"queued": stamp, "refused": None})
                 self.keep(project, trial.with_landing(queued))
-            waited = Awaited(project=project, branch=accepting.branch)
+            if not accepting.wait:
+                self.queue(project)
+                return Queued(branch=accepting.branch, ahead=ahead)
+            waited = Awaited(project=project, branch=accepting.branch, queued=stamp)
             outcome = self.outcomes.get(waited)
-            if outcome is None or outcome.done():
+            if outcome is None:
                 outcome = asyncio.get_running_loop().create_future()
                 self.outcomes = {**self.outcomes, waited: outcome}
-        if not accepting.wait:
-            self.queue(project)
-            return Queued(branch=accepting.branch, ahead=ahead)
         if project not in self.draining:
             self.draining = [*self.draining, project]
-            await self.accepting(project)
+            await self.accepting(project, until=waited)
         return await asyncio.shield(outcome)
 
     def queue(self, project: str) -> None:
@@ -832,88 +919,160 @@ class Landings(Part, machine=True, shared=True):
             task = asyncio.get_running_loop().create_task(self.accepting(project))
             self.queues = {**self.queues, project: task}
 
-    @lup.on(Starting)
-    async def resumed(self, starting: Starting) -> None:
-        """Start the queue of each project with a branch waiting to be accepted as the machine starts, so an accept outlives a restart."""
-        del starting
-        for file in sorted(self.records.path.glob("*.json")):
-            trial = TRIALS.validate_json(file.read_bytes())
-            if any(
-                each.ended is None and each.queued is not None
-                for each in trial.landings
-            ):
-                self.queue(file.stem)
+    def resumed(self, project: str) -> None:
+        """Start `project`'s queue where a branch waits to be accepted and none runs, so an accept outlives a restart: as anything of its landings is first touched since the machine started, the operator's look at what's on trial among it, the projects having opened by then, and what refuses it meanwhile tried again (`retried`)."""
+        if any(each.queued is not None for each in self.queued(project)):
+            self.queue(project)
 
-    async def accepting(self, project: str) -> None:
-        """Accept what waits to be accepted in `project`, in the order the operator accepted it, one at a time, until nothing does: each put on the integration branch, or refused and told to its agent, the operator's `accept` waiting on it answered either way.
+    def queued(self, project: str) -> list[Landed]:
+        """Return `project`'s branches waiting to be accepted, in the order the operator accepted them."""
+        return sorted(
+            (
+                each
+                for each in self.kept(project).landings
+                if each.ended is None and each.queued is not None
+            ),
+            key=lambda each: each.queued or datetime.min.replace(tzinfo=UTC),
+        )
 
-        Run in an `accept` that waits, where the queue isn't running, else
-        apart from any call; only one runs for a project at a time, its caller
-        marking it in `draining` before it starts, which it clears as it ends.
+    async def accepting(self, project: str, until: Awaited | None = None) -> None:
+        """Accept what waits to be accepted in `project`, in the order the operator accepted it, one at a time: each put on the integration branch, or refused, the operator's `accept` waiting on it answered either way.
+
+        Run apart from any call until nothing waits, or in an `accept` that
+        waits where the queue isn't running, until its own branch is taken,
+        what waits after it handed to a queue run apart. Only one runs for a
+        project at a time, its caller marking it in `draining` before it
+        starts, which it clears as it ends. Each `accept` waiting on a branch
+        that left the queue meanwhile, landed again or taken off trial, is
+        answered so as it ends.
         """
         try:
-            await self.drained(project)
+            await self.drained(project, until)
         finally:
             self.draining = [each for each in self.draining if each != project]
+        queued = self.queued(project)
+        for waited in list(self.outcomes):
+            if waited.project == project and not any(
+                each.branch == waited.branch and each.queued == waited.queued
+                for each in queued
+            ):
+                message = f"{waited.branch} left the queue before it was accepted"
+                self.answered(waited, UnqueuedError(message, about=[waited.branch]))
+        if queued:
+            self.queue(project)
 
-    async def drained(self, project: str) -> None:
-        """Take what waits to be accepted in `project`, one at a time, until nothing does, as `accepting` runs it."""
+    def answered(self, waited: Awaited, said: AcceptedOnto | Exception) -> None:
+        """Answer the `accept` waiting on `waited`, where one does: what came of it, or why it didn't reach the integration branch."""
+        outcome = self.outcomes.get(waited)
+        if outcome is None:
+            return
+        self.outcomes = {
+            each: found for each, found in self.outcomes.items() if each != waited
+        }
+        if outcome.done():
+            return
+        if isinstance(said, Exception):
+            outcome.set_exception(said)
+        else:
+            outcome.set_result(said)
+
+    async def drained(self, project: str, until: Awaited | None) -> None:
+        """Take what waits to be accepted in `project`, one at a time, until nothing does, or `until` is taken, as `accepting` runs it.
+
+        What fails in taking one, beyond a refusal, is kept on its line and
+        answers the `accept` waiting on it, and the queue goes on.
+        """
         while True:
             async with self.lock(project):
-                waiting = sorted(
-                    (
-                        each
-                        for each in self.kept(project).landings
-                        if each.ended is None and each.queued is not None
-                    ),
-                    key=lambda each: each.queued or datetime.min.replace(tzinfo=UTC),
-                )
+                waiting = self.queued(project)
             if not waiting:
                 return
             branch = waiting[0].branch
-            waited = Awaited(project=project, branch=branch)
+            stamp = waiting[0].queued or datetime.now(UTC)
+            waited = Awaited(project=project, branch=branch, queued=stamp)
             try:
-                done = await self.accepted(project, branch)
-            except RefusedError as refused:
-                await self.refused(project, branch, str(refused))
-                outcome = self.outcomes.pop(waited, None)
-                if outcome is not None and not outcome.done():
-                    outcome.set_exception(refused)
+                done = await self.retried(project, branch, stamp)
+            except UnqueuedError as left:
+                self.answered(waited, left)
+            except SentBackError as sent:
+                await self.refused(project, branch, stamp, str(sent))
+                self.answered(waited, sent)
+            except RefusedError as unreached:
+                why = f"lup couldn't accept it: {unreached}"
+                await self.refused(project, branch, stamp, why, told=False)
+                self.answered(waited, unreached)
             except Exception as failed:
-                await self.refused(
-                    project, branch, f"lup failed accepting it: {failed}", told=False
-                )
-                outcome = self.outcomes.pop(waited, None)
-                if outcome is not None and not outcome.done():
-                    outcome.set_exception(failed)
-                raise
+                why = f"lup failed accepting it: {failed!r}"
+                await self.refused(project, branch, stamp, why, told=False)
+                self.answered(waited, failed)
             else:
-                outcome = self.outcomes.pop(waited, None)
-                if outcome is not None and not outcome.done():
-                    outcome.set_result(done)
+                self.answered(waited, done)
+            if waited == until:
+                return
 
-    async def accepted(self, project: str, branch: str) -> AcceptedOnto:
-        """Put `branch`'s reviewed tip on `project`'s integration branch: merged onto its tip on the remote, the gate run on the merge outside the lock, pushed leased on that tip, merged and gated again where it moved meanwhile; then its branch deleted on the remote, what runs computed again and its agent told.
+    async def retried(
+        self, project: str, branch: str, queued: datetime
+    ) -> AcceptedOnto:
+        """Accept `branch`, queued at `queued` (`accepted`), trying again, further apart each time, as many times as `Landing.attempts` says, where what refused it is neither the branch's nor its leaving the queue: the project not open yet as the machine starts, the remote out of reach, a room unable to run the gate.
 
-        Raise `RefusedError` where it isn't on trial or waiting to be
-        accepted, landed again since the yes, its review was read against what
-        the integration branch doesn't hold, it conflicts, its merge fails the
-        gate, or the push is refused other than for the tip having moved.
+        Raise the last refusal once that's past, or at once one that's its
+        agent's to answer (`SentBackError`), its leaving the queue
+        (`UnqueuedError`), or the remote refusing its merge (`UnpushedError`).
+        """
+        async for attempt in AsyncRetrying(
+            retry=retry_if_exception(
+                lambda error: (
+                    isinstance(error, RefusedError)
+                    and not isinstance(
+                        error, SentBackError | UnqueuedError | UnpushedError
+                    )
+                )
+            ),
+            wait=wait_exponential(max=self.module.pausing.total_seconds()),
+            stop=stop_after_attempt(self.module.attempts),
+            reraise=True,
+        ):
+            with attempt:
+                return await self.accepted(project, branch, queued)
+        message = f"{branch} was never tried"
+        raise RefusedError(message)
+
+    def taken(self, trial: Trial, branch: str, queued: datetime) -> Landed:
+        """Return `branch`'s landing in `trial` as the queue took it, queued at `queued` and said yes to at its tip; raise `UnqueuedError` where it left the queue since: landed again, taken off trial, or accepted."""
+        landed = next(
+            (
+                each
+                for each in trial.landings
+                if each.branch == branch and each.ended is None
+            ),
+            None,
+        )
+        if landed is None or landed.queued != queued or landed.reviewed is None:
+            message = f"{branch} doesn't wait to be accepted any more"
+            raise UnqueuedError(message, about=[branch])
+        if landed.tip != landed.reviewed:
+            message = (
+                f"{branch} landed again since the operator's yes, at {landed.tip}: "
+                "its review there waits on them first"
+            )
+            raise UnqueuedError(message, about=[branch])
+        return landed
+
+    async def accepted(
+        self, project: str, branch: str, queued: datetime
+    ) -> AcceptedOnto:
+        """Put `branch`'s reviewed tip on `project`'s integration branch: merged onto its tip on the remote, the gate run on the merge outside the lock, by lup alone, pushed leased on that tip, merged and gated again where it moved meanwhile; then its branch deleted on the remote, what runs computed again and its agent told.
+
+        Raise `UnqueuedError` where it left the queue (`taken`), and
+        `SentBackError` where its review was read against what the integration
+        branch doesn't hold, it conflicts, or its merge fails the gate; any
+        other refusal where the remote, git or a room refuses.
         """
         while True:
             async with self.lock(project):
                 trial = self.kept(project)
-                landed = trial.landing(branch)
-                reviewed = landed.reviewed
-                if landed.queued is None or reviewed is None:
-                    message = f"{branch} doesn't wait to be accepted any more"
-                    raise RefusedError(message, about=[branch])
-                if landed.tip != reviewed:
-                    message = (
-                        f"{branch} landed again since the operator's yes, at "
-                        f"{landed.tip}: its review there waits on them first"
-                    )
-                    raise RefusedError(message, about=[branch])
+                landed = self.taken(trial, branch, queued)
+                reviewed = landed.reviewed or landed.tip
                 opening = await Projects.registered(Asking(project=project))
                 git = self.repository(opening)
                 dev = await self.remote_tip(project, trial)
@@ -923,30 +1082,25 @@ class Landings(Part, machine=True, shared=True):
                         f"{branch}'s review was read against: merge "
                         f"{trial.integration} in and land it again"
                     )
-                    raise RefusedError(message, about=[branch])
+                    raise SentBackError(message, about=[branch])
                 merge = (
                     dev
                     if await git.holds(reviewed, dev)
                     else await self.merged(opening, trial, landed, dev)
                 )
             if merge != dev:
-                run = await self.gated(opening, merge)
-                if not run.passed:
-                    failed = "".join(
-                        f"\n- {each.name}: {each.said}"
-                        for each in run.steps
-                        if not each.passed
-                    )
+                gate = await self.gated(opening, merge, rooms=False)
+                if not gate.passed:
                     message = (
                         f"{branch} merged onto {trial.integration} at {dev} fails "
-                        f"the gate:{failed}\nMerge {trial.integration} in, fix what "
-                        "fails, run the gate, and land it again"
+                        f"the gate:{gate.failed()}\nMerge {trial.integration} in, "
+                        "fix what fails, run the gate, and land it again"
                     )
-                    raise RefusedError(message, about=[branch])
+                    raise SentBackError(message, about=[branch])
             async with self.lock(project):
                 trial = self.kept(project)
-                landed = trial.landing(branch)
-                if landed.queued is None or landed.reviewed != reviewed:
+                landed = self.taken(trial, branch, queued)
+                if landed.reviewed != reviewed:
                     continue
                 if merge != dev:
                     try:
@@ -959,16 +1113,19 @@ class Landings(Part, machine=True, shared=True):
                             ),
                             dev,
                         )
-                    except RefusedError:
+                    except RefusedError as unpushed:
                         if await self.remote_tip(project, trial) != dev:
                             continue
-                        raise
+                        raise UnpushedError(str(unpushed), about=[branch]) from unpushed
                 trial = trial.with_landing(
                     landed.model_copy(update={"ended": "accepted", "queued": None})
                 ).model_copy(update={"accepted": merge})
                 self.keep(project, trial)
                 cleaned = await self.cleaned(project, git, trial, landed, merge)
-                effect = await self.ran(project, trial)
+                try:
+                    effect = await self.ran(project, trial)
+                except RefusedError as unrun:
+                    effect = Effect(runs=RunsAsItWas(why=str(unrun)))
                 done = AcceptedOnto(
                     branch=branch,
                     integration=trial.integration,
@@ -980,16 +1137,24 @@ class Landings(Part, machine=True, shared=True):
                 return done
 
     async def refused(
-        self, project: str, branch: str, why: str, *, told: bool = True
+        self,
+        project: str,
+        branch: str,
+        queued: datetime,
+        why: str,
+        *,
+        told: bool = True,
     ) -> None:
-        """Take `branch` out of `project`'s queue, saying why on its line in what's on trial, and, where `told`, tell its agent, which starts their session again where it ended, so they merge the integration branch in and land it again; nothing where it's ended meanwhile."""
+        """Take `branch`, queued at `queued`, out of `project`'s queue, saying why on its line in what's on trial, and, where `told`, tell its agent, which starts their session again where it ended, so they merge the integration branch in and land it again; nothing where it left the queue meanwhile."""
         async with self.lock(project):
             trial = self.kept(project)
             landed = next(
                 (
                     each
                     for each in trial.landings
-                    if each.branch == branch and each.ended is None
+                    if each.branch == branch
+                    and each.ended is None
+                    and each.queued == queued
                 ),
                 None,
             )
@@ -1055,77 +1220,124 @@ class Landings(Part, machine=True, shared=True):
                     )
                     return Held(onto=base, merge=merge)
 
-    async def gated(self, opening: Opening, commit: Commit) -> Run:
-        """Return the gate's run on `commit`'s files: the pass recorded on them where there's one, else the gate run on them in a room of the project's with no session in it (`Rooms.unattended`), on a worktree of `commit` made apart and removed after.
+    async def gated(self, opening: Opening, commit: Commit, *, rooms: bool) -> Gated:
+        """Return how the gate went on `commit`'s files, lup's merge: as lup last ran it on them, else as a room's run recorded it where `rooms` lets a room's word count, else as the gate runs in a room of the project's with no session in it (`Rooms.unattended`), on a worktree of `commit` made apart and removed after.
 
-        The room reads the declaration's layers outside the repository as the
-        machine does, each mounted where the machine reads it, so its pass is
-        keyed as `land` reads one, and found by every later look at the same
-        files: a landing's merge gated as it lands needs nothing more as it's
-        accepted, where the integration branch hasn't moved. Raise
-        `RefusedError` where the project isn't running, git can't check
-        `commit` out, or the room records no run.
+        What lup ran is kept where no room writes (`gates`), by the files and
+        the declaration's layers outside them, so a merge gated as it lands
+        needs nothing more as it's accepted, where the integration branch
+        hasn't moved; a room's record, which a room could write, counts as it
+        lands, where the agent's own pass does, and never as it's accepted. The
+        room's verdict is how `lup check` ended there, what its record says
+        read beside it. It reads the declaration's layers outside the
+        repository as the machine does, each mounted where the machine reads
+        it, so its record is keyed as `land` looks a pass up. Two looks at the
+        same files run it once. Raise `RefusedError` where the project isn't
+        running, git can't check `commit` out, or the gate couldn't run there:
+        it ended failing with no failing run recorded on those files.
         """
         git = self.repository(opening)
         layout = GateLayout(common=opening.common)
         read = layers(opening.repository, opening.declaration)
         key = digested(await git.tree(commit), read)
-        found = passed(layout, key)
-        if found is not None:
-            return found
-        located = await Projects.located(Locating(repository=opening.repository))
-        place = layout.apart(commit)
-        name = f"gate-{commit}"
-        worktree = [
-            "git",
-            f"--git-dir={opening.common}",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "worktree",
-        ]
+        async with self.gating(key):
+            verdicts = self.verdicts(opening.repository)
+            known = verdicts.passed.get(key)
+            if known is not None:
+                return Gated(passed=known, run=last(layout, key))
+            found = passed(layout, key) if rooms else None
+            if found is not None:
+                return Gated(passed=True, run=found)
+            located = await Projects.located(Locating(repository=opening.repository))
+            place = layout.apart(commit)
+            name = f"gate-{commit}"
+            worktree = [
+                "git",
+                f"--git-dir={opening.common}",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+                "worktree",
+            ]
 
-        def alone(called: str, workdir: Path, command: list[str]) -> Unattended:
-            return Unattended(
-                repository=opening.repository,
-                common=opening.common,
-                name=called,
-                workdir=workdir,
-                command=command,
-                packages=located.opened.plan.packages,
-                secret_files=located.opened.plan.secret_files,
-                read=read,
-                env={"XDG_CONFIG_HOME": str(GateSettings().xdg_config_home)},
-            )
+            def alone(called: str, workdir: Path, command: list[str]) -> Unattended:
+                return Unattended(
+                    repository=opening.repository,
+                    common=opening.common,
+                    name=called,
+                    workdir=workdir,
+                    command=command,
+                    packages=located.opened.plan.packages,
+                    secret_files=located.opened.plan.secret_files,
+                    read=read,
+                    env={"XDG_CONFIG_HOME": str(GateSettings().xdg_config_home)},
+                )
 
-        added = await Rooms.unattended(
-            alone(
-                f"{name}-add",
-                mounted(opening.common),
-                [*worktree, "add", "--detach", str(place), commit],
-            )
-        )
-        if added.status != 0:
-            message = f"git couldn't check {commit} out for the gate: {added.said()}"
-            raise RefusedError(message)
-        try:
-            checked = await Rooms.unattended(
-                alone(name, place, ["uv", "run", "--frozen", "lup", "check"])
-            )
-        finally:
-            await Rooms.unattended(
+            removing = [*worktree, "remove", "--force", "--force", str(place)]
+            if place.exists():
+                await Rooms.unattended(
+                    alone(f"{name}-left", mounted(opening.common), removing)
+                )
+            added = await Rooms.unattended(
                 alone(
-                    f"{name}-remove",
+                    f"{name}-add",
                     mounted(opening.common),
-                    [*worktree, "remove", "--force", "--force", str(place)],
+                    [*worktree, "add", "--detach", str(place), commit],
                 )
             )
-        run = last(layout, key)
-        if run is None:
-            message = f"the gate on {commit} recorded no run: {checked.said()}"
-            raise RefusedError(message)
-        return run
+            if added.status != 0:
+                message = (
+                    f"git couldn't check {commit} out for the gate: {added.said()}"
+                )
+                raise RefusedError(message)
+            try:
+                checked = await Rooms.unattended(
+                    alone(name, place, ["uv", "run", "--frozen", "lup", "check"])
+                )
+            finally:
+                await Rooms.unattended(
+                    alone(f"{name}-remove", mounted(opening.common), removing)
+                )
+            run = last(layout, key)
+            verdict = checked.status == 0
+            if not verdict and (run is None or run.passed):
+                message = (
+                    f"the gate couldn't run on {commit}: it ended failing, and "
+                    f"recorded no failing run on its files: {checked.said()}"
+                )
+                raise RefusedError(message)
+            self.keep_verdicts(
+                opening.repository,
+                verdicts.model_copy(
+                    update={"passed": {**verdicts.passed, key: verdict}}
+                ),
+            )
+            return Gated(passed=verdict, run=run, said=checked.said())
+
+    def gating(self, key: str) -> asyncio.Lock:
+        """Return the lock two looks at the same files' gate share, so it runs once: made the first time it's asked for."""
+        found = self.gatings.get(key)
+        if found is None:
+            found = asyncio.Lock()
+            self.gatings = {**self.gatings, key: found}
+        return found
+
+    def verdicts(self, project: str) -> Verdicts:
+        """Return how the gate went on each merge of `project`'s lup ran it on itself, as kept; none before the first."""
+        file = self.gates.path / f"{project}.json"
+        return (
+            Verdicts.model_validate_json(file.read_bytes())
+            if file.exists()
+            else Verdicts()
+        )
+
+    def keep_verdicts(self, project: str, verdicts: Verdicts) -> None:
+        """Keep `verdicts` as `project`'s, written beside their place and moved there whole."""
+        file = self.gates.path / f"{project}.json"
+        writing = file.with_suffix(".writing")
+        writing.write_bytes(verdicts.model_dump_json().encode())
+        writing.replace(file)
 
     async def remerged(
         self, opening: Opening, onto: Commit, reviewed: Commit
@@ -1158,7 +1370,7 @@ class Landings(Part, machine=True, shared=True):
                         f"stands, {named or why}: its agent merges {trial.integration} "
                         "in and lands it again"
                     )
-                    raise RefusedError(message, about=[landed.branch])
+                    raise SentBackError(message, about=[landed.branch])
                 case Composed(merged=[]):
                     return dev
                 case Composed(tree=tree):
@@ -1314,6 +1526,7 @@ class Landings(Part, machine=True, shared=True):
         review under it.
         """
         del by
+        self.lock(of.repository)
         trial = self.kept(of.repository)
         out = [each.branch for each in trial.out]
         approved = await Approvals.approval(Asking(project=of.repository))

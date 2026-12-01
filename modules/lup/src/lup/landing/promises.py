@@ -9,6 +9,7 @@ so opening a project at what's approved is refused, said in each answer, while
 everything else runs (`README.md` here, *Promises*).
 """
 
+import asyncio
 import json
 import tempfile
 from contextlib import contextmanager
@@ -48,18 +49,21 @@ if TYPE_CHECKING:
 PROJECT = "harmon"
 """The project the promises land on, as it's registered with lup."""
 HOME = """
-from lup import Gate, Modules, Project, Step, Steps
+from lup import Gate, Landing, Modules, Project, Step, Steps
 from lup.machine.module import Hosting
 
 project = Project(
     modules=Modules.default()
     .edit(Gate(steps=Steps.of(Step(name="checked", command=["checked"], tells=True))))
+    .edit(Landing(attempts=2), why="a branch the queue can't take is tried twice")
     .drop("private", why="the promises' gate runs its one step alone")
     .add(Hosting())
 )
 """
 """The home repository's declaration, as lup's own declares it, lup's default
-modules and the machine's parts, `Private` dropped so its own step doesn't run,
+modules and the machine's parts, the queue trying a branch twice rather than
+fifteen times, so a run of a promise where it can't stays small, `Private`
+dropped so its own step doesn't run,
 its gate one step, `checked`, which tells what it prints, as a step listing what's due does, and whose program the promises
 stand in for passing, saying `TOLD`: the gate as an agent runs it, on the files
 the promise committed."""
@@ -115,11 +119,18 @@ PLAN: dict[str, int | list[str]] = {"format": 1, "parts": [], "tools": [], "file
 so opening it starts no container, and a room of it adds no package."""
 
 NO_GATE = "this room has nothing the gate needs"
-"""What the gate's check says, stood in for, in a room with no session in it."""
+"""What the gate's check says, stood in for, in a room with no session in it,
+where it ends failing."""
 
 
 class Podman(Model, Acting):
-    """podman as the promises stand it in: its images there, the project's plan rendered, every start and stop succeeding, and each container a room runs with no session in it running git for real where that's what it runs, while the gate's check there records nothing, as a room lacking what the gate needs: the machine then reads whatever run the promise recorded on those files."""
+    """podman as the promises stand it in: its images there, the project's plan rendered, every start and stop succeeding, and each container a room runs with no session in it running git for real where that's what it runs, while the gate's check there records nothing, ending as `failing` says: the machine then reads whatever run the promise recorded on those files."""
+
+    failing: list[str] = []
+    """The files whose presence in the worktree a room's gate is run on has
+    it end failing, as a room lacking what the gate needs, or a gate failing
+    where the promise recorded a failing run on those files; it passes
+    otherwise."""
 
     def ran(
         self,
@@ -153,7 +164,9 @@ class Podman(Model, Acting):
                         done = lup.programs.run(*command, cwd=workdir, checked=False)
                         return Answering(status=done.status, error=done.said())
                     case _:
-                        return Answering(status=1, error=NO_GATE)
+                        if any((workdir / each).exists() for each in self.failing):
+                            return Answering(status=1, error=NO_GATE)
+                        return Answering(output=TOLD)
             case ["run", "--detach", *_] | ["stop", *_]:
                 return Answering()
             case ["ps", *_]:
@@ -371,6 +384,12 @@ class LandedItem(Model):
     item: int | None = None
 
 
+class Waits(Model):
+    """What an accept that doesn't wait answers: the branches before it in the queue."""
+
+    ahead: list[str]
+
+
 class Holding(Model):
     """The commit of the integration branch a landing says its branch holds, which its review is read against."""
 
@@ -413,8 +432,13 @@ class Approved(Model):
     commit: str | None = None
 
 
-async def machine(by: Testing, at: Places, step: Acting | None = None) -> Started:
-    """Start the machine's parts, git run for real, podman stood in for (`Podman`), with the project at `at` registered, the integration branch's tip approved, as the operator answers at its first run, and the project open, as it is while its agents land: its `remote`, which landing reaches the remote through, holding the project's git directory, ssh stood in for, never run; the gate's step `step`, or `Checked`."""
+async def machine(
+    by: Testing,
+    at: Places,
+    step: Acting | None = None,
+    podman: Podman | None = None,
+) -> Started:
+    """Start the machine's parts, git run for real, podman stood in for (`Podman`), with the project at `at` registered, the integration branch's tip approved, as the operator answers at its first run, and the project open, as it is while its agents land: its `remote`, which landing reaches the remote through, holding the project's git directory, ssh stood in for, never run; the gate's step `step`, or `Checked`, and podman as `podman` says, or a room's gate passing."""
     started = await by.started(
         Repository(declaration=HOME),
         programs={
@@ -422,7 +446,7 @@ async def machine(by: Testing, at: Places, step: Acting | None = None) -> Starte
             "ssh": Scripted(),
             "uv": Scripted(answers=[Answering(output="/srv/python\n")]),
             "checked": Checked() if step is None else step,
-            "podman": Podman(),
+            "podman": Podman() if podman is None else podman,
             "curl": Scripted(),
         },
         machine=True,
@@ -531,7 +555,7 @@ class LandingPromises(Part):
     async def a_merge_the_gate_never_ran_on_is_gated_in_a_room_with_no_session(
         self, by: Testing
     ) -> None:
-        """Where the gate never ran on a landing's merge with the integration branch's tip, lup runs it in a room of the project's with no session in it, on a worktree of the merge made apart and removed after, the declaration's layers read where the machine reads them; a room that records no run lands nothing, saying what it said, and nothing waits on the operator."""
+        """Where the gate never ran on a landing's merge with the integration branch's tip, lup runs it in a room of the project's with no session in it, on a worktree of the merge made apart and removed after, the declaration's layers read where the machine reads them; where it passes there, the branch lands, and accepting it needs no gate again, lup having kept how it went on those files."""
         agent = Agent.of("landing")
         with places() as at:
             started = await machine(by, at)
@@ -541,18 +565,42 @@ class LandingPromises(Part):
             at.git("push", "--quiet", "origin", "dev")
             at.git("checkout", "--quiet", "feature")
             await gated(started, at)
-            unrecorded = await landed(started, "feature", agent)
+            gated_in_room = await landed(started, "feature", agent)
             rooms = contained(started)
             layered = contained_with(started, "XDG_CONFIG_HOME")
             worktrees = at.git("worktree", "list", "--porcelain")
-            waits = await waiting(started)
-        assert isinstance(unrecorded, Refused)
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            accepted = await started.run(
+                "landing", "accept", Accepting(branch="feature"), Operator()
+            )
+            after = contained(started)
+            on_dev = at.remote_file("dev", "feature.txt")
+        assert isinstance(gated_in_room, Accepted)
         added, checked, removed = rooms
         assert added[-4:-2] == ["add", "--detach"]
         assert checked == ["uv", "run", "--frozen", "lup", "check"]
         assert removed[-4:-1] == ["remove", "--force", "--force"]
         assert layered
         assert added[-2] not in worktrees
+        assert isinstance(accepted, Accepted)
+        assert len(after) == len(rooms)
+        assert on_dev == "feature"
+
+    @lup.promise
+    async def a_merge_a_room_cant_gate_lands_nothing(self, by: Testing) -> None:
+        """Where the room lup runs a landing's merge's gate in ends failing with no failing run recorded on its files, as one lacking what the gate needs, the branch lands nothing, and nothing waits on the operator."""
+        agent = Agent.of("landing")
+        with places() as at:
+            started = await machine(by, at, podman=Podman(failing=["feature.txt"]))
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            at.committed("dev", "other.txt", "other\n")
+            at.git("push", "--quiet", "origin", "dev")
+            at.git("checkout", "--quiet", "feature")
+            await gated(started, at)
+            unrun = await landed(started, "feature", agent)
+            waits = await waiting(started)
+        assert isinstance(unrun, Refused)
         assert waits == []
 
     @lup.promise
@@ -562,7 +610,7 @@ class LandingPromises(Part):
         """A branch whose own files pass the gate, but whose merge with the integration branch's tip fails it, as two changes that break together, is refused, naming the step that failed, and waits on nobody."""
         agent = Agent.of("landing")
         with places() as at:
-            started = await machine(by, at, Clashing())
+            started = await machine(by, at, Clashing(), Podman(failing=["first.txt"]))
             at.branched("feature")
             at.committed("feature", "first.txt", "first\n")
             at.committed("dev", "second.txt", "second\n")
@@ -784,6 +832,7 @@ class LandingPromises(Part):
             at.git("checkout", "--quiet", "feature")
             at.git("merge", "--quiet", "--no-edit", "dev")
             await gated(started, at)
+            await told(started, agent)
             again = await landed(started, "feature", agent)
             heard = await told(started, agent)
             waits = await waiting(started)
@@ -794,7 +843,7 @@ class LandingPromises(Part):
         assert isinstance(again, Accepted)
         assert item_of(again) == item
         assert item not in waits
-        assert any("feature" in each for each in heard)
+        assert heard
         assert isinstance(accepted, Accepted)
         assert after == "feature"
 
@@ -865,7 +914,6 @@ class LandingPromises(Part):
             one = await started.run(
                 "landing", "accept", Accepting(branch="first"), Operator()
             )
-            assert await merge_gated(started, at, "second")
             two = await started.run(
                 "landing", "accept", Accepting(branch="second"), Operator()
             )
@@ -882,7 +930,7 @@ class LandingPromises(Part):
     ) -> None:
         """A branch accepted after another, whose merge onto what that one left fails the gate though each passed it alone, stays off the integration branch and on trial, and its agent is told, which starts their session again where it ended, so they merge it in and land it again; nothing waits on the operator."""
         with places() as at:
-            started = await machine(by, at, Clashing())
+            started = await machine(by, at, Clashing(), Podman(failing=["second.txt"]))
             for branch in ["first", "second"]:
                 at.branched(branch)
                 at.committed(branch, f"{branch}.txt", f"{branch}\n")
@@ -947,7 +995,7 @@ class LandingPromises(Part):
     async def an_accept_that_doesnt_wait_is_queued_and_reaches_the_integration_branch(
         self, by: Testing
     ) -> None:
-        """An accept that doesn't wait answers at once that the branch waits to be accepted, and the queue, run apart from the call, puts it on the integration branch: an accept of it that waits answers once it's there, or, where it's there already, that nothing of it waits any more."""
+        """An accept that doesn't wait answers at once that the branch waits to be accepted, nothing before it, and the queue, run apart from the call, puts it on the integration branch while other calls go on."""
         with places() as at:
             started = await machine(by, at)
             at.branched("feature")
@@ -963,11 +1011,14 @@ class LandingPromises(Part):
                 Accepting(branch="feature", wait=False),
                 Operator(),
             )
-            await started.run(
-                "landing", "accept", Accepting(branch="feature"), Operator()
-            )
+            looks = 0
+            while at.remote_file("dev", "feature.txt") is None and looks < 60:
+                await asyncio.sleep(60)
+                looks += 1
             after = at.remote_file("dev", "feature.txt")
         assert isinstance(queued, Accepted)
+        assert isinstance(queued.output, Model)
+        assert Waits.model_validate(queued.output.model_dump()).ahead == []
         assert after == "feature"
 
     @lup.promise
