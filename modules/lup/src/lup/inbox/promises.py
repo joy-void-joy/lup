@@ -10,7 +10,7 @@ import json
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, override
 
 from pydantic import Field
 from sqlalchemy import Column, Integer, MetaData, Table, Text, create_engine, insert
@@ -140,6 +140,35 @@ class ChangeWaits(Item):
             summary=f"the change {self.change}",
             opens=Viewing.of(Reviews.review, given, module=Reviewing.name),
             offers=[Offer.of(Reviews.accept, given, module=Reviewing.name)],
+        )
+
+
+class Declaring(Model):
+    """Whether a module's own kind of item is declared in its `Recorded`, so the inbox reads it as its class, or not, as a project's own kind is to the inbox."""
+
+    kind: Literal["declared", "undeclared"]
+
+
+class ProposalWaits(ChangeWaits):
+    """A proposed change waiting on the operator's review: a kind of the reviewing module's no module declares, as a project's own kind is to the inbox, which runs lup's code alone."""
+
+    kind: str = "reviewing:proposal"
+
+
+class StrangerWaits(ChangeWaits):
+    """A change laid out as opening another module's view than the reviewing module's own: a kind no module declares."""
+
+    kind: str = "reviewing:stranger"
+
+    @override
+    def laid(self) -> Laid:
+        """Lay it out as a fold opening on the inbox's parties."""
+        return Laid(
+            fold="body",
+            summary=f"the change {self.change}",
+            opens=Viewing(
+                module="inbox", view="parties", given={"repository": "harness"}
+            ),
         )
 
 
@@ -1360,11 +1389,12 @@ class InboxPromises(Part):
     async def a_modules_own_item_waits_until_the_module_settles_it(
         self, by: Testing
     ) -> None:
-        """An item of a module's own kind, posted for an agent, waits on the operator, laid out as its kind says, until the module settles it, and what came of it is told to the agent; the inbox's own kinds can't be posted."""
+        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent, waits on the operator, laid out as its kind says, until the module settles it, and what came of it is told to the agent, never news to the operator; the inbox's own kinds can't be posted, nor an item opening another module's view."""
         started = await by.started(reviewing())
         agent = by.any(Agent)
+        kind = by.any(Declaring).kind
         waits = Posting.of(
-            ChangeWaits,
+            ChangeWaits if kind == "declared" else ProposalWaits,
             Change(change="tidy"),
             by=agent,
             repository="harness",
@@ -1387,14 +1417,25 @@ class InboxPromises(Part):
         assert [(each.module, each.command) for each in fold.offers[1:]] == [
             ("reviewing", "accept")
         ]
+        new = (await inboxed(started)).new
         settled = Settling(repository="harness", item=number, text="accepted")
         assert isinstance(await started.serve("settle", settled, HERE), Accepted)
         assert number not in (await inboxed(started)).waiting
+        assert (await inboxed(started)).new == new
         assert any(
             each.text == "accepted" for each in (await told(started, agent)).items
         )
         question = Posting.of(Question, by=agent, repository="harness", text="may I?")
         refused = await started.serve("post", question, Machine())
+        assert isinstance(refused, Refused)
+        stranger = Posting.of(
+            StrangerWaits,
+            Change(change="tidy"),
+            by=agent,
+            repository="harness",
+            text="it waits elsewhere",
+        )
+        refused = await started.serve("post", stranger, Machine())
         assert isinstance(refused, Refused)
 
     @lup.promise

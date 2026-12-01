@@ -2,6 +2,8 @@
 
 Each describes a module as it's built: what it's for, how to use it, and the reasons that aren't obvious. What lup is meant to be is `DESIGN.md`.
 
+`lup docs <package>` shows a package's page, read from its code: what the package says it's for, then everything it offers, each by its docstring's first line. `lup docs lup` lists lup's packages, and `lup docs docs documenting-a-package` says how a page is written.
+
 - `field-notes.md`: what was measured or read from a runtime's source, with its version and date.
 
 Each module's doc is in its directory:
@@ -21,7 +23,7 @@ Each module's doc is in its directory:
 - `modules/lup/src/lup/core/command_line/README.md`: the command line, `lup <module> <name>`, the answerer its calls go through, and a project's own command.
 - `modules/lup/src/lup/core/setup/README.md`: setting a repository up for lup, `lup init` and `lup new`, and what they write.
 - `modules/lup/src/lup/core/lifecycle/README.md`: lup's machine started, stopped, restarted and read: `lup start`, `lup stop`, `lup restart` and `lup status`.
-- `modules/lup/src/lup/core/store/README.md`: the store, the records modules keep their state as, and the database keeping them.
+- `modules/lup/src/lup/core/store/README.md`: the store, the records modules keep their state as, the database keeping them, and the door every module keeps and reads them through (`lup.store`).
 - `modules/lup/src/lup/inbox/README.md`: the inbox, parties, concerns and piles, what's said between them, and where each stands.
 - `modules/lup/src/lup/transcripts/README.md`: transcripts, every session's record read where the runtimes keep it, indexed with what the operator said through lup, and searched.
 - `modules/lup/src/lup/core/runtimes/README.md`: the runtimes lup holds sessions on, behind one interface, and reading each one's records of its conversations as lup's model of one.

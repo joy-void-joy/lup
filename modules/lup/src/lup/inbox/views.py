@@ -22,6 +22,7 @@ from lup.core.shell.blocks import (
     Offer,
     Referred,
     Span,
+    Ticking,
     Viewing,
 )
 from lup.core.shell.kinds import Offering
@@ -354,6 +355,8 @@ def item_blocks(
         ]
     )
     first = next(iter(item.words().strip().splitlines()), "") if nested else ""
+    # How long it's waited on the operator, where it waits; else how long ago it came.
+    ticking = Ticking(since=item.at, said="waiting {}" if waits else "{} ago")
     return [
         Fold(
             id=f"item-{item.number}",
@@ -384,6 +387,11 @@ def item_blocks(
                     else []
                 ),
                 *([] if named is None else [Span(text=f"on @{named}", tone="muted")]),
+                Span(
+                    text=ticking.saying(inbox.now()),
+                    tone="muted",
+                    ticking=ticking,
+                ),
             ],
             standing="waiting" if waits else "new" if new else None,
             offers=offers,

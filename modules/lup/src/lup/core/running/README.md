@@ -10,7 +10,7 @@ A declaration is code, so it's loaded where running a branch's code is harmless,
 
 What a part holds says where it runs (`PartPlan.apart`):
 - **holding nothing,** it runs with every other such part in the project's own container, from the project's running commit;
-- **holding a secret, the machine, what only approved code may, or being the whole machine's** (`shared`), it runs apart, from a commit the operator approved: a container of its own, with what it holds alone, or the machine itself. A shared part runs once on the machine, from the home repository, and serves every project.
+- **holding a secret, the machine, what only approved code may, or being the whole machine's** (`shared`), it runs apart, from a commit the operator approved: a container of its own, with what it holds alone, or the machine itself. A shared part runs once on the machine, from the home repository, and serves every project; every part holding the store's database (`store`) runs in one, the store's, sharing it.
 
 The files are what loading the declaration imported, which an approval may point at; what it approves is the commit whole, its diff read from git's objects on the machine (`lup/machine/README.md`, *Approvals*).
 
