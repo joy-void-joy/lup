@@ -44,7 +44,6 @@ class Done(Model):
 
     root: Path
     declaration: Path
-    ignored: bool
     dependency: str
     module: Path | None = None
     missing: list[Missing] = []
@@ -155,28 +154,8 @@ class SetupPromises(Part):
             assert added(started.ran("uv")) == []
 
     @lup.promise
-    async def init_ignores_the_local_layer_once(self, by: Testing) -> None:
-        """`lup init` leaves one line ignoring the repository's local layer in its `.gitignore`, adding it only where none was there, and keeps every line that was."""
-        had = by.any(bool)
-        ended = by.any(bool)
-        ignoring = "/lup_project.local.py"
-        before = "build/" + (f"\n{ignoring}" if had else "") + ("\n" if ended else "")
-        with repository() as root:
-            (root / ".gitignore").write_text(before)
-            started = await by.started(Project(), programs=standing())
-            answered = await started.run(
-                "core", "init", {"directory": str(root)}, Operator()
-            )
-            assert isinstance(answered, Accepted)
-            done = Done.model_validate_json(answered.answer())
-            lines = (root / ".gitignore").read_text().splitlines()
-            assert lines.count(ignoring) == 1
-            assert "build/" in lines
-            assert done.ignored == (not had)
-
-    @lup.promise
     async def init_writes_nothing_where_uv_refuses_the_core(self, by: Testing) -> None:
-        """`lup init` where uv can't add lup's core to the project refuses, writing neither its declaration nor its gitignore line."""
+        """`lup init` where uv can't add lup's core to the project refuses, writing no declaration."""
         with repository() as root:
             refusing = Scripted(
                 answers=[

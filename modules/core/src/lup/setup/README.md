@@ -13,8 +13,6 @@ Each takes everything as arguments, where it's typed unless `--directory` says o
 In the worktree of a repository (`RepositoryLayout.located`, git finding its root from the directory):
 1. **lup's core, as the project's dependency,** added by `uv add`, never by editing its `pyproject.toml`, locked and synced into no environment (`--no-sync`): uv would otherwise sync the one `UV_PROJECT_ENVIRONMENT` names, which, under `uv run`, is the environment `lup` runs in, not the project's, whose first `uv run` makes its own; where it has none, `uv init --bare` writes one first, holding nothing else, so nothing lands among the project's own files. It's added first, since uv may refuse it (a project on an older Python), and then nothing else is written.
 2. **Its declaration,** `lup_project.py` at the root, or the file `[tool.lup]` names, binding lup's default modules (`Project()`). A declaration already there is never overwritten: `init` refuses, writing nothing.
-3. **The line ignoring its local layer** (`/lup_project.local.py`, named after the declaration) in `.gitignore`, added only where no line there names it.
-
 It makes no module of the project's own.
 
 Until lup's releases are published (#23), the dependency is the core from GitHub at the commit of the lup running `init`: the commit an install from git records (`direct_url.json`, PEP 610), or, where the core is installed from a directory, as lup's own workspace installs it, that checkout's `HEAD`, which git gives. An install from an index records no commit, and `init` refuses.
@@ -40,4 +38,4 @@ Which demo templates `new` offers beside this skeleton is open, with room left f
 
 ## Promises
 
-`promises.py`, through the harness, each in a temporary directory, git and uv stood in for: `init` writes a declaration that loads and resolves to lup's defaults, and adds the core pinned to a commit; never overwrites a declaration; leaves one gitignore line for the local layer; writes nothing where uv refuses the core; says which optional programs are missing; `new` makes a project whose every Python file compiles and TOML file reads, whose declaration loads and selects its own module, a member of its workspace; a name `new` can't take, and a missing git or uv, refuse with nothing run or written.
+`promises.py`, through the harness, each in a temporary directory, git and uv stood in for: `init` writes a declaration that loads and resolves to lup's defaults, and adds the core pinned to a commit; never overwrites a declaration; writes nothing where uv refuses the core; says which optional programs are missing; `new` makes a project whose every Python file compiles and TOML file reads, whose declaration loads and selects its own module, a member of its workspace; a name `new` can't take, and a missing git or uv, refuse with nothing run or written.

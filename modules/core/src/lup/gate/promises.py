@@ -41,8 +41,6 @@ if TYPE_CHECKING:
 
 LAID_OUT = "laid = 'out'\n"
 """What a Python file holds once ruff's formatter, as the promises stand it in, has laid it out."""
-LOCAL = "lup_project.local.py"
-"""The repository's own layer of the declaration, which its `.gitignore` ignores."""
 
 
 class Checking(Model):
@@ -59,11 +57,11 @@ class Worktree(Model):
     root: Path
 
     def python(self) -> list[Path]:
-        """List the Python files of the worktree, outside its git directory, but the local layer, which git ignores."""
+        """List the Python files of the worktree, outside its git directory."""
         return sorted(
             each
             for each in self.root.rglob("*.py")
-            if ".git" not in each.relative_to(self.root).parts and each.name != LOCAL
+            if ".git" not in each.relative_to(self.root).parts
         )
 
 
@@ -126,7 +124,7 @@ def formatting() -> Project:
 
 @contextmanager
 def worktree(*, laid_out: bool = True) -> Generator[Worktree]:
-    """Make a scratch repository in a temporary directory, its one commit holding a Python file, laid out where `laid_out`, and a `.gitignore` ignoring the local layer."""
+    """Make a scratch repository in a temporary directory, its one commit holding a Python file, laid out where `laid_out`."""
     with tempfile.TemporaryDirectory() as scratch:
         git = RealGit()
         root = git.made(Path(scratch) / "project")
@@ -134,7 +132,6 @@ def worktree(*, laid_out: bool = True) -> Generator[Worktree]:
             root,
             {
                 "main.py": LAID_OUT if laid_out else "laid='out'\n",
-                ".gitignore": f"/{LOCAL}\n",
                 "docs/README.md": "the project\n",
             },
         )
@@ -186,7 +183,7 @@ class GatePromises(Part):
 
     @lup.promise
     async def a_pass_runs_nothing_again_on_the_same_files(self, by: Testing) -> None:
-        """Once the gate passed on a worktree's files, checking the same files again runs no step, unless it's asked to run again; a file changed, or the repository's own layer of the declaration changed, runs every step."""
+        """Once the gate passed on a worktree's files, checking the same files again runs no step, unless it's asked to run again; a file changed runs every step."""
         with worktree() as at:
             started = await by.started(formatting(), programs=standing(at))
             asking = Checking(directory=at.root)
@@ -204,12 +201,10 @@ class GatePromises(Part):
             first = await stepped(asking)
             same = await stepped(asking)
             again = await stepped(asking.model_copy(update={"again": True}))
-            (at.root / LOCAL).write_text("project = None\n")
-            layered = await stepped(asking)
             (at.root / "other.py").write_text(LAID_OUT)
             changed = await stepped(asking)
         assert same == []
-        assert all("ruff" in each for each in [first, again, layered, changed])
+        assert all("ruff" in each for each in [first, again, changed])
 
     @lup.promise
     async def a_fix_runs_before_any_step_checks(self, by: Testing) -> None:

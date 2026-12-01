@@ -142,7 +142,11 @@ def read(repository: RepositoryLayout, machine: MachineLayout) -> Declared:
     """
     found = [
         each
-        for each in [repository.declaration, machine.layer, repository.local]
+        for each in [
+            repository.declaration,
+            machine.layer,
+            machine.local(repository.main.name, repository.declaration),
+        ]
         if each.is_file()
     ]
     project = Project()

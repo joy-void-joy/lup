@@ -20,7 +20,6 @@ from pydantic import TypeAdapter
 import lup
 from lup.code_rules import Defer, changed_deferrals
 from lup.command_line.filled import Repository
-from lup.declaration.layout import local_layer
 from lup.doors.done import Done
 from lup.doors.door import RefusedError
 from lup.doors.parties import Agent, Codebase, Operator
@@ -477,9 +476,10 @@ class Landings(Part, machine=True, shared=True):
                 )
                 raise RefusedError(message)
             tree = await git.tree(tip)
-            main = opening.common if await git.bare() else opening.common.parent
-            local = local_layer(main, opening.declaration)
-            run = passed(GateLayout(common=opening.common), keyed(tree, local))
+            run = passed(
+                GateLayout(common=opening.common),
+                keyed(tree, opening.repository, opening.declaration),
+            )
             if run is None:
                 message = (
                     f"the gate hasn't passed on {landing.branch}'s files at {tip}: commit "
@@ -885,11 +885,9 @@ class Landings(Part, machine=True, shared=True):
         landed = trial.landing(naming.branch)
         opening = await Projects.registered(Asking(project=naming.repository))
         git = self.repository(opening)
-        main = opening.common if await git.bare() else opening.common.parent
-        local = local_layer(main, opening.declaration)
         run = last(
             GateLayout(common=opening.common),
-            keyed(await git.tree(landed.tip), local),
+            keyed(await git.tree(landed.tip), opening.repository, opening.declaration),
         )
         before = {str(each.path): each for each in await git.held(landed.onto)}
         after = {str(each.path): each for each in await git.held(landed.tip)}
