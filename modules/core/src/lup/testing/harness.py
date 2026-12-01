@@ -116,7 +116,7 @@ class Repository(Model):
     declaration: str | None = None
     """Its declaration's file; none for a repository that declares nothing."""
     local: str | None = None
-    """Its own local layer, which git ignores."""
+    """Its own local layer, which lup keeps beside the machine's."""
     machine: str | None = None
     """The machine's layer, for every repository on it."""
 

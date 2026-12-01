@@ -8,6 +8,8 @@ Python, for real, where its container would start it: what fails there is
 Python's finding its modules, which no stand-in shows.
 """
 
+import asyncio
+import csv
 import hashlib
 import json
 import os
@@ -61,6 +63,10 @@ class Planned(Model):
     """Commands of the operator's that `lup` answers where it's typed."""
     commands: list[str] = []
     """Commands of the operator's carried to where the part runs."""
+    verbs: list[str] = []
+    """Commands of the operator's and an agent's carried to where the part
+    runs, each offered under a verb of its own name, which its module
+    declares."""
 
     def plan(self) -> JsonValue:
         """Return it as a plan says it, as JSON: promises read lup's plan only through what crosses."""
@@ -77,6 +83,15 @@ class Planned(Model):
             *(
                 {"door": "command", "name": name, "parties": ["Operator"]}
                 for name in self.commands
+            ),
+            *(
+                {
+                    "door": "command",
+                    "name": name,
+                    "parties": ["Operator", "Agent"],
+                    "verb": name,
+                }
+                for name in self.verbs
             ),
         ]
         return {
@@ -96,12 +111,22 @@ class Planned(Model):
 
 
 def plan_of(*parts: Planned) -> JsonValue:
-    """Return a project's plan holding `parts`, as JSON."""
+    """Return a project's plan holding `parts`, as JSON: their modules, each by its name, declaring each verb their commands are offered under."""
     return {
         "format": 1,
+        "modules": [
+            {"name": name} for name in dict.fromkeys(each.module for each in parts)
+        ],
         "parts": [each.plan() for each in parts],
         "tools": [],
         "files": [],
+        "looks": {
+            "verbs": [
+                {"module": each.module, "kind": {"name": verb, "says": f"{verb} it."}}
+                for each in parts
+                for verb in each.verbs
+            ]
+        },
     }
 
 
@@ -157,6 +182,31 @@ class Asked(Model):
             "network": self.network,
             "gpu": self.gpu,
         }
+
+
+class Hiding(Model):
+    """What a container a promise starts hides, inside a directory it mounts: a file, a directory, a path that isn't there, and a link, each named among the paths it hides or not."""
+
+    file: bool = False
+    directory: bool = False
+    missing: bool = False
+    link: bool = False
+    writable: bool = False
+    """Whether the directory holding them is mounted read-write."""
+
+    def made(self, place: Path) -> dict[str, Path]:
+        """Make in `place` what may be hidden, each by its kind: a file holding something, a directory holding a file, a link to the file; and return each kind's path asked hidden."""
+        (place / "secret.env").write_text("TOKEN=t\n")
+        (place / ".venv").mkdir()
+        (place / ".venv" / "pyvenv.cfg").write_text("home = /usr\n")
+        (place / "link.env").symlink_to(place / "secret.env")
+        kinds = {
+            "file": (self.file, place / "secret.env"),
+            "directory": (self.directory, place / ".venv"),
+            "missing": (self.missing, place / "gone.env"),
+            "link": (self.link, place / "link.env"),
+        }
+        return {kind: path for kind, (asked, path) in kinds.items() if asked}
 
 
 class Unpinned(Model):
@@ -254,6 +304,41 @@ def acted(started: Started) -> list[list[str]]:
 def podman_ran(started: Started, verb: str) -> list[list[str]]:
     """Return the arguments of each run of podman the machine's parts asked for whose first is `verb`."""
     return [each for each in started.ran("podman") if each and each[0] == verb]
+
+
+def covered_as_asked(command: list[str], place: Path, hidden: dict[str, Path]) -> None:
+    """Check podman's arguments `command` cover each path `hidden` names by its kind, inside `place`, mounted before them: a file by an empty file, a directory by an empty directory, each read-only and none of `place`'s own; a missing one by nothing."""
+    mounts = [
+        next(csv.reader([each.removeprefix("--mount=")]))
+        for each in command
+        if each.startswith("--mount=")
+    ]
+    destinations = [
+        each.removeprefix("destination=")
+        for mount in mounts
+        for each in mount
+        if each.startswith("destination=")
+    ]
+    for kind, path in hidden.items():
+        covering = [mount for mount in mounts if f"destination={path}" in mount]
+        if kind == "missing":
+            assert covering == []
+            continue
+        [mount] = covering
+        assert "ro=true" in mount
+        [source] = [
+            Path(each.removeprefix("source="))
+            for each in mount
+            if each.startswith("source=")
+        ]
+        assert not source.is_relative_to(place)
+        if kind == "file":
+            assert source.is_file()
+            assert source.stat().st_size == 0
+        else:
+            assert source.is_dir()
+            assert not any(source.iterdir())
+        assert destinations.index(str(path)) > destinations.index(str(place))
 
 
 class HostingPromises(Part):
@@ -366,6 +451,38 @@ class HostingPromises(Part):
         refused = await started.serve("started", spec, Machine())
         assert isinstance(refused, Refused)
         assert acted(started) == []
+
+    @lup.promise
+    async def a_hidden_path_is_covered_by_an_empty_one_read_only(
+        self, by: Testing
+    ) -> None:
+        """A path a container hides, inside a directory it mounts, is covered as it is when it starts: a file by an empty file, a directory by an empty directory, each read-only and mounted after what holds it, so it reads as empty and a write fails; one that isn't there is left alone, since podman would make it; a link is refused, podman never running, since it would follow it."""
+        hiding, asked = by.any(Hiding), by.any(Asked)
+        with tempfile.TemporaryDirectory(prefix="lup-hiding-") as directory:
+            place = await asyncio.to_thread(Path(directory).resolve)
+            hidden = await asyncio.to_thread(hiding.made, place)
+            binds: list[JsonValue] = [
+                {"source": str(place), "read_only": not hiding.writable}
+            ]
+            paths: list[JsonValue] = [str(each) for each in hidden.values()]
+            spec: dict[str, JsonValue] = {
+                **asked.spec(),
+                "binds": binds,
+                "hidden": paths,
+            }
+            started = await by.started(
+                lup.testing.Repository(declaration=HOME),
+                programs={"podman": PODMAN},
+                machine=True,
+            )
+            run = await started.serve("started", spec, Machine())
+            if hiding.link:
+                assert isinstance(run, Refused)
+                assert acted(started) == []
+                return
+            assert isinstance(run, Accepted), run
+            [command] = podman_ran(started, "run")
+            await asyncio.to_thread(covered_as_asked, command, place, hidden)
 
     @lup.promise
     async def podman_failing_is_a_refusal_saying_why(self, by: Testing) -> None:
@@ -1304,6 +1421,34 @@ class ProjectsPromises(Part):
             "offered", {"directory": "/srv/elsewhere"}, Machine()
         )
         assert isinstance(stranger, Refused)
+
+    @lup.promise
+    async def a_room_is_offered_the_verbs_its_project_declares(
+        self, by: Testing
+    ) -> None:
+        """A session's room asking what it may call is offered the verbs its project's modules declare, and those modules, so `lup <verb>` typed there reaches the command offered under it, as `lup check` does, and help names each module."""
+        started = await by.started(
+            lup.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        plan = plan_of(Planned(module="notes", part="Notes", verbs=["pin"]))
+        await placed(started, "harmon", plan, ["notes.Notes"])
+        made = await started.serve("directory", {"container": "room"}, Machine())
+        assert isinstance(made, Accepted)
+        room: str = json.loads(made.answer())["path"]
+        seating: JsonValue = {
+            "repository": "harmon",
+            "session": by.any(str),
+            "container": "room",
+            "directory": room,
+        }
+        await started.serve("seated", seating, Machine())
+        offered = await started.serve("offered", {"directory": room}, Machine())
+        assert isinstance(offered, Accepted)
+        offer = json.loads(offered.answer())["plan"]
+        assert "pin" in [each["kind"]["name"] for each in offer["looks"]["verbs"]]
+        assert "notes" in [each["name"] for each in offer["modules"]]
 
     @lup.promise
     async def a_restart_cuts_no_call(self, by: Testing) -> None:

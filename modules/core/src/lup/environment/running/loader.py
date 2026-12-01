@@ -44,10 +44,11 @@ from lup.doors.door import Accepted, RefusedError
 from lup.doors.parties import Machine, Operator
 from lup.environment.declaration import load, resolve
 from lup.environment.running.calling import Calling
-from lup.environment.running.moving import moved, unmoved
+from lup.environment.running.moving import Moving
 from lup.environment.running.programs import Local
 from lup.errors import LupError
 from lup.hosting.approvals import Approved, Question
+from lup.hosting.carrying import Carrying
 from lup.hosting.module import Hosting
 from lup.hosting.projects import Opening
 from lup.hosting.trees import Diffed, Exported
@@ -55,7 +56,7 @@ from lup.programs import awaited, detached
 from lup.programs.git import Git
 from lup.running.wire import Answered, CommandCalled, Declined, Host
 from lup.types import Model
-lazy from lup.environment.doors import Running
+lazy from lup.environment.doors import Running, Serves
 lazy from lup.programs import Apart
 
 
@@ -84,10 +85,13 @@ class Places(Model):
         )
 
     def socket(self) -> Path:
-        """Return the operator's socket, which `Carrying` makes in its directory of sockets, under the machine's runtime place."""
-        return (
-            self.runtime / "hosting.Carrying" / "sockets" / "operator" / "calling.sock"
-        )
+        """Return the operator's socket, which `Carrying` makes in its directory of sockets, under the directory the machine's runtime place gives it, named as a plan names a part, so renaming its module moves both.
+
+        >>> Places(state=Path("/s"), data=Path("/d"), runtime=Path("/r")).socket()
+        PosixPath('/r/machine.Carrying/sockets/operator/calling.sock')
+        """
+        carrying = Serves(module=Hosting(), part=Carrying).named()
+        return self.runtime / carrying / "sockets" / "operator" / "calling.sock"
 
     def log(self) -> Path:
         """Return where the machine's output goes, appended."""
@@ -196,7 +200,7 @@ class Loader(Model):
         socket = self.places.socket()
         if await answering(socket):
             return socket
-        moved(self.places.state / "data")
+        Moving(state=self.places.state).moved()
         home = home_of(self.machine)
         hosted = self.installed() if home is None else await self.approved(home)
         return await self.started(hosted)
@@ -260,7 +264,7 @@ class Loader(Model):
         """
         if not self.interactive or not layout.declaration.is_file():
             return None
-        if unmoved(self.places.state / "data"):
+        if Moving(state=self.places.state).unmoved():
             return (
                 "the machine running keeps its data under the names its parts had "
                 "before: stop it, and the next `lup` moves that and starts it again"
@@ -374,15 +378,17 @@ class Loader(Model):
         )
 
     async def started(self, hosted: Hosted) -> Path:
-        """Start the machine `hosted` says, detached, and return its socket once it answers; where it doesn't within `within`, stop it and start the last that came up again.
+        """Start the machine `hosted` says, detached, and return its socket once it answers; where it doesn't within `within`, stop it and start the last that came up again, what the failed start moved renamed back first (`Moving.undone`).
 
         Raise `LoaderError` where neither answers.
         """
         apart = await self.spawned(hosted)
         socket = self.places.socket()
+        moving = Moving(state=self.places.state)
         if await self.up(socket):
             came = Came(commit=hosted.commit, pid=apart.process.pid)
             self.places.record().write_bytes(came.model_dump_json().encode())
+            moving.settled()
             return socket
         apart.end(timedelta(seconds=10))
         before = self.last()
@@ -392,10 +398,12 @@ class Loader(Model):
                 f"is in {self.places.log()}"
             )
             raise LoaderError(message)
+        back = moving.undone()
+        undone = f"; what it moved is back under {', '.join(back)}" if back else ""
         sys.stderr.write(
             f"lup: the machine at {hosted.commit} didn't answer within "
-            f"{self.within}, so the one at {before.commit} runs again; what it "
-            f"said is in {self.places.log()}\n"
+            f"{self.within}, so the one at {before.commit} runs again{undone}; "
+            f"what it said is in {self.places.log()}\n"
         )
         if before.commit is None:
             return await self.started(self.installed())

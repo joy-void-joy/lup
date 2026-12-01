@@ -8,7 +8,6 @@ from lup.inbox.said import (
     Answering,
     AskSaid,
     Awaited,
-    Awaiting,
     Clearing,
     ConcernOf,
     ConcernSaid,
@@ -39,6 +38,7 @@ from lup.inbox.said import (
     Told,
     Untelling,
     Untold,
+    WaitSaid,
     WithdrawSaid,
 )
 
@@ -46,7 +46,6 @@ __all__ = [
     "Answering",
     "AskSaid",
     "Awaited",
-    "Awaiting",
     "Clearing",
     "ConcernOf",
     "ConcernSaid",
@@ -82,5 +81,6 @@ __all__ = [
     "Told",
     "Untelling",
     "Untold",
+    "WaitSaid",
     "WithdrawSaid",
 ]

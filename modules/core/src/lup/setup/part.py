@@ -79,9 +79,6 @@ class SetUp(Done):
     """The worktree's root."""
     declaration: Path
     """The declaration written."""
-    ignored: bool
-    """Whether the line ignoring the repository's local layer was added to
-    `.gitignore`; false where a line there ignored it already."""
     dependency: str
     """The requirement the project depends on lup's core by, which uv added."""
     module: Path | None = None
@@ -154,9 +151,8 @@ class Setup(Part):
     async def init(self, initializing: Initializing, by: Operator) -> SetUp:
         """Set up the repository you're in for lup.
 
-        It writes its declaration of lup's default modules and the gitignore
-        line for its local layer, and adds lup's core as its dependency,
-        through uv. Refuse where git or uv is missing, where the directory is in no git
+        It writes its declaration of lup's default modules, and adds lup's core
+        as its dependency, through uv. Refuse where git or uv is missing, where the directory is in no git
         worktree, or where a declaration is there already, which it never
         overwrites: nothing is written then.
         """
@@ -242,7 +238,7 @@ class Setup(Part):
         )
 
     async def prepared(self, layout: RepositoryLayout, own: Skeleton | None) -> SetUp:
-        """Write what `init` writes in `layout`'s worktree: lup's core as its dependency, first, where uv can refuse it, then its declaration, selecting `own` where given, and the line ignoring its local layer."""
+        """Write what `init` writes in `layout`'s worktree: lup's core as its dependency, first, where uv can refuse it, then its declaration, selecting `own` where given."""
         root = layout.root
         dependency = await self.pinned()
         begun = False
@@ -265,18 +261,9 @@ class Setup(Part):
                 layout.pyproject.unlink(missing_ok=True)
             self.succeeded(added, "uv add")
         layout.declaration.write_text(declared(own))
-        ignoring = f"/{layout.local.name}"
-        ignore = root / ".gitignore"
-        kept = ignore.read_text() if ignore.exists() else ""
-        lines = [each.strip() for each in kept.splitlines()]
-        ignored = ignoring not in lines and layout.local.name not in lines
-        if ignored:
-            ended = kept if not kept or kept.endswith("\n") else f"{kept}\n"
-            ignore.write_text(f"{ended}{ignoring}\n")
         return SetUp(
             root=root,
             declaration=layout.declaration,
-            ignored=ignored,
             dependency=dependency,
             missing=[
                 Missing(name=each.name, why=each.why) for each in await self.wanting()

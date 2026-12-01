@@ -35,7 +35,7 @@ from lup.environment.running.container import (
     declined,
     listening,
 )
-from lup.environment.running.moving import moved
+from lup.environment.running.moving import Moving
 from lup.environment.running.planning import plan_of
 from lup.environment.settings import LupSettings
 from lup.environment.shell.hosted import Served, started
@@ -52,7 +52,6 @@ from lup.hosting.carrying import (
 )
 from lup.hosting.containers import Clearing, ContainerError, imported
 from lup.hosting.projects import Resumed, Resuming, Shared, Sharing
-from lup.running.plan import Plan
 from lup.running.wire import (
     Answered,
     Asking,
@@ -222,8 +221,8 @@ class Inward(MutableModel, Carrier, arbitrary_types_allowed=True):
 def homed(host: Host) -> Project:
     """Return the home repository's declaration with the machine's layer over it, as the operator's own settings say it (`~/.config/lup/lup_project.local.py`): what `Private.values` among them, which no room mounts, sets for every project.
 
-    The home repository's own local layer isn't read: it sits in the git
-    directory rooms write, and the machine runs what it loads.
+    The home repository's own local layer isn't read: the machine's layer is
+    the operator's word on what the machine runs.
     """
     project = load(host.root / host.declaration)
     layer = MachineLayout(configuration=LupSettings().xdg_config_home).layer
@@ -274,7 +273,7 @@ async def hosted(host: Host, runs: Runs | None, *, limit: int = 16 * 2**20) -> N
     """
     inward = Inward(limit=limit)
     contained = shutil.which("podman") is not None
-    moved(host.state / "data")
+    Moving(state=host.state).moved()
     running = await hosted_parts(host, runs, inward, contained=contained)
     carrying = next(
         (each.made for each in running.made if isinstance(each.made, Carrying)), None
@@ -298,7 +297,7 @@ async def hosted(host: Host, runs: Runs | None, *, limit: int = 16 * 2**20) -> N
         for each in hosting.parts
         if (each.holds.machine or each.holds.shared) and each.named() not in unrun
     ]
-    carrying.hosted = Plan(parts=machine, tools=hosting.tools)
+    carrying.hosted = hosting.model_copy(update={"parts": machine})
     dashboard: Served | None = None
     try:
         dashboard = await started(

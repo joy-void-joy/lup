@@ -84,7 +84,7 @@ A repository's declaration is read with layers over it (`lup.environment.declara
 1. lup's default modules;
 2. the repository's declaration, at its worktree's root: `lup_project.py`, unless `[tool.lup]`'s `declaration` in its `pyproject.toml` names another;
 3. the machine's layer, `$XDG_CONFIG_HOME/lup/lup_project.local.py`, for every repository on this machine;
-4. the repository's own local layer, named after its declaration (`lup_project.local.py`), in its main worktree (a clone's root, or a bare repository's own directory), so every worktree shares it. Git ignores it. lup finds a worktree's root and its main worktree through git's companion (`lup.declaration.layout`: `RepositoryLayout.found`, through a part's own `git` where it's given one, which a promise stands in for).
+4. the repository's own local layer, named after its declaration, beside the machine's under the repository's name, as lup names it after its main worktree: `$XDG_CONFIG_HOME/lup/repositories/lup-next.git/lup_declaration.local.py` (`MachineLayout.local`). Every worktree shares it, and no room writes it: a room writes the whole repository, and the operator's own `lup` loads a layer as code, for `lup check` and every command it answers where it's typed. lup finds a worktree's root and its main worktree through git's companion (`lup.declaration.layout`: `RepositoryLayout.found`, through a part's own `git` where it's given one, which a promise stands in for).
 
 So the most specific wins: a repository's own setting over the machine's, the machine's over what the repository commits. Each layer is optional, a repository with no declaration running on lup's defaults; one that's there and doesn't load fails the read, never left out without a word.
 

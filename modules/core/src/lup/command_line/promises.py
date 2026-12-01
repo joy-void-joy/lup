@@ -416,6 +416,15 @@ class CommandLinePromises(Part):
             assert about in refused.raised().about
 
     @lup.promise
+    async def an_offering_names_the_party_its_command_takes(self, by: Testing) -> None:
+        """A command a module offers on another module's block is offered on the party its model takes, in its one field typed as one; a command taking none, or not given a verb, is refused as the offering is made."""
+        del by
+        with raises(lup.DoorError):
+            lup.Offering.of(Recounting.recount)
+        with raises(lup.DoorError):
+            lup.Offering.of(Jotting.jot_down)
+
+    @lup.promise
     async def tools_are_typed_under_tool(self, by: Testing) -> None:
         """A tool is typed under `tool`, by whoever may call it, never at the top level nor under its module's name."""
         started = await by.started(jotting())

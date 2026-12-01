@@ -6,7 +6,9 @@ commit, and only the machine's own parts may call it (`Machine`). Every
 container it starts is walled the same way, whatever asked for it (`walls`): the
 operator's uid inside, so what it writes is theirs; every capability dropped and
 no privileges gained; a limit on processes; `--init`, reaping what exits;
-removed when it ends; no image fetched by a short name. What a container that
+removed when it ends; no image fetched by a short name. A path a container
+hides is covered read-only by an empty file or directory of the part's own
+(`covering`). What a container that
 runs on prints goes to a file of its own, capped in size, where nothing else
 writes; one run to its end keeps nothing, its caller reading what it prints.
 These are the second lup's room's walls, measured with rootless podman 6.1
@@ -17,6 +19,7 @@ which a room kept nothing of.
 import csv
 import hashlib
 import io
+import stat
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -33,7 +36,7 @@ from tenacity import (
 import lup
 from lup.doors.door import RefusedError
 from lup.doors.parties import Machine
-from lup.doors.parts import Finished, Part, Program
+from lup.doors.parts import Data, Finished, Part, Program
 from lup.running.plan import Name
 from lup.types import Model
 
@@ -111,7 +114,10 @@ class Spec(Model):
     workdir: Path
     binds: list[Bind] = []
     hidden: list[Path] = []
-    """Paths inside a bind hidden behind an empty directory held in memory."""
+    """Paths in the container hidden from it, each inside one of its binds:
+    covered read-only, as it starts, by an empty file or an empty directory of
+    the machine's own, as what the bind mounts there is then
+    (`Containers.covering`)."""
     env: dict[str, str] = {}
     network: Literal["host", "private"] = "host"
     """The machine's network, as rooms share it, or one of its own."""
@@ -187,10 +193,6 @@ def command_of(spec: Spec, walls: Walls, *, detached: bool = True) -> list[str]:
         )
         for each in spec.binds
     ]
-    hidden = [
-        "--mount=" + mount_option(["type=tmpfs", f"destination={each}", "notmpcopyup"])
-        for each in spec.hidden
-    ]
     logged = (
         ["--log-driver=none"]
         if spec.output is None
@@ -213,7 +215,6 @@ def command_of(spec: Spec, walls: Walls, *, detached: bool = True) -> list[str]:
         *(["--device=nvidia.com/gpu=all"] if spec.gpu else []),
         *(f"--env={name}={value}" for name, value in spec.env.items()),
         *binds,
-        *hidden,
         spec.image.tag(),
         *spec.command,
     ]
@@ -269,6 +270,9 @@ class Containers(Part, machine=True, shared=True):
         install="https://podman.io/docs/installation",
     )
     walls: Walls = Field(default_factory=Walls)
+    empty: Data
+    """An empty file and an empty directory of its own, which no container
+    mounts but read-only: what covers each path a container hides."""
     attempts: int = 3
     """How many times an image is built before its call is refused: a build
     fetching packages fails at times for the network alone, as Arch's archive
@@ -354,15 +358,70 @@ class Containers(Part, machine=True, shared=True):
             )
             raise ContainerError(message)
 
+    def covering(self, spec: Spec) -> list[Bind]:
+        """Return what hides each of `spec`'s hidden paths, as what its bind mounts there is as the container starts: a file covered read-only by this part's empty file, a directory by its empty directory, so it reads as empty, a write to it fails and it can't be removed or moved; nothing for a path that isn't there, which podman would make on the machine, owned by a subordinate uid.
+
+        Each is looked at on the machine through the deepest of the
+        container's binds holding it. Listed after the container's own mounts,
+        as podman mounts them in order. Raise `ContainerError` where a path is
+        in none of its binds, is a link or something other than a file or a
+        directory, or is reached through a link below its bind, which podman
+        would follow to place the mount.
+        """
+        file = self.empty.path / "file"
+        directory = self.empty.path / "directory"
+        file.touch()
+        directory.mkdir(exist_ok=True)
+
+        def covered(path: Path) -> Bind | None:
+            holding = [
+                each for each in spec.binds if path.is_relative_to(each.destination())
+            ]
+            if not holding:
+                message = (
+                    f"{spec.name} would hide {path}, which none of its mounts holds"
+                )
+                raise ContainerError(message)
+            bind = max(holding, key=lambda each: len(each.destination().parts))
+            machine = bind.source / path.relative_to(bind.destination())
+            if machine.parent.resolve() != machine.parent:
+                message = (
+                    f"{spec.name} would hide {path}, reached through a link: lup "
+                    "hides a path only as it is"
+                )
+                raise ContainerError(message)
+            try:
+                seen = machine.lstat()
+            except FileNotFoundError:
+                return None
+            if stat.S_ISDIR(seen.st_mode):
+                return Bind(source=directory, target=path)
+            if stat.S_ISREG(seen.st_mode):
+                return Bind(source=file, target=path)
+            message = (
+                f"{spec.name} would hide {path}, which is neither a file nor a "
+                "directory: podman would follow a link to wherever it points"
+            )
+            raise ContainerError(message)
+
+        return [bind for each in spec.hidden if (bind := covered(each)) is not None]
+
+    def hiding(self, spec: Spec) -> Spec:
+        """Return `spec` walled as every container is (`walled`), each path it hides covered by a mount after its own (`covering`).
+
+        Raise `ContainerError` where it can't be.
+        """
+        self.walled(spec)
+        return spec.model_copy(update={"binds": [*spec.binds, *self.covering(spec)]})
+
     @lup.service
     async def started(self, spec: Spec, by: Machine) -> Run:
-        """Start `spec`'s container, detached, behind the walls every container stands behind, and say how.
+        """Start `spec`'s container, detached, behind the walls every container stands behind, each path it hides covered, and say how.
 
         Raise `ContainerError` where podman fails to.
         """
         del by
-        self.walled(spec)
-        command = command_of(spec, self.walls)
+        command = command_of(self.hiding(spec), self.walls)
         ran = await self.podman.ran(*command)
         if ran.status != 0:
             message = (
@@ -375,13 +434,12 @@ class Containers(Part, machine=True, shared=True):
 
     @lup.service
     async def ran(self, once: Once, by: Machine) -> Finished:
-        """Run `once`'s container to its end, behind the same walls, what it's given on its input, and say how it ended, as a declaration is planned.
+        """Run `once`'s container to its end, behind the same walls, each path it hides covered, what it's given on its input, and say how it ended, as a declaration is planned.
 
         Raise `ContainerError` where podman itself fails (status 125).
         """
         del by
-        self.walled(once.spec)
-        command = command_of(once.spec, self.walls, detached=False)
+        command = command_of(self.hiding(once.spec), self.walls, detached=False)
         finished = await self.podman.ran(*command, given=once.given)
         if finished.status == 125:
             message = f"podman couldn't run {once.spec.name}: {finished.said()}"

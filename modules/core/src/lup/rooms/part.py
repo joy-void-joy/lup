@@ -2,7 +2,8 @@
 
 A room is the standard machine and the packages the project's modules declare
 (`Packages`), built once per definition; the repository it works in, read-write,
-its git `config` and `hooks/` read-only; the session's own files lup writes,
+its git `config` and `hooks/` read-only, the files that hold its secrets and
+each worktree's environment hidden (`hiding.py`); the session's own files lup writes,
 read-only, and its runtime's own directory and home, on disk; the history its
 project's rooms share and its account's login, kept where the second lup keeps
 them; the newest CLI of every runtime lup holds sessions on, so a session on
@@ -14,11 +15,12 @@ sockets, the machine's and its holder's (`README.md` here).
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import override
+from typing import ClassVar, Literal, override
 
 from pydantic import Field
 
 import lup
+from lup.doors.done import Done
 from lup.doors.door import RefusedError
 from lup.doors.parties import Machine
 from lup.doors.parts import Data, Part, Program
@@ -26,8 +28,11 @@ from lup.hosting.carrying import Carrying, Naming
 from lup.hosting.containers import Bind, Containers, Image, Named, Once, Spec, imported
 from lup.programs.git.running import Git
 from lup.remote.rooms import configured, launcher
+from lup.rooms.environments import launcher as placing
+from lup.rooms.hiding import Found, Search, hidden
 from lup.rooms.layout import InRoom, Kept, digest
 from lup.rooms.packages import Package
+from lup.rooms.secret_files import SecretFile, standard
 from lup.running.plan import Name
 from lup.running.wire import Start
 from lup.runtimes.known import known, named
@@ -51,6 +56,10 @@ class RoomFor(Model):
     account: str = "default"
     packages: list[Package] = []
     """What the project's modules add to the standard machine."""
+    secret_files: list[SecretFile] = Field(default_factory=standard)
+    """The files its project keeps secrets in, which the room hides where its
+    git objects don't hold their content: lup's own names where none are
+    given."""
     declaration: Path = Path("lup_project.py")
     """The project's declaration, relative to its root, which the room's own
     parts are made from, at the worktree."""
@@ -83,12 +92,51 @@ class Worktree(Model):
     branch: str
 
 
+type Why = Literal[
+    "a secret's name, its content not in git",
+    "a secret's name, too large to read",
+    "a secret's name, in a repository nested in this one",
+    "a secret's name, git unable to say what it holds",
+    "lup couldn't look in it",
+]
+"""Why a room hides a path."""
+
+
+class Hidden(Done):
+    """A file or directory hidden from a session's room as it started, reading as empty there, and why."""
+
+    line: ClassVar[str] = "hid {path} from the room: {why}"
+    path: Path
+    why: Why
+
+    @classmethod
+    def found(cls, found: Found) -> list[Hidden]:
+        """Return each file and directory `found` hides, a worktree's environment left out, which every room hides."""
+
+        def why(path: Path) -> Why:
+            if path in found.large:
+                return "a secret's name, too large to read"
+            if path in found.nested:
+                return "a secret's name, in a repository nested in this one"
+            if path in found.unchecked:
+                return "a secret's name, git unable to say what it holds"
+            return "a secret's name, its content not in git"
+
+        return [
+            *(cls(path=each, why=why(each)) for each in found.files),
+            *(cls(path=each, why="lup couldn't look in it") for each in found.unlisted),
+        ]
+
+
 class Roomed(Model):
-    """A session's room as it started: its container, its directory of sockets on the machine, and the command its terminal would run."""
+    """A session's room as it started: its container, its directory of sockets on the machine, and what it hides of the repository."""
 
     container: str
     sockets: Path
     """Its directory of sockets on the machine, mounted at `/run/lup` in it."""
+    hidden: list[Hidden] = []
+    """The files with a secret's name and the directories lup couldn't look in
+    that it hides, each worktree's environment left out."""
 
 
 class Base(Model):
@@ -112,6 +160,15 @@ class Base(Model):
             "rm -rf /var/cache/pacman/pkg/*",
         ]
         return f"FROM {self.image}\nRUN " + " \\\n    && ".join(steps) + "\n"
+
+
+def mounted(common: Path) -> Path:
+    """Return the directory a room of the repository whose common git directory is `common` mounts whole: a clone's root, which holds its `.git`, or a bare repository's own directory; each holds every worktree lup makes, under its git directory's `tree/`.
+
+    >>> mounted(Path("/src/app/.git")), mounted(Path("/src/lup.git"))
+    (PosixPath('/src/app'), PosixPath('/src/lup.git'))
+    """
+    return common.parent if common.name == ".git" else common
 
 
 def made(base: Path, *names: str) -> Path:
@@ -248,6 +305,11 @@ class Rooms(Part, machine=True, shared=True):
         helper = helping / "git-remote-lup"
         helper.write_text(launcher(python))
         helper.chmod(0o755)
+        rooms = made(self.rooms.path, digest(room.common))
+        environments = made(rooms, "environments", room.session)
+        uv = helping / "uv"
+        uv.write_text(placing(python, environments, self.inside.uv))
+        uv.chmod(0o755)
         await configured(
             Git.pinned(room.common, through=self.git), files / "gitconfig", self.git
         )
@@ -259,14 +321,21 @@ class Rooms(Part, machine=True, shared=True):
         container = f"lup-{room.repository}-{room.session}"
         sockets = (await Carrying.directory(Naming(container=container))).path
         interpreters = await self.interpreters()
+        found = await hidden(
+            Search(secret_files=room.secret_files),
+            mounted(room.common),
+            Git.pinned(room.common, through=self.git),
+        )
         spec = self.spec(
             room,
             container=container,
+            rooms=rooms,
             placed=placed,
             env=prepared.env,
             clis=clis,
             sockets=sockets,
             interpreters=interpreters,
+            hiding=[*found.files, *found.unlisted, *found.environments],
         )
         serving = (
             []
@@ -316,7 +385,7 @@ class Rooms(Part, machine=True, shared=True):
             }
         )
         await Containers.started(started)
-        return Roomed(container=container, sockets=sockets)
+        return Roomed(container=container, sockets=sockets, hidden=Hidden.found(found))
 
     @lup.service
     async def worktree(self, making: WorktreeFor, by: Machine) -> Worktree:
@@ -335,7 +404,7 @@ class Rooms(Part, machine=True, shared=True):
             project=making.repository,
         )
         await Containers.built(image)
-        tree = making.common.parent if making.common.name == ".git" else making.common
+        tree = mounted(making.common)
         path = making.common / "tree" / making.name
         hooks = making.common / "hooks"
         hooks.mkdir(exist_ok=True)
@@ -448,13 +517,15 @@ class Rooms(Part, machine=True, shared=True):
         room: RoomFor,
         *,
         container: str,
+        rooms: Path,
         placed: Placed,
         env: dict[str, str],
         clis: dict[str, Fetched],
         sockets: Path,
         interpreters: Path,
+        hiding: list[Path],
     ) -> Spec:
-        """Return a session's room, its runtime's command to come: the repository read-write, its git `config` and `hooks/` read-only, lup's own files, homes and CLIs, its variables.
+        """Return a session's room, its runtime's command to come: the repository read-write, its git `config` and `hooks/` read-only, its project's rooms' own directory `rooms` read-write, lup's own files, homes and CLIs, its variables.
 
         The machine's own lup is mounted whole, read-only at its own paths:
         its environment, and every directory it imports its code from beside
@@ -463,11 +534,9 @@ class Rooms(Part, machine=True, shared=True):
         program, its hooks and its tool server can't import `lup`, and the
         room ends as it starts.
         """
-        tree = room.common.parent if room.common.name == ".git" else room.common
+        tree = mounted(room.common)
         hooks = room.common / "hooks"
         hooks.mkdir(exist_ok=True)
-        rooms = made(self.rooms.path, digest(room.common))
-        environment = made(rooms, "environments", room.session)
         cache = made(rooms, "cache")
         lup_environment = Path(sys.prefix)
         binds = [
@@ -509,7 +578,7 @@ class Rooms(Part, machine=True, shared=True):
             command=[],
             workdir=room.worktree,
             binds=binds,
-            hidden=[room.worktree / ".venv"],
+            hidden=hiding,
             env={
                 "HOME": str(placed.home),
                 "PATH": path,
@@ -518,7 +587,6 @@ class Rooms(Part, machine=True, shared=True):
                 "GIT_CONFIG_GLOBAL": str(placed.session / "gitconfig"),
                 "LUP_SESSION": room.session,
                 "UV_CACHE_DIR": str(cache),
-                "UV_PROJECT_ENVIRONMENT": str(environment),
                 "UV_PYTHON_DOWNLOADS": "never",
                 "UV_PYTHON_INSTALL_DIR": str(interpreters),
                 **env,

@@ -300,6 +300,29 @@ class GitPromises(lup.Part):
                 ]
 
     @lup.promise
+    async def a_store_says_which_objects_it_holds(self, by: Testing) -> None:
+        """A store says which of the ids it's asked it holds, in the order asked: a committed file's, as its content hashes, and not the id of content it never held, in either object format."""
+        format_ = "sha256" if by.any(bool) else "sha1"
+        content = by.any(bytes)
+        with scratch() as root:
+            clone = root / "clone"
+            clone.mkdir()
+            GIT.git("init", "--quiet", f"--object-format={format_}", ".", cwd=clone)
+            GIT.committed(clone, {"held.env": "TOKEN=committed\n"})
+            held = lup.programs.git.object_id(
+                "blob", 16, [b"TOKEN=committed\n"], format_
+            )
+            never = lup.programs.git.object_id(
+                "blob", len(content) + 6, [b"never ", content], format_
+            )
+            store = lup.programs.git.Git.pinned(clone / ".git")
+
+            async def holding() -> list[str]:
+                return await store.holding([never, held, never])
+
+            assert looped(holding) == [held]
+
+    @lup.promise
     async def a_graft_doesnt_change_a_history(self, by: Testing) -> None:
         """Whether a commit's history holds another is read from the commits themselves, whatever graft a room plants to say otherwise."""
         with scratch() as root:

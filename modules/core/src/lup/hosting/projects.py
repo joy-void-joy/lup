@@ -17,7 +17,6 @@ what it synced and kept before, and code running in one container never writes
 what another imports or reads what another keeps.
 """
 
-import os
 from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar
@@ -1019,19 +1018,18 @@ class Projects(Part, machine=True, shared=True):
         first `header` bytes, the line a key begins with.
         """
 
+        def keyed(path: Path) -> bool:
+            """Say whether `path` is a file holding a private key, by its first line alone, as OpenSSH, PEM and PuTTY begin one: the key itself is never read."""
+            if path.is_symlink() or not path.is_file():
+                return False
+            with path.open("rb") as file:
+                first = file.readline(header)
+            return b"PRIVATE KEY-----" in first or first.startswith(
+                b"PuTTY-User-Key-File-"
+            )
+
         def lending(lent: Lent | None) -> list[Bind]:
-            """Return what binds into the container what `lent` lends: the project's git directory, read-write but its `config` and `hooks/`, as a room has it; and the SSH agent's socket, with the operator's `~/.ssh` read-only, each file in it holding a private key hidden behind an empty one, listed after what they hide, as podman mounts them in order."""
-
-            def keyed(path: Path) -> bool:
-                """Say whether `path` is a file holding a private key, by its first line alone, as OpenSSH, PEM and PuTTY begin one: the key itself is never read."""
-                if path.is_symlink() or not path.is_file():
-                    return False
-                with path.open("rb") as file:
-                    first = file.readline(header)
-                return b"PRIVATE KEY-----" in first or first.startswith(
-                    b"PuTTY-User-Key-File-"
-                )
-
+            """Return what binds into the container what `lent` lends: the project's git directory, read-write but its `config` and `hooks/`, as a room has it; and the SSH agent's socket, with the operator's `~/.ssh` read-only, whose private keys it hides (`keys`)."""
             binds: list[Bind] = []
             if lent is not None and lent.git is not None:
                 hooks = lent.git / "hooks"
@@ -1050,15 +1048,17 @@ class Projects(Part, machine=True, shared=True):
                     Bind(source=lent.ssh.socket.resolve(), target=lent.ssh.socket)
                 ]
                 if ssh.is_dir():
-                    binds += [
-                        Bind(source=ssh.resolve(), target=ssh),
-                        *(
-                            Bind(source=Path(os.devnull), target=each)
-                            for each in sorted(ssh.rglob("*"))
-                            if keyed(each)
-                        ),
-                    ]
+                    binds += [Bind(source=ssh.resolve(), target=ssh)]
             return binds
+
+        def keys(lent: Lent | None) -> list[Path]:
+            """Return each file in the operator's `~/.ssh` that `lent` lends holding a private key, which the container hides: ssh finds a key by the `.pub` beside where it was, and signs through the agent."""
+            if lent is None or lent.ssh is None:
+                return []
+            ssh = lent.ssh.home / ".ssh"
+            if not ssh.is_dir():
+                return []
+            return [each for each in sorted(ssh.rglob("*")) if keyed(each)]
 
         opening = source.opening
         name = self.container(source, part)
@@ -1094,6 +1094,7 @@ class Projects(Part, machine=True, shared=True):
             update={
                 "image": image,
                 "binds": [*spec.binds, *lending(lent)],
+                "hidden": [*spec.hidden, *keys(lent)],
                 "env": {
                     **spec.env,
                     **(

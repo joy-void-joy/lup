@@ -211,8 +211,15 @@ class Sourced extends Parser {
     }
 }
 
-/** The text's language: its sources read as Markdown, each in a tree of its own, the rest of the text plain. */
-const language = new Language(own, new Sourced(), [], "sources");
+/**
+ * Return a language for one editor's text: its sources read as Markdown, each in a tree of its own, the rest of the
+ * text plain. Each editor has its own, since what its parser keeps from one parse to the next is that editor's: kept
+ * by a parser every editor shared, the outline's parse dropped the document's, whose next parse then read again
+ * incrementally what it should have reused whole, which the Markdown parser fails on where a source has gaps.
+ */
+function language(): Language {
+    return new Language(own, new Sourced(), [], "sources");
+}
 
 /** Return the indentation `text`, a line, begins with: its spaces and tabs before anything else. */
 function indentationOf(text: string): string {
@@ -795,5 +802,5 @@ export function bindIndenting(): void {
 
 /** Return the editor's Markdown: its sources, their language and highlighting, what's shown of them, vim's cursor kept off what's hidden, and a comment's lines and lists written as neovim's Markdown writes them. */
 export function markdown(): Extension {
-    return [sources, language.extension, syntaxHighlighting(classHighlighter), syntaxHighlighting(marked), shown, offHidden, breaking, shifting];
+    return [sources, language().extension, syntaxHighlighting(classHighlighter), syntaxHighlighting(marked), shown, offHidden, breaking, shifting];
 }

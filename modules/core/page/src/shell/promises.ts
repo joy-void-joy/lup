@@ -9,7 +9,7 @@ import fc from "fast-check";
 import { expect, test } from "vitest";
 
 import type { Block, Blocks, Fold, Line, Markdown, Offer, Viewing } from "../generated/read";
-import { every, foldKind, nodeAt, offsetOf, section } from "../document/tree";
+import { every, foldKind, nodeAt, offsetOf, section, textOf, type Node } from "../document/tree";
 import { blocks, fold } from "../testing/blocks";
 import { press } from "../testing/keys";
 import { Memory, looks } from "../testing/memory";
@@ -27,7 +27,16 @@ bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))])
 const root: Viewing = { module: "notes", view: "pile", given: { pile: "p" } };
 
 /** What can happen to the shell: the operator's keys, each as vim names it, or a view answering again. */
-type Event = { readonly keys: readonly string[] } | { readonly answer: Blocks };
+type Event =
+    | { readonly keys: readonly string[] }
+    | { readonly answer: Blocks }
+    /** The view answering again with what it answered, a block arriving in it at `at`, as an agent's new item does. */
+    | { readonly arriving: { readonly at: number; readonly block: Block } };
+
+/** Say whether `event` is a view answering again, rather than the operator's keys. */
+function answering(event: Event): boolean {
+    return !("keys" in event);
+}
 
 /** The fold kinds the shell's runs lay their folds out in: a module's, and one of the core's. */
 const kinds = ["note", "body"];
@@ -87,6 +96,12 @@ interface Seen extends ShellState {
     readonly outlined: readonly { readonly key: string; readonly under: string | null; readonly open: boolean }[];
     /** Whether vim's cursor rests on a mark the Markdown hides, where its line shows a character it could rest on instead. */
     readonly onHidden: boolean;
+    /** Each node of the document by its key: its text, and whether it shows, under no closed fold. */
+    readonly texts: Readonly<Record<string, { readonly text: string; readonly shows: boolean }>>;
+    /** Where the cursor is from the start of the innermost node holding it. */
+    readonly offset: number;
+    /** The keys of the nodes holding the cursor, the innermost first. */
+    readonly around: readonly string[];
 }
 
 /** Say whether `shell`'s cursor rests on a mark the Markdown hides, where its line shows a character it could rest on instead. */
@@ -136,7 +151,23 @@ function seen(shell: Shell, memory: Memory): Seen {
                   const holder = node.parent?.block?.block === "fold" ? node.parent.block.id : null;
                   return [{ key: node.block.id, under: holder, open: outline.isOpen(node) }];
               });
-    return { ...shell.state(), folds, margin, tree: shell.document.text(), outside, drafted, outlined, onHidden: restsOnHidden(shell) };
+    const head = shell.view.state.selection.main.head;
+    const shows = (node: Node): boolean => {
+        for (let at = node.parent; at !== null; at = at.parent) {
+            if (foldKind(at) !== null && !shell.isOpen(at)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const texts = Object.fromEntries(every(shell.document.root).map((node) => [node.key, { text: textOf(node), shows: shows(node) }]));
+    const innermost = nodeAt(shell.document.root, head);
+    const offset = head - offsetOf(innermost);
+    const around: string[] = [];
+    for (let at: Node | null = innermost; at !== null; at = at.parent) {
+        around.push(at.key);
+    }
+    return { ...shell.state(), folds, margin, tree: shell.document.text(), outside, drafted, outlined, onHidden: restsOnHidden(shell), texts, offset, around };
 }
 
 const shell: Machine<Running, Seen, Event> = {
@@ -153,12 +184,22 @@ const shell: Machine<Running, Seen, Event> = {
     events: fc.oneof(
         { weight: 4, arbitrary: keys.map((typed): Event => ({ keys: typed })) },
         { weight: 1, arbitrary: blocks(1, kinds).map((content): Event => ({ answer: answer(content) })) },
+        {
+            weight: 1,
+            arbitrary: fc
+                .record({ at: fc.nat({ max: 5 }), made: blocks(1, kinds).filter((made) => made.length > 0) })
+                .map(({ at, made }): Event => ({ arriving: { at, block: made[0] as Block } })),
+        },
     ),
     async apply(running, event) {
         if ("keys" in event) {
             await press(running.shell, event.keys);
-        } else {
+        } else if ("answer" in event) {
             running.memory.set(root, event.answer);
+        } else {
+            const now = running.memory.answer(root)?.blocks ?? [];
+            const block = { ...event.arriving.block, id: `arrived-${now.length}` };
+            running.memory.set(root, answer([...now.slice(0, event.arriving.at), block, ...now.slice(event.arriving.at)]));
         }
     },
     state(running) {
@@ -178,7 +219,7 @@ law(shell, "The cursor never leaves insert mode unless the operator leaves it, a
 });
 
 law(shell, "A view answering again leaves open what the operator opened and closed what they closed, of the folds it still shows as the same kind", (step) => {
-    if (!("answer" in step.event)) {
+    if (!answering(step.event)) {
         return true;
     }
     const kindBefore = new Map(step.before.folds.map((fold) => [fold.key, fold.kind]));
@@ -238,7 +279,7 @@ law(shell, "za, zo or zc on what's chosen opens or closes every fold chosen alik
 });
 
 law(shell, "What's chosen changes only as the operator chooses, acts on it or leaves it with Esc, and a view answering again drops only what it no longer shows", (step) => {
-    if ("answer" in step.event) {
+    if (!("keys" in step.event)) {
         const shown = new Set(step.after.folds.map((fold) => fold.key));
         return JSON.stringify(step.after.chosen) === JSON.stringify(step.before.chosen.filter((key) => shown.has(key)));
     }
@@ -249,11 +290,24 @@ law(shell, "What's chosen changes only as the operator chooses, acts on it or le
 
 law(shell, "The editor's text is always the document's, whatever the operator types and however views answer", (step) => step.after.text === step.after.tree);
 
-law(shell, "The operator's keys change nothing but comments: what the views answered reads the same around them", (step) => "answer" in step.event || step.before.outside === step.after.outside);
+law(shell, "A view answering again leaves the cursor in what it was in, where that still shows, and on the same character of it, where it reads as it did", (step) => {
+    if (!answering(step.event)) {
+        return true;
+    }
+    const was = step.before.at;
+    const still = step.after.texts[was];
+    if (still === undefined || !still.shows) {
+        return true;
+    }
+    const unchanged = still.text === step.before.texts[was]?.text;
+    return step.after.around.includes(was) && (!unchanged || step.after.at !== was || step.after.offset === step.before.offset);
+});
+
+law(shell, "The operator's keys change nothing but comments: what the views answered reads the same around them", (step) => answering(step.event) || step.before.outside === step.after.outside);
 
 law(shell, "In Normal mode, vim's cursor never rests on a mark the Markdown hides, where its line shows a character to rest on", (step) => step.after.mode !== "normal" || !step.after.onHidden);
 
-law(shell, "Insert mode is only ever in a comment, one opened where the operator went into it outside one", (step) => step.after.mode !== "insert" || "answer" in step.event || step.after.writing !== null);
+law(shell, "Insert mode is only ever in a comment, one opened where the operator went into it outside one", (step) => step.after.mode !== "insert" || answering(step.event) || step.after.writing !== null);
 
 law(shell, "Out of insert mode, every comment shown says something, and the draft holds what it says", (step) => {
     if (step.after.mode === "insert") {
@@ -263,7 +317,7 @@ law(shell, "Out of insert mode, every comment shown says something, and the draf
 });
 
 law(shell, "A view answering again leaves what each comment it still shows says as it was", (step) => {
-    if (!("answer" in step.event)) {
+    if (!answering(step.event)) {
         return true;
     }
     return Object.entries(step.after.comments).every(([key, text]) => step.before.comments[key] === undefined || step.before.comments[key] === text);
@@ -1057,6 +1111,50 @@ scenario("Once Space is pressed the line of keys lists each key that may follow 
         expect(after.at(-1)).toEqual({ keys: "Esc", does: "cancel" });
         await press(opened, ["<Esc>"]);
         expect(keysHere(opened)).toEqual(before);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+/** A file's change, of path `path`, from `before` to `after`, closed under its header. */
+function diffOf(path: string, before: string, after: string): Block {
+    return {
+        block: "diff",
+        id: path,
+        version: null,
+        offers: [],
+        reaches: null,
+        sighted: null,
+        standing: null,
+        aside: [],
+        path,
+        before: { kind: "text", text: before },
+        after: { kind: "text", text: after },
+        says: [],
+        marks: [],
+        open: false,
+    } as Block;
+}
+
+scenario("A file's added and removed lines are drawn as such, and ]f and ]c go to the next file and the next change, ]c opening the file", async (by) => {
+    const kept = by.any(fc.constantFrom("same", "kept line"));
+    const first = diffOf("a.py", `${kept}\nold\n`, `${kept}\nnew\n`);
+    const second = diffOf("b.py", "", "added\n");
+    const { shell: opened, parent } = shellOn([lineOf("top", "the review"), first, second]);
+    try {
+        opened.go(0);
+        await press(opened, ["]", "f"]);
+        expect(nodeAt(opened.document.root, opened.view.state.selection.main.head).key).toBe("root/a.py");
+        expect(opened.isOpen(opened.document.node("root/a.py") ?? opened.document.root)).toBe(false);
+        await press(opened, ["]", "c"]);
+        expect(opened.isOpen(opened.document.node("root/a.py") ?? opened.document.root)).toBe(true);
+        const head = opened.view.state.selection.main.head;
+        expect(opened.view.state.doc.lineAt(head).text.trim()).toBe("old");
+        const drawn = [...parent.querySelectorAll(".lup-removed, .lup-added")].map((line) => `${line.classList.contains("lup-added") ? "+" : "-"}${(line.textContent ?? "").trim()}`);
+        expect(drawn).toEqual(["-old", "+new"]);
+        await press(opened, ["]", "c"]);
+        expect(nodeAt(opened.document.root, opened.view.state.selection.main.head).key).toBe("root/b.py");
     } finally {
         opened.destroy();
         parent.remove();

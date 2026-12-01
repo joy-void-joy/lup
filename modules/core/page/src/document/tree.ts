@@ -93,7 +93,8 @@ export function counted(count: number, one: string): string {
     return `${count} ${one}${count === 1 ? "" : "s"}`;
 }
 
-function linesOf(text: string): string[] {
+/** Return a file's lines, as a `Code` block shows them: none for an empty file, and no line after its last line break. */
+export function linesOf(text: string): string[] {
     if (text === "") {
         return [];
     }
