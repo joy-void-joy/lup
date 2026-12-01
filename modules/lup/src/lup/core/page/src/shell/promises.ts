@@ -22,6 +22,7 @@ import { bindVim, verbBindings, vimBindings } from "./keymap";
 import { hiddenOn } from "./markdown";
 import { beside, cursorFolds, type Beside } from "./margin";
 import { Shell, type ShellState } from "./shell";
+import { ticked } from "./ticking";
 
 bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))]);
 
@@ -551,6 +552,15 @@ scenario("Space s on a comment sends it to the party chosen in the window among 
         opened.destroy();
         parent.remove();
     }
+});
+
+scenario("A span that ticks says, when it's drawn, the time since its moment in whole seconds, minutes, hours or days, or its first minute's words where it has them", (by) => {
+    const since = Date.parse("2026-12-01T09:00:00Z");
+    const seconds = by.any(fc.integer({ min: 0, max: 30 * 86400 }));
+    const first = by.any(fc.constantFrom(null, "just in"));
+    const [size, unit] = ([[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]] as const).find(([each]) => seconds >= each) ?? [1, "s"];
+    const said = ticked({ since: new Date(since).toISOString(), said: "waiting {}", first }, since + seconds * 1000);
+    expect(said).toBe(seconds < 60 && first !== null ? first : `waiting ${Math.floor(seconds / size)}${unit}`);
 });
 
 test("Every modal the page draws is the window: no module but its own draws a panel, a dialog or an overlay", () => {
