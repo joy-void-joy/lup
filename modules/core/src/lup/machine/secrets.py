@@ -13,6 +13,7 @@ from pydantic import Field, TypeAdapter
 from pydantic_settings import EnvSettingsSource
 
 import lup
+from lup.core.command_line.asking import Hidden
 from lup.core.command_line.filled import Repository
 from lup.core.doors.done import Done
 from lup.core.doors.parties import Machine, Operator
@@ -41,7 +42,9 @@ class Keeping(Model):
     """A secret of a repository's the operator gives, to keep under its name."""
 
     name: str
-    value: str = Field(repr=False)
+    value: Hidden = Field(repr=False)
+    """Its value: asked hidden at a terminal, or read from standard input, never
+    typed on the command line, where the shell's history and `ps` keep it."""
     repository: Repository
 
 

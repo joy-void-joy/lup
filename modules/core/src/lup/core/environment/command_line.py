@@ -25,6 +25,7 @@ from pydantic import TypeAdapter
 from pydantic_settings import DotEnvSettingsSource, EnvSettingsSource
 
 from lup.core.command_line.answering import Answerer, Here, Offered
+from lup.core.command_line.asking import Questioning
 from lup.core.command_line.filled import TypedIn
 from lup.core.command_line.printing import Saying, note, refuse
 from lup.core.declaration.errors import ProjectError
@@ -192,8 +193,13 @@ def ran(
     """Run the command line called `name` on `words` over `answerer`, the methods of the module named `top` typed at its top level, printing what it prints, stop what it started in this process, and end with its status.
 
     It's typed where `typed_in` says, which fills each field marked so that's
-    left out (`lup.core.command_line.filled`).
+    left out (`lup.core.command_line.filled`). Where it's at a terminal, both ways,
+    a field marked to be asked that's left out is asked there
+    (`lup.core.command_line.asking`); where standard input is piped, a hidden one is
+    read from it.
     """
+    terminal = sys.stdin.isatty() and sys.stdout.isatty()
+    typing = typed_in.model_copy(update={"piped": not sys.stdin.isatty()})
 
     async def running() -> int:
         try:
@@ -203,8 +209,9 @@ def ran(
                 name,
                 sys.stdout,
                 sys.stderr,
-                typed_in=typed_in,
+                typed_in=typing,
                 top=top,
+                asker=Questioning() if terminal else None,
             )
         finally:
             await answerer.stopped()

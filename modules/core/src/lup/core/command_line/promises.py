@@ -9,7 +9,7 @@ how it ended, never the words of its help or of a refusal (`README.md` here,
 
 import json
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import Field
 
@@ -33,7 +33,7 @@ from lup import (
     Verb,
     Verbs,
 )
-from lup.core.testing import Accepted, Started, Testing, TypedIn, raises
+from lup.core.testing import Accepted, Answers, Started, Testing, TypedIn, raises
 from lup.inbox import Inboxed, Nothing
 lazy from lup import Core
 
@@ -114,6 +114,31 @@ class Typing(Model):
     """Another repository, which `-r` names."""
 
 
+class Noting(Model):
+    """A note to keep, each field asked at a terminal where it's left out."""
+
+    title: Annotated[str, lup.Ask("What's it about?", hint="a few words")]
+    shade: Annotated[
+        Literal["dark", "light"],
+        lup.Ask("Which shade?", choices={"dark": "for nights", "light": "for days"}),
+    ] = "dark"
+    tags: Annotated[
+        list[Literal["work", "home"]],
+        lup.Ask("Which tags?", when={"shade": "light"}),
+    ] = []
+    code: lup.Hidden = ""
+    """Its code, hidden."""
+
+
+class Noted(Done):
+    """A note kept."""
+
+    line: ClassVar[str] = "noted {title}"
+    title: str
+    shade: str
+    tags: list[str]
+
+
 class Jotting(Part):
     """Jots, made by the operator or an agent, cleared by the operator alone."""
 
@@ -134,6 +159,11 @@ class Jotting(Part):
     async def post(self, posting: Posting, by: Operator) -> Posting:
         """Post a jot to a repository's board."""
         return posting
+
+    @lup.command
+    async def note(self, noting: Noting, by: Agent | Operator) -> Noted:
+        """Keep a note, asked for what's left out at a terminal."""
+        return Noted(title=noting.title, shade=noting.shade, tags=list(noting.tags))
 
     @lup.tool(reads=True)
     async def count(self, _asking: Asking) -> Count:
@@ -425,6 +455,43 @@ class CommandLinePromises(Part):
             lup.Offering.of(Recounting.recount)
         with raises(lup.DoorError):
             lup.Offering.of(Jotting.jot_down)
+
+    @lup.promise
+    async def what_words_leave_out_is_asked_at_a_terminal(self, by: Testing) -> None:
+        """Where someone at a terminal can answer, each field left out that's marked to be asked is asked in its model's order, by its question, but one asked only after an answer another field wasn't given; the call carries the answers. Typed in full, nothing is asked. With nobody to ask, as an agent's or a script's typing, a field the command needs is refused as the words are read, and nothing runs."""
+        light = by.any(bool)
+        started = await by.started(jotting())
+        answers = Answers(
+            answers={
+                "What's it about?": "milk",
+                "Which shade?": "light" if light else "dark",
+                "Which tags?": ["home"],
+                "Its code, hidden.": "1234",
+            }
+        )
+        asked = await started.typed(["jot", "note"], Operator(), answers=answers)
+        assert asked.status == 0, asked.error
+        questions = [each.question for each in answers.asked_questions]
+        expected = [
+            "What's it about?",
+            "Which shade?",
+            *(["Which tags?"] if light else []),
+            "Its code, hidden.",
+        ]
+        assert questions == expected
+        assert asked.call is not None
+        noted = Noting.model_validate(asked.call.given)
+        assert noted.title == "milk"
+        assert noted.tags == (["home"] if light else [])
+        whole = Answers()
+        typed = await started.typed(
+            ["jot", "note", "--json", "--shade=dark", "milk"], Operator(), answers=whole
+        )
+        assert typed.status == 0, typed.error
+        assert not whole.asked_questions
+        nobody = await started.typed(["jot", "note"], by.any(Agent))
+        assert nobody.call is None
+        assert nobody.status != 0
 
     @lup.promise
     async def tools_are_typed_under_tool(self, by: Testing) -> None:

@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import BaseModel, Field, JsonValue, SerializeAsAny
 
 from lup.core.command_line.answering import Answerer, Here, Offered, Typed
+from lup.core.command_line.asking import Answers
 from lup.core.command_line.filled import TypedIn
 from lup.core.declaration.module import Module
 from lup.core.doors.door import Accepted, Refused
@@ -436,6 +437,7 @@ class Started(Model, arbitrary_types_allowed=True):
         *,
         here: Started | None = None,
         typed_in: TypedIn | None = None,
+        answers: Answers | None = None,
     ) -> Typed:
         """Type `words` on the command line, `lup`, as `by` does in their terminal or their room, and say what it did: what it printed and how it ended, what the help it showed listed, and the call it made.
 
@@ -456,14 +458,21 @@ class Started(Model, arbitrary_types_allowed=True):
         harnessed = Harnessed(started=self, by=by, offering=command)
         top = CORE if command is None else next(iter(command), None)
         if here is None:
-            return await line.typed(words, harnessed, "lup", typed_in=typing, top=top)
+            return await line.typed(
+                words, harnessed, "lup", typed_in=typing, top=top, asker=answers
+            )
         worktree = here
 
         def made(party: Caller) -> Answerer:
             return Harnessed(started=worktree, by=party, offering=command)
 
         return await line.typed(
-            words, Here(through=harnessed, here=made), "lup", typed_in=typing, top=top
+            words,
+            Here(through=harnessed, here=made),
+            "lup",
+            typed_in=typing,
+            top=top,
+            asker=answers,
         )
 
 

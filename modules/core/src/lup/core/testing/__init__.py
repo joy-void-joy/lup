@@ -10,6 +10,7 @@ promise door, `lup.promise`. Checking promises is the environment's
 """
 
 from lup.core.command_line.answering import Typed
+from lup.core.command_line.asking import Answers
 from lup.core.command_line.filled import TypedIn
 from lup.core.doors.door import Accepted, Refused, Rejection
 from lup.core.doors.events import Heeded
@@ -62,6 +63,7 @@ __all__ = [
     "Acting",
     "Answered",
     "Answering",
+    "Answers",
     "Broken",
     "BrokenInvariantError",
     "Call",

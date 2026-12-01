@@ -32,6 +32,10 @@ dependencies = [
     # block's source lines: `Private` finds an inbox item's number where
     # Markdown reads prose, never in code (`lup/private/README.md`).
     "markdown-it-py>=4",
+    # lup's one library for asking at a terminal, vite-style: a list to pick
+    # from, checkboxes, text with a hint, hidden input, for a field a command
+    # declares with `lup.Ask` (`lup/core/command_line/README.md`, *Asking*).
+    "questionary>=2",
 ]
 
 [project.optional-dependencies]
