@@ -25,7 +25,7 @@ class ShellRoom(Module):
       headless Chromium never sees.
     - The gate's `page` step installs the page's packages from its lockfile,
       generates its types from what it reads of the core, type-checks it, checks
-      its promises and builds it (`modules/core/src/lup/core/page/package.json`, `gate`).
+      its promises and builds it (`modules/lup/src/lup/core/page/package.json`, `gate`).
     """
 
     name = "shell-room"
@@ -53,7 +53,7 @@ class ShellRoom(Module):
             command=[
                 "pnpm",
                 "--dir",
-                "modules/core/src/lup/core/page",
+                "modules/lup/src/lup/core/page",
                 "run",
                 "--silent",
                 "gate",

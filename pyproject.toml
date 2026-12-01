@@ -4,7 +4,7 @@ version = "0.0.0"
 requires-python = ">=3.15"
 # Each module of lup's own is a member of the workspace, installed here so the
 # gate checks them together, with what checking their promises needs.
-dependencies = ["lup-core[environment,dashboard]"]
+dependencies = ["lup-agents[environment,dashboard]"]
 
 [dependency-groups]
 dev = [
@@ -30,7 +30,7 @@ exclude-newer = "3 days"
 members = ["modules/*"]
 
 [tool.uv.sources]
-lup-core = { workspace = true }
+lup-agents = { workspace = true }
 lup-dev = { git = "https://github.com/joy-void-joy/lup-legacy-2", subdirectory = "packages/lup-dev", rev = "1957913e4ece285bf5fdece6325cf04cebbd6f65" }
 
 [tool.ruff]
@@ -189,7 +189,7 @@ root_packages = ["lup"]
 
 # A library side never imports an environment side (`AGENTS.md`, *lup's code*).
 # Each module's environment side is in its own directory, `lup.<module>.environment`
-# (`modules/core/README.md`, *Layout*), and everything else of a module is its
+# (`modules/lup/README.md`, *Layout*), and everything else of a module is its
 # library side. Written as patterns, so a module added later is held without
 # naming it: `lup.*` for what a module's own `__init__` imports of another's,
 # `lup.*.*` for the rest of it, since the contract skips a pair where one package
