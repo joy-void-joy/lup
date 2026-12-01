@@ -15,12 +15,11 @@ sockets, the machine's and its holder's (`README.md` here).
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import ClassVar, Literal, override
+from typing import Literal, override
 
 from pydantic import Field
 
 import lup
-from lup.doors.done import Done
 from lup.doors.door import RefusedError
 from lup.doors.parties import Machine
 from lup.doors.parts import Data, Part, Program
@@ -102,10 +101,9 @@ type Why = Literal[
 """Why a room hides a path."""
 
 
-class Hidden(Done):
+class Hidden(Model):
     """A file or directory hidden from a session's room as it started, reading as empty there, and why."""
 
-    line: ClassVar[str] = "hid {path} from the room: {why}"
     path: Path
     why: Why
 
