@@ -58,6 +58,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.sqlite import insert as inserted
 from sqlalchemy.pool import StaticPool
 
+from lup.core.doors.parts import Stored
 from lup.core.store.errors import StoreError
 from lup.core.store.records import Edge, Kinds, Node, Record
 from lup.core.types import Model, MutableModel
@@ -197,12 +198,14 @@ class Remembered(MutableModel):
     """The edges drawn from each node, in the order drawn."""
 
 
-class Database(MutableModel, arbitrary_types_allowed=True):
+class Database(MutableModel, Stored, arbitrary_types_allowed=True):
     """The store's database, open: every repository's nodes and edges.
 
     Safe to share between threads: each call takes the lock, and is one
-    transaction. A record of a kind `kinds` doesn't declare reads as the base
-    class, every field it held kept.
+    transaction. A record of a kind `kinds` doesn't declare reads as the
+    nearest kind it derives from that one does, else the base class, every
+    field it held kept. A part's field typed as it holds it, given where the
+    store runs (`lup.core.doors.parts.Stored`).
 
     >>> from datetime import UTC, datetime
     >>> store = Database.opened(":memory:", Kinds())

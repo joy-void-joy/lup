@@ -1,11 +1,13 @@
-"""Moving what a part kept where its module was renamed, as lup's machine starts, so it reads what it kept under the name it had.
+"""Moving what a part kept where its module was renamed, or where what it kept became another's, as lup's machine starts, so it reads what it kept under the name it had.
 
 A part keeps its data under `<module>.<Part>` in the machine's state
 (`lup.core.environment.doors`), so renaming a module, for what the command line
 types, would leave behind what its parts kept: the approvals, the secrets, the
-projects registered, the inbox, every session started. Each directory kept
-under a name a part had is moved to the one it has, where that one holds
-nothing yet, before anything reads either: the loader as it asks what's
+projects registered, the inbox, every session started. The store's database,
+which the inbox's part kept in its own directory, is the store's since, in a
+directory of its own. Each directory kept under a name a part had is moved to
+the one it has, where that one holds nothing yet, before anything reads
+either: the loader as it asks what's
 approved, and the machine as it starts its parts. What a start moved is
 recorded until it comes up, so where it doesn't, the loader moves it back
 before falling back to code that may read the earlier names (`Moving`).
@@ -17,6 +19,7 @@ import shutil
 from pathlib import Path
 
 from lup.core.doors.parts import Parts
+from lup.core.store import layout
 from lup.core.types import Model
 from lup.inbox.module import Inbox
 from lup.machine.module import Hosting
@@ -25,7 +28,7 @@ from lup.machine.sessions.part import Sessions
 
 
 def renamed() -> dict[str, str]:
-    """Return each directory a part's data was kept under, by the one its module's name keeps it under: the machine's parts, which were `hosting`'s; the inbox's, which was the core's; and the sessions' parts, which were their own module's, `Sessions` then called `Held`."""
+    """Return each directory a part's data was kept under, by the one it's kept under: the machine's parts, which were `hosting`'s; the inbox's, which was the core's; the sessions' parts, which were their own module's, `Sessions` then called `Held`; and the store's database, which was in the inbox's part's own directory."""
     return {
         **{
             f"hosting.{each.__name__}": f"{Hosting.name}.{each.__name__}"
@@ -34,6 +37,7 @@ def renamed() -> dict[str, str]:
         "core.Inboxes": f"{Inbox.name}.Inboxes",
         "sessions.Held": f"{Hosting.name}.{Sessions.__name__}",
         "sessions.Rooms": f"{Hosting.name}.{Rooms.__name__}",
+        f"{Inbox.name}.Inboxes/data": str(layout.DIRECTORY),
     }
 
 

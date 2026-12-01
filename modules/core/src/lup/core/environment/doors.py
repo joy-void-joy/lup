@@ -42,9 +42,12 @@ from lup.core.doors.door import (
 from lup.core.doors.events import Event, Heeded, Starting, Stopping
 from lup.core.doors.on import OnDoor
 from lup.core.doors.parties import Codebase, Machine, Party, said
-from lup.core.doors.parts import Given, Part, Parts, Runs, SshAgent
+from lup.core.doors.parts import Declared, Given, Part, Parts, Runs, SshAgent
 from lup.core.doors.service import CARRYING, WITHIN, Carrier, ServiceDoor
 from lup.core.doors.tool import ToolDoor, ToolSpec
+from lup.core.store import layout
+from lup.core.store.database import Database
+from lup.core.store.records import Edge, Kinds, Node, Recorded
 from lup.core.types import Model, MutableModel
 
 
@@ -235,7 +238,10 @@ class Doors(Model):
         the machine's own parts, and a service their code calls is by `Machine`.
         A part holding the project's git directory is given `git`, and one
         holding the operator's SSH agent `ssh`; their GitHub login is among
-        `secrets`, under its field's name.
+        `secrets`, under its field's name. Where a part made here holds the
+        store's database, it's opened once, in the store's directory under
+        `data`, its records read as every module here declares them, and each
+        such part is given it, so they share it; it's closed as they stop.
 
         Where `runs` is given, each program a part declares is checked first
         (`Program.checked`): one that isn't there, or isn't at a version the
@@ -269,6 +275,8 @@ class Doors(Model):
         if required:
             message = "; ".join(check.why for check in required)
             raise ProjectError(message, about=[check.name for check in required])
+        holding = any(each.part.holds().store for each in wanted)
+        database = None if not holding or data is None else self.store(data)
         running = Running(
             doors=self,
             caller=Machine() if machine else Codebase(repository=repository),
@@ -285,6 +293,7 @@ class Doors(Model):
                             modules=self.modules,
                             git=git,
                             ssh=ssh,
+                            database=database,
                         ),
                     ),
                 )
@@ -292,6 +301,7 @@ class Doors(Model):
                 if not unfit.get(each.named())
             ],
             beyond=beyond,
+            database=database,
             unrun=[
                 Unrun(
                     part=name,
@@ -304,6 +314,19 @@ class Doors(Model):
         )
         await running.at(Starting(), apart=True)
         return running
+
+    def store(self, data: Path) -> Database:
+        """Open the store's database, kept in its directory under `data`, made where it isn't there, its records read as the modules declare them."""
+        directory = data / layout.DIRECTORY
+        directory.mkdir(parents=True, exist_ok=True)
+        recorded = Declared(modules=self.modules).held(Recorded)
+        return Database.opened(
+            directory / layout.DATABASE,
+            Kinds(
+                nodes=[each for each in recorded if issubclass(each, Node)],
+                edges=[each for each in recorded if issubclass(each, Edge)],
+            ),
+        )
 
 
 class Unrun(Model):
@@ -350,6 +373,9 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     unrun: list[Unrun] = []
     """Each part not made here for a program it declares that isn't there, or
     isn't at a version it takes, the program being optional."""
+    database: Database | None = None
+    """The store's database, where a part made here holds it: closed once
+    they've stopped."""
 
     @cached_property
     def parts(self) -> dict[str, Part]:
@@ -424,6 +450,9 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             task.cancel()
         await asyncio.gather(*self.started, return_exceptions=True)
         self.started = []
+        if self.database is not None:
+            self.database.close()
+            self.database = None
 
     async def ran(
         self,
