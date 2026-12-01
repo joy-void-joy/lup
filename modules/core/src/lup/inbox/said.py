@@ -311,6 +311,17 @@ class Ending(Model):
     agent: Agent
 
 
+class Finishing(Model):
+    """An agent of a repository whose conversation ended, for whoever spawned them to be told."""
+
+    repository: str
+    agent: Agent
+    told_by_runtime: bool = False
+    """Whether their runtime tells whoever spawned them of the end itself,
+    waking them with what they last said (`lup.runtimes.Runtime.tells_subagent_ends`):
+    where it does, lup's word of it neither wakes them nor repeats the words."""
+
+
 class Ended(Model):
     """An agent's last words of a turn, in a repository."""
 

@@ -49,6 +49,7 @@ from lup.inbox import (
     Decision,
     Ending,
     Everywhere,
+    Finishing,
     FrictionSaid,
     Inboxed,
     Item,
@@ -451,10 +452,14 @@ async def named(started: Started, *names: str) -> list[Agent]:
     return agents
 
 
-async def ended(started: Started, agent: Agent) -> None:
-    """Say `agent` ended, as their session does."""
+async def ended(
+    started: Started, agent: Agent, *, told_by_runtime: bool = False
+) -> None:
+    """Say `agent`'s conversation ended, as their session does, their runtime telling whoever spawned them itself where `told_by_runtime` says so."""
     answered = await started.serve(
-        "agent_ended", Ending(repository="harness", agent=agent), Machine()
+        "agent_ended",
+        Finishing(repository="harness", agent=agent, told_by_runtime=told_by_runtime),
+        Machine(),
     )
     assert isinstance(answered, Accepted), answered
 
@@ -894,9 +899,7 @@ class InboxPromises(Part):
             ConcernSaid(text="watch the gate", title="the gate"),
             agent,
         )
-        await started.serve(
-            "agent_ended", Ending(repository="harness", agent=agent), Machine()
-        )
+        await ended(started, agent)
         left = placed(await inboxed(started), "the gate")
         assert left.holder == "@no-agent"
         assert left.left_by is not None
@@ -1472,27 +1475,42 @@ class InboxPromises(Part):
 
     @lup.promise
     async def a_subagents_end_reaches_their_session(self, by: Testing) -> None:
-        """A subagent's end is told to their session's own agent, ending a wait on the subagent or on anything; it never wakes the session, whose runtime tells them already, and isn't news to the operator."""
+        """A subagent's end is told to their session's own agent, ending a wait on the subagent or on anything, and isn't news to the operator. Where their runtime tells the session itself, it points at their last words and never wakes the session; where it doesn't, it carries the words whole and wakes them."""
         started = await by.started(project())
         [lead] = await named(started, "lead")
         probes = [Agent.of("lead-id", "probe-id"), Agent.of("lead-id", "scout-id")]
-        for agent, name in zip(probes, ["probe", "scout"], strict=True):
+        names, words = ["probe", "scout"], ["probe found it", "scout found it"]
+        for agent, name, last in zip(probes, names, words, strict=True):
             await started.serve(
                 "agent_named",
                 Naming(repository="harness", agent=agent, name=name),
                 Machine(),
             )
-        await ended(started, probes[0])
+            kept = await started.serve(
+                "turn_ended",
+                {
+                    "repository": "harness",
+                    "agent": agent.model_dump(mode="json"),
+                    "text": last,
+                },
+                Machine(),
+            )
+            assert isinstance(kept, Accepted), kept
+        await ended(started, probes[0], told_by_runtime=True)
         on = await waited(started, lead, WaitSaid(on=["probe"]))
         assert on.settled
+        assert words[0] not in on.text
         before = await inboxed(started)
-        await ended(started, probes[1])
+        await ended(started, probes[1], told_by_runtime=False)
         after = await inboxed(started)
         assert after.new == before.new
-        assert lead not in await untold(started)
+        assert lead in await untold(started)
         came = await waited(started, lead, WaitSaid())
         assert came.settled
+        assert words[1] in came.text
         assert not (await told(started, lead)).items
+        await ended(started, probes[0], told_by_runtime=True)
+        assert lead not in await untold(started)
 
     @lup.promise
     async def a_wait_says_when_nothing_came(self, by: Testing) -> None:
