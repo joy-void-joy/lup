@@ -19,7 +19,8 @@ view answers, and the kinds a module declares for them (`Tones`, `Folds`,
 in its `Recorded`); the guidance door (`lup.guidance`), a module's section of
 what a session is told at its start; and the steps a module declares the gate
 runs (`Step`, listed in its `Steps`), with the gate itself, `Gate`, and landing
-a branch, `Landing`. The core's environment side
+a branch, `Landing`; and the templates `lup new` and `lup init` offer
+(`Template`, listed in the core's `Templates`). The core's environment side
 (`lup.core.environment`) isn't among it, and nothing here imports it.
 
 What it gives is the core's, from its directory (`lup/core/`), and the gate's
@@ -88,6 +89,7 @@ from lup.core.doors.tool import tool
 from lup.core.errors import LupError
 from lup.core.running.packages import Package, Packages
 from lup.core.running.secret_files import SecretFile, SecretFiles
+from lup.core.setup.templates import Template, Templates
 from lup.core.shell.blocks import (
     Anchor,
     BlockError,
@@ -221,6 +223,8 @@ __all__ = [
     "Step",
     "Steps",
     "Stopping",
+    "Template",
+    "Templates",
     "Ticking",
     "Tone",
     "Tones",
