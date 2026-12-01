@@ -28,7 +28,7 @@ A module can declare:
 
 A module refers to its code by importing it, so pyright checks the reference and renames follow it. The declaration is loaded at every hook, so the gate checks that loading it imports nothing heavy, and names the import chain when it does.
 
-**Rooms.** A project declares named rooms, each a selection of modules on top of the project's own. A maintaining room, for working on the project's code, has the code rules and reviews. A playground room, where an agent makes things freely (art, or podcasts), leaves them out: the container is its only wall.
+**Two sides.** Every project has a dev side, where sessions work on its code, and a project side, where it's used: a paper written, a bot's conversation held, art made. A module says which side it serves, or both: lup's gate, landing and code rules serve the dev side, a project's own modules its project side. Each side has a room holding the modules that serve it, `dev` and `project`, and a project can declare more, each a selection of its modules. Dev sessions run their worktree's code and start from `lup`; project-side sessions run the commit the operator approved and start from the project's own command, which opens its dashboard. Either side may change code, which runs once the operator approves it.
 
 **The measure:** a project is its own logic and its views, and what every project would otherwise rebuild is lup's. A story reader built outside lup, which reads a story aloud and edits it with Claude in a page beside the session, is its corpus, its reading of the story and one view: the room, the session's wiring to the page, the panes, comments on passages and voice are modules it selects.
 
