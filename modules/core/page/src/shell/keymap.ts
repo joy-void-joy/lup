@@ -8,8 +8,9 @@
 import { Vim, getCM } from "@replit/codemirror-vim";
 
 import type { FoldKind, Verb } from "../generated/read";
-import { counted, every, foldKind, nodeAt, offsetOf, type Node } from "../document/tree";
+import { counted, every, foldKind, nodeAt, offsetOf, ownLines, type Node } from "../document/tree";
 import { bindIndenting } from "./markdown";
+import { looksOf, matters } from "./rows";
 import { shells, type Shell } from "./shell";
 
 /** A mode a binding works in. */
@@ -355,6 +356,38 @@ export const commands: Readonly<Record<string, Command>> = {
             went(shell, false, (node) => node.block?.standing === "waiting", "thing waiting on you", true);
         },
     },
+    /** Go to the next file's header, on a closed fold's line where one hides it: `]f`. */
+    "file-next": {
+        says: "go to the next file's header",
+        short: "next file",
+        run: (shell) => {
+            went(shell, true, (node) => node.block?.block === "diff" || node.block?.block === "code", "file", false);
+        },
+    },
+    /** Go to the file's header before the cursor: `[f`. */
+    "file-previous": {
+        says: "go to the file's header before",
+        short: "file before",
+        run: (shell) => {
+            went(shell, false, (node) => node.block?.block === "diff" || node.block?.block === "code", "file", false);
+        },
+    },
+    /** Go to the next stretch of a file that matters, a change or a mark, opening what folds over it: `]c`. */
+    "change-next": {
+        says: "go to the next line a change makes or a mark covers",
+        short: "next change",
+        run: (shell) => {
+            changed(shell, true);
+        },
+    },
+    /** Go to the stretch of a file that matters before the cursor: `[c`. */
+    "change-previous": {
+        says: "go to the line a change makes or a mark covers before",
+        short: "change before",
+        run: (shell) => {
+            changed(shell, false);
+        },
+    },
     /** Go to the next comment after the cursor, opening what folds over it: `]n`. */
     "comment-next": {
         says: "go to the next comment",
@@ -586,6 +619,37 @@ function went(shell: Shell, forward: boolean, wanted: (node: Node) => boolean, c
     shell.go(offsetOf(found.node));
 }
 
+/**
+ * Move the cursor to the first line of the next stretch of a file that matters after it, a change's lines or a mark's,
+ * or of the last before it, opening every fold over it.
+ */
+function changed(shell: Shell, forward: boolean): void {
+    const head = shell.view.state.selection.main.head;
+    const starts = every(shell.document.root).flatMap((node) => {
+        const looks = node.block === null ? null : looksOf(node.block, shell.kinds.marks);
+        if (looks === null) {
+            return [];
+        }
+        const lines = ownLines(node);
+        return lines.flatMap((line, at) => (matters(looks[at] ?? null) && !matters(looks[at - 1] ?? null) ? [{ node, at: line.from }] : []));
+    });
+    const found = forward ? starts.find((each) => each.at > head) : starts.filter((each) => each.at < head).at(-1);
+    if (found === undefined) {
+        shell.say(`no change ${forward ? "after" : "before"} the cursor`);
+        return;
+    }
+    const over: string[] = [];
+    for (let at: Node | null = found.node; at !== null; at = at.parent) {
+        if (foldKind(at) !== null && !shell.isOpen(at)) {
+            over.push(at.key);
+        }
+    }
+    if (over.length > 0) {
+        shell.fold(over, true);
+    }
+    shell.go(found.at);
+}
+
 /** Return the levels of the folds open, or closed, in the shell's document. */
 function levels(shell: Shell, open: boolean): number[] {
     return every(shell.document.root).flatMap((node) => {
@@ -621,6 +685,10 @@ export const vimBindings: readonly Bind[] = [
     { keys: "[[", command: "item-previous", modes: ["normal"] },
     { keys: "]a", command: "waiting-next", modes: ["normal"] },
     { keys: "[a", command: "waiting-previous", modes: ["normal"] },
+    { keys: "]f", command: "file-next", modes: ["normal"] },
+    { keys: "[f", command: "file-previous", modes: ["normal"] },
+    { keys: "]c", command: "change-next", modes: ["normal"] },
+    { keys: "[c", command: "change-previous", modes: ["normal"] },
     { keys: "[n", command: "comment-previous", modes: ["normal"] },
     { keys: ":w", command: "draft-write", modes: ["normal"] },
     { keys: "zR", command: "open-all", modes: ["normal"] },

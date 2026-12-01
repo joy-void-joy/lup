@@ -9,11 +9,12 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, highligh
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
 
 import type { Blocks, Comment, Delivered, Draft, Looks, Marked, Standing, Viewing } from "../generated/read";
-import { depthOf, Document, every, foldKind, foldRange, mountedOf, nodeAt, offsetOf, opening, section, viewKey, type Change, type Node } from "../document/tree";
+import { depthOf, Document, every, foldKind, foldRange, mountedOf, nodeAt, offsetOf, opening, ownLines, section, viewKey, type Change, type Node } from "../document/tree";
 import { fromCore, redrawn, standsInMargin } from "./annotations";
 import { Comments } from "./comments";
 import { Kinds } from "./looks";
 import { glyphOf, Marks } from "./marks";
+import { looksOf, type Look } from "./rows";
 import { Sightings } from "./sighted";
 import { markdown, sourced, sourcesOf, unindented } from "./markdown";
 import { standings } from "./palette";
@@ -584,6 +585,20 @@ const drawing = ViewPlugin.fromClass(
             }
             const ranges: Range<Decoration>[] = [];
             const chosen = new Set(shell.chosen());
+            // How each line of a file shows, by where it starts, worked out once for each file a line of is drawn.
+            const filed = new Map<Node, ReadonlyMap<number, Look | null>>();
+            const fileLook = (node: Node, from: number): Look | null => {
+                if (node.block === null) {
+                    return null;
+                }
+                let looks = filed.get(node);
+                if (looks === undefined) {
+                    const each = looksOf(node.block, shell.kinds.marks) ?? [];
+                    looks = new Map(ownLines(node).map((placed, at) => [placed.from, each[at] ?? null]));
+                    filed.set(node, looks);
+                }
+                return looks.get(from) ?? null;
+            };
             for (const { from, to } of view.visibleRanges) {
                 let position = from;
                 while (position <= to) {
@@ -626,6 +641,16 @@ const drawing = ViewPlugin.fromClass(
                             attributes["data-said"] = verb.reason;
                         }
                     }
+                    const look = node.block?.block === "diff" || node.block?.block === "code" ? fileLook(node, line.from) : null;
+                    if (look !== null && look.change !== "same") {
+                        classes.push(`lup-${look.change}`);
+                    }
+                    if (look?.mark != null) {
+                        classes.push("lup-mark");
+                        if (look.mark.says !== null) {
+                            attributes["data-mark"] = look.mark.says;
+                        }
+                    }
                     const colour =
                         heading && kind !== null
                             ? shell.kinds.folds.get(kind)?.colour
@@ -637,7 +662,7 @@ const drawing = ViewPlugin.fromClass(
                             attributes: {
                                 ...attributes,
                                 class: classes.join(" "),
-                                style: `--lup-depth: ${depthOf(node)};${colour === undefined ? "" : ` --lup-fold: var(--lup-${colour});`}`,
+                                style: `--lup-depth: ${depthOf(node)};${colour === undefined ? "" : ` --lup-fold: var(--lup-${colour});`}${look?.mark == null ? "" : ` --lup-marked: var(--lup-${look.mark.colour});`}`,
                             },
                         }).range(line.from),
                     );
@@ -767,6 +792,15 @@ export const look = EditorView.theme(
             boxShadow: "inset 2px 0 0 var(--lup-comment)",
         },
         ".lup-comment-first::before": { content: '"» "', color: "var(--lup-muted)" },
+        // A file's lines: what a change adds and what it removes, each tinted and barred; what a mark covers barred and
+        // tinted in its kind's colour, what it says at its first line's end.
+        ".lup-line.lup-added": { background: "var(--lup-add-bg)", boxShadow: "inset 3px 0 0 var(--lup-ok)" },
+        ".lup-line.lup-removed": { background: "var(--lup-del-bg)", boxShadow: "inset 3px 0 0 var(--lup-err)" },
+        ".lup-line.lup-mark": {
+            background: "color-mix(in srgb, var(--lup-marked) 14%, var(--lup-bg))",
+            boxShadow: "inset 3px 0 0 var(--lup-marked)",
+        },
+        ".lup-line.lup-mark[data-mark]::after": { content: '"  " attr(data-mark)', color: "var(--lup-marked)", fontWeight: "700" },
         // A verb marked on a block, at its first line's end: what the send will do, in what the operator wrote's colour.
         ".lup-verb::after": { content: '"  " attr(data-verb)', color: "var(--lup-comment)", fontWeight: "700" },
         ".lup-verb[data-said]::after": { content: '"  " attr(data-verb) "  ◂ " attr(data-said)', color: "var(--lup-trouble)", fontWeight: "700" },
