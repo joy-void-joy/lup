@@ -15,6 +15,8 @@ import lup
 from lup import (
     Agent,
     Blocks,
+    CallFinished,
+    CallStarting,
     Done,
     Line,
     Markdown,
@@ -41,9 +43,8 @@ from lup.code_rules.reporting import Report
 from lup.code_rules.reports import FileReport, RuleInfo
 from lup.code_rules.ruff import ruff_findings
 from lup.code_rules.telling import Conversation, Ended, Outcome, Telling, key
-from lup.declaration.layout import RepositoryLayout
-from lup.programs.git.answers import nul_separated
-from lup.sessions import CallFinished, CallStarting
+from lup.core.declaration.layout import RepositoryLayout
+from lup.core.programs.git.answers import nul_separated
 
 
 class Rules(Named[str]):

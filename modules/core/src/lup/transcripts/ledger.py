@@ -38,7 +38,7 @@ from sqlalchemy import (
     select,
 )
 
-from lup.types import Model
+from lup.core.types import Model
 
 TABLES = MetaData()
 """The ledger's tables this lup reads, as version 2 of them declares them."""

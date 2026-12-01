@@ -17,7 +17,7 @@ project = Project(
 
 - **`rules`**: which rules run, a selection of the engine's table by name (`lup code-rules rules` lists them). Every rule but `runtime-mention` by default, so a rule a later release adds runs unless a project drops it: `runtime-mention` is lup's own architecture, a runtime named only in its adapter, and fires on every choice of a project choosing its runtime by a setting.
 - **`exempt`**: where lup's rules for code don't read, as patterns from the worktree's root (`PurePath.full_match`): tests, whose shapes are a test's own. pyright and ruff still read them.
-- **`tests`**: where lup's rules for tests read: a test's files and a module's promises. They're about what makes a promise break when something nobody relied on changes (`lup/testing/README.md`): a message's words asserted (`asserted-words`), an answer compared whole (`whole-answer`), or the whole argument list a stand-in heard (`whole-arguments`).
+- **`tests`**: where lup's rules for tests read: a test's files and a module's promises. They're about what makes a promise break when something nobody relied on changes (`lup/core/testing/README.md`): a message's words asserted (`asserted-words`), an answer compared whole (`whole-answer`), or the whole argument list a stand-in heard (`whole-arguments`).
 - **`steps`**: the gate's `rules` step (`lup/gate/README.md`), `lup code-rules check .`, whose fix is `lup code-rules fix .`.
 
 ## Categories
@@ -37,7 +37,7 @@ Its report says lup's findings first, since they're about design, each line `pat
 
 ## Told after a write
 
-`Findings`, a part run in each session's own room on the worktree as it stands (`room=True`), hears each file tool's call (`lup/sessions/`): before it, it keeps the text of each file it's about to write; after it, it checks those files with the engine kept running for the worktree, on a socket, so a check costs what pyright's re-check of them does, a third of a second rather than the project's load. What it tells beside the call's result (`telling.py`):
+`Findings`, a part run in each session's own room on the worktree as it stands (`room=True`), hears each file tool's call (`lup/machine/sessions/`): before it, it keeps the text of each file it's about to write; after it, it checks those files with the engine kept running for the worktree, on a socket, so a check costs what pyright's re-check of them does, a third of a second rather than the project's load. What it tells beside the call's result (`telling.py`):
 - **what the write introduced** on the lines it changed: lup's design rules' findings, pyright's and ruff's, each once in a conversation, by its file, rule and the text of its line, so an edit above it doesn't make it new; lup's first, each rule's reason and steer with its first finding and a line after;
 - **counted in a line,** what stands elsewhere in those files that the conversation wasn't told, with how to list it;
 - **at the next call that writes nothing,** what a half-finished edit left, if it still stands: a name used before its import is written, an import before its use, and pyright's unknown types following them, counted under them. In the second lup's records, none of 2,400 such was still there at a turn's end;

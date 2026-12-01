@@ -14,7 +14,7 @@ from pydantic import TypeAdapter, ValidationError
 from lup import Program
 from lup.code_rules.errors import CodeRulesError
 from lup.code_rules.reports import Finding, Position, Span
-from lup.types import Model
+from lup.core.types import Model
 
 
 class Located(Model):

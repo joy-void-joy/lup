@@ -1,7 +1,7 @@
 // Views read from memory, for the page's promises: what each answers is set by the promise, and pushed to whoever
 // watches it, as the core pushes a view answered again; and the draft, kept as the core keeps it, a send taking out
 // every comment that says something and isn't held back, and dropping those that say nothing; and its review, as the
-// server's (`lup.environment.shell.review`), each part a line of its id.
+// server's (`lup.core.environment.shell.review`), each part a line of its id.
 
 import type { Block, Blocks, Comment, Delivered, Draft, Looks, Marked, Viewing } from "../generated/read";
 import { viewKey } from "../document/tree";

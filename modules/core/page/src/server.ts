@@ -11,7 +11,7 @@ import type { Source } from "./shell/shell";
 /** Where the token is kept, in the storage every tab of the dashboard's address shares. */
 const kept = "lup-token";
 
-/** The close code the server refuses a page with whose token isn't the dashboard's (`lup.environment.shell.server`). */
+/** The close code the server refuses a page with whose token isn't the dashboard's (`lup.core.environment.shell.server`). */
 const untokened = 4401;
 
 /**

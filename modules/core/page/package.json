@@ -1,6 +1,6 @@
 {
     "name": "lup-shell-page",
-    "description": "lup's dashboard page: the shell, drawing what modules' views answer (`modules/core/src/lup/shell/README.md`).",
+    "description": "lup's dashboard page: the shell, drawing what modules' views answer (`modules/core/src/lup/core/shell/README.md`).",
     "private": true,
     "type": "module",
     "scripts": {

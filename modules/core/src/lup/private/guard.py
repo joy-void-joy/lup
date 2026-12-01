@@ -5,16 +5,16 @@ from pathlib import Path
 from typing import ClassVar
 
 import lup
-from lup.doors.done import Done
-from lup.doors.door import RefusedError
-from lup.doors.parties import Agent, Operator
-from lup.doors.parts import Part, Program
+from lup.core.doors.done import Done
+from lup.core.doors.door import RefusedError
+from lup.core.doors.parties import Agent, Operator
+from lup.core.doors.parts import Part, Program
+from lup.core.programs.git.answers import tab_separated
+from lup.core.programs.git.running import Git
+from lup.core.publishing.events import Changed, Commit, Line, Post, Publishing, Push
+from lup.core.types import Model
 from lup.private.checking import Binary, Checked, Checking, Text
 from lup.private.withholding import Withholding
-from lup.programs.git.answers import tab_separated
-from lup.programs.git.running import Git
-from lup.publishing.events import Changed, Commit, Line, Post, Publishing, Push
-from lup.types import Model
 
 
 def lines_of(text: str) -> list[Line]:

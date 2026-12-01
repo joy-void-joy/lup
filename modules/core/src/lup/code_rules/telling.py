@@ -22,7 +22,7 @@ from typing import Literal
 from lup.code_rules.checking import Checked, Table
 from lup.code_rules.reporting import line
 from lup.code_rules.reports import Finding
-from lup.types import Model, MutableModel
+from lup.core.types import Model, MutableModel
 
 type Kept = Literal["told", "held"]
 

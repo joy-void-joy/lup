@@ -2,9 +2,9 @@
 
 import sys
 
-from lup.core import Core
-from lup.environment.shell.server import described
-from lup.shell.looks import Looks
+from lup.core.environment.shell.server import described
+from lup.core.module import Core
+from lup.core.shell.looks import Looks
 
 match sys.argv[1:]:
     case ["schema"]:

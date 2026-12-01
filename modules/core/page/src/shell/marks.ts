@@ -1,5 +1,5 @@
 // Marks: the verbs the operator marks on the document's blocks, each waiting in the one draft until it's sent
-// (`lup.shell.draft`, `Marked`; `README.md` there, *The draft*).
+// (`lup.core.shell.draft`, `Marked`; `README.md` there, *The draft*).
 //
 // Space and a verb's key marks the innermost block at the cursor that offers that verb, or every fold chosen that
 // offers it; the same key again takes the mark off. A block holds one mark at most: marking it with another verb puts

@@ -1,6 +1,6 @@
 # The inbox
 
-Everything between agents and the operator: the parties, the concerns they hold, what's said between them, and where each stands (`DESIGN.md`, *Concerns and piles*). Each repository has one, kept in the store (`lup/store/README.md`), and every reading is made from what's kept when it's asked.
+Everything between agents and the operator: the parties, the concerns they hold, what's said between them, and where each stands (`DESIGN.md`, *Concerns and piles*). Each repository has one, kept in the store (`lup/core/store/README.md`), and every reading is made from what's kept when it's asked.
 
 ## What's kept
 
@@ -46,14 +46,14 @@ The inbox is a module of its own, `Inbox` (`lup.inbox.module`), typed `lup inbox
 
 ## What the operator sees
 
-`Inboxes`' views, each a document of the shell's blocks (`lup/shell/README.md`):
+`Inboxes`' views, each a document of the shell's blocks (`lup/core/shell/README.md`):
 - `parties`: a repository's parties at the top, each a fold of the `party` kind with what it holds and what of it is new or waits, opening on its buffer;
 - `party`: a party's buffer: the concerns it holds, each a fold of the `concern` kind with its marks, the parties under it, then what it said or was told outside any concern;
 - `concern_view`: a concern whole: its body, the concerns under it, then what's been said in it, each item under a line saying who, of what kind, its number, and whether it's new or waits;
 - `waiting`: what waits on the operator;
-- `cited`: what's cited, `@12`, `@agent`, `@pile/path`, laid out as the views above lay it out, with what it offers under each verb: what `lup <verb> <thing>` reads before it runs the offer (`lup/command_line/README.md`, *Verbs*).
+- `cited`: what's cited, `@12`, `@agent`, `@pile/path`, laid out as the views above lay it out, with what it offers under each verb: what `lup <verb> <thing>` reads before it runs the offer (`lup/core/command_line/README.md`, *Verbs*).
 
-An item's text is one block, each of its parts anchored at its first line by its id (`Markdown.anchors`, `lup/shell/README.md`), so a comment can run over several, and `]]` goes from item to item rather than through their paragraphs; what it says beyond its text is a block each, offering a comment on that part. `part_blocks` lays out a part alone, offering a comment on it and nothing else, since what's done to an item is done to it whole.
+An item's text is one block, each of its parts anchored at its first line by its id (`Markdown.anchors`, `lup/core/shell/README.md`), so a comment can run over several, and `]]` goes from item to item rather than through their paragraphs; what it says beyond its text is a block each, offering a comment on that part. `part_blocks` lays out a part alone, offering a comment on it and nothing else, since what's done to an item is done to it whole.
 
 An item of a module's own kind is laid out as its kind says: under its words, a fold of the kind's choosing, opening on the module's view, and each of its blocks offers the module's commands beside a comment.
 

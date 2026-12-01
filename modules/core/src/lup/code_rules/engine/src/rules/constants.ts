@@ -63,7 +63,7 @@ export const constants = {
                 },
                 {
                     code: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
                         RETRIED = [429, 502, 503]
 
@@ -76,7 +76,7 @@ export const constants = {
                                 return status in RETRIED
                     `,
                     rewritten: python`
-                        from lup.types import Model
+                        from lup.core.types import Model
 
 
                         class Retrying(Model):
@@ -173,7 +173,7 @@ export const constants = {
                         return "hello"
                 `,
                 python`
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class Tool(Model):

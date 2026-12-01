@@ -8,7 +8,7 @@ in `pyproject.toml`'s pytest settings).
 
 from lup import Gate, Module, Modules, Project, Step, Steps
 from lup.code_rules import CodeRules
-from lup.hosting.module import Hosting
+from lup.machine.module import Hosting
 
 
 class Page(Module):

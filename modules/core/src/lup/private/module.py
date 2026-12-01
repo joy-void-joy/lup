@@ -2,9 +2,9 @@
 
 from typing import ClassVar, get_args
 
-from lup.declaration.grammar import Named
-from lup.declaration.module import Module
-from lup.doors.parts import Parts
+from lup.core.declaration.grammar import Named
+from lup.core.declaration.module import Module
+from lup.core.doors.parts import Parts
 from lup.gate.steps import Step, Steps
 from lup.private.found import Kind
 from lup.private.guard import Checker, Guard

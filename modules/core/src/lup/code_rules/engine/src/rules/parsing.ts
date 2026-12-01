@@ -103,7 +103,7 @@ export const parsing = {
                         return [*shlex.split(line), *line.split(), *line.split(None, 1)]
                 `,
                 python`
-                    from lup.programs import run
+                    from lup.core.programs import run
 
 
                     def changed() -> list[str]:

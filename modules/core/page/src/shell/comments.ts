@@ -1,5 +1,5 @@
 // Comments: what the operator writes into the document, under the line or passage it's about, kept in the one draft
-// the core holds (`lup.shell.draft`, `README.md` there, *The draft*).
+// the core holds (`lup.core.shell.draft`, `README.md` there, *The draft*).
 //
 // Nothing is bound to a key. The document's text is the core's: an edit vim makes there is refused, and entering
 // insert mode there opens a comment, on the passage the refused edit covered (`c` with a motion, `s`, `S`, `v…s`), or

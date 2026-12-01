@@ -112,7 +112,7 @@ export const dispatch = {
             ],
             passes: [
                 python`
-                    from lup.types import Model
+                    from lup.core.types import Model
 
 
                     class Lease(Model):

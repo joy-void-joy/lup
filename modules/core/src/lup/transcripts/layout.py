@@ -5,7 +5,7 @@ from pathlib import Path
 HOMES = Path("~/.local/share/lup/homes")
 """The rooms' history homes, each project's under `projects/<digest>/<runtime>`,
 and the one every project shares under `shared/<runtime>`, as the rooms keep them
-(`lup/rooms/`)."""
+(`lup/machine/rooms/`)."""
 
 ARCHIVE = Path("~/.local/share/lup/modules/transcripts")
 """The copies the second lup kept of every session's record, each repository's

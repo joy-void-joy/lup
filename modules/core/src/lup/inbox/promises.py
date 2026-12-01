@@ -38,6 +38,20 @@ from lup import (
     Recorded,
     Viewing,
 )
+from lup.core.testing import (
+    Accepted,
+    Comment,
+    Delivered,
+    Hello,
+    Quote,
+    Refused,
+    Send,
+    Started,
+    Step,
+    Testing,
+    Write,
+    raises,
+)
 from lup.inbox import (
     Answering,
     AskSaid,
@@ -79,20 +93,6 @@ from lup.inbox import (
     Untold,
     WaitSaid,
     WithdrawSaid,
-)
-from lup.testing import (
-    Accepted,
-    Comment,
-    Delivered,
-    Hello,
-    Quote,
-    Refused,
-    Send,
-    Started,
-    Step,
-    Testing,
-    Write,
-    raises,
 )
 
 HERE = Codebase(repository="harness")

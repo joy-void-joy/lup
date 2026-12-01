@@ -1,4 +1,4 @@
-// The page's promises, declared as a module's are in Python (`lup.testing`): a
+// The page's promises, declared as a module's are in Python (`lup.core.testing`): a
 // sentence saying what someone can count on, and its check, a law or a scenario.
 //
 // A scenario is a story that asserts, drawing what it explores from the harness
