@@ -123,8 +123,15 @@ body {
     margin-right: 1ch;
 }
 
-/* What a block says aside, apart from its line: its name, its number, its kind, said only here. */
+/* What a fold says aside, apart from its line: a concern's name, what an item is on. */
 .lup-where-aside {
+    color: var(--lup-muted);
+}
+
+/* What cites the cursor's line, at the header's end, where the folds before it don't move for it. */
+.lup-where-cited {
+    flex: none;
+    margin-left: auto;
     color: var(--lup-muted);
 }
 
