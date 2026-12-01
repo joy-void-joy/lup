@@ -2,7 +2,7 @@
 
 It runs in a container of its own, from the commit the operator approved,
 holding their GitHub login alone (`GitHubLogin`, read with `gh auth token` on
-their machine as it starts). Each tool (`README.md` here):
+their machine as it starts). Each tool:
 - **writes to the project's own repository alone,** named by the remote it
   lands on (`Landing.remote`), as `remote` says where that is, an alias of the
   operator's ssh configuration resolved; and reads any repository the
