@@ -25,7 +25,7 @@ a branch, `Landing`; and the templates `lup new` and `lup init` offer
 
 What it gives is the core's, from its directory (`lup/core/`), and the gate's
 and landing's, each from its own: every module of lup's is a directory named
-after it, here (`modules/core/README.md`, *Layout*).
+after it, here (`modules/lup/README.md`, *Layout*).
 
 Running a program is `lup.programs` (`lup.programs.run`), the core's
 (`lup.core.programs`), kept under its own name: alone, its names would read as

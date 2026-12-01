@@ -8,7 +8,7 @@ exclude-newer-span = "P3D"
 
 [manifest]
 members = [
-    "lup-core",
+    "lup-agents",
     "lup-next",
 ]
 
@@ -472,9 +472,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "lup-core"
+name = "lup-agents"
 version = "0.0.0"
-source = { editable = "modules/core" }
+source = { editable = "modules/lup" }
 dependencies = [
     { name = "annotated-types" },
     { name = "markdown-it-py" },
@@ -553,7 +553,7 @@ name = "lup-next"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "lup-core", extra = ["dashboard", "environment"] },
+    { name = "lup-agents", extra = ["dashboard", "environment"] },
 ]
 
 [package.dev-dependencies]
@@ -569,7 +569,7 @@ second-lup = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "lup-core", extras = ["environment", "dashboard"], editable = "modules/core" }]
+requires-dist = [{ name = "lup-agents", extras = ["environment", "dashboard"], editable = "modules/lup" }]
 
 [package.metadata.requires-dev]
 dev = [

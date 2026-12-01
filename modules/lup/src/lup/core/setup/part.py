@@ -173,7 +173,7 @@ class Setup(Part):
     # lup: defer(issue=23, why="lup's core is pinned from GitHub, at the commit of the lup running `init`, until its releases are published to PyPI, when a project depends on a version of it")
     source: str = "https://github.com/joy-void-joy/lup"
     """The repository lup's core is pinned from, at the commit installed."""
-    within: str = "modules/core"
+    within: str = "modules/lup"
     """The core's directory in that repository."""
     ignored: list[str] = [".venv/", "__pycache__/"]
     """What a new project's `.gitignore` holds, beside what its template adds:
@@ -304,7 +304,7 @@ class Setup(Part):
         self.succeeded(await self.added(root, "--workspace", *members), "uv add")
         # lup: defer(issue=14, why="lup's harness imports the dashboard's server, so checking promises takes the `dashboard` extra beside `environment`, which says it's what checking promises needs, until the harness imports it only where a promise opens a dashboard")
         checking = await self.added(
-            root, "--dev", "pytest", "lup-core[environment,dashboard]"
+            root, "--dev", "pytest", "lup-agents[environment,dashboard]"
         )
         self.succeeded(checking, "uv add")
 
@@ -407,7 +407,7 @@ class Setup(Part):
 
     def requires(self) -> str:
         """Return the Python versions lup's core runs on, as its distribution says: those a project depending on it runs on."""
-        return importlib.metadata.metadata("lup-core").get("Requires-Python") or ""
+        return importlib.metadata.metadata("lup-agents").get("Requires-Python") or ""
 
     async def pinned(self) -> str:
         """Return the requirement a project depends on lup's core by: the core from GitHub, at the commit of the lup running this.
@@ -416,7 +416,9 @@ class Setup(Part):
         own workspace installs it, is a checkout whose `HEAD` git gives.
         Raise `RefusedError` where it's neither, which says no commit.
         """
-        found = importlib.metadata.distribution("lup-core").read_text("direct_url.json")
+        found = importlib.metadata.distribution("lup-agents").read_text(
+            "direct_url.json"
+        )
         try:
             installed = DirectUrl.model_validate_json(found or "")
         except ValidationError as unsaid:
@@ -438,7 +440,7 @@ class Setup(Part):
                 )
                 raise RefusedError(message)
             commit = head
-        return f"lup-core @ git+{self.source}@{commit}#subdirectory={self.within}"
+        return f"lup-agents @ git+{self.source}@{commit}#subdirectory={self.within}"
 
     def succeeded(self, finished: Finished, ran: str) -> None:
         """Refuse, quoting what it said, where the program run as `ran` failed."""
