@@ -151,7 +151,7 @@ class DirectUrl(Model):
     dir_info: DirInfo | None = None
 
 
-class Setup(Part):
+class Setup(Part, project=True):
     """Setting a repository up for lup: `lup init` and `lup new`, the operator's, run where they're typed."""
 
     module: Module

@@ -12,8 +12,8 @@
 import { StateEffect, StateField, type Extension } from "@codemirror/state";
 import { showPanel, type EditorView, type Panel } from "@codemirror/view";
 
-import type { Blocks } from "../generated/read";
-import { Given } from "./given";
+import type { Blocks, Viewing } from "../generated/read";
+import { Given, Through } from "./given";
 import type { Shell, Source } from "./shell";
 
 /** One of what a picker offers: what it's called, and what it stands for. */
@@ -22,14 +22,14 @@ export interface Choice<T> {
     readonly value: T;
 }
 
-/** What the window is for: the review of the draft, or a picker. */
-export type Role = "review" | "pick";
+/** What the window is for: the review of the draft, a picker, or a view `gd` opened. */
+export type Role = "review" | "pick" | "view";
 
 /** What the window shows while it's open. */
 interface Showing {
     readonly role: Role;
     readonly title: string;
-    readonly source: Given;
+    readonly source: Source;
     /** For a picker: what it offers, what to do with what's chosen, and whether typing narrows it. */
     readonly picking: Picking | null;
 }
@@ -85,6 +85,7 @@ function listed(names: readonly string[], asking: string): Blocks {
             reaches: null,
             sighted: null, standing: null,
             aside: [],
+            home: null,
             spans: [{ text: name, tone: "strong", ticking: null, gauge: null, refers: null }],
         })),
         summary: [{ text: asking, tone: "plain", ticking: null, gauge: null, refers: null }],
@@ -137,12 +138,19 @@ export class Window {
     /** Show `review`, the draft's review as the core tells it again, where the window shows the review. */
     reviewed(review: Blocks): void {
         const showing = this.#owner.view.state.field(this.extension as StateField<Showing | null>, false);
-        if (showing?.role === "review") {
+        if (showing?.role === "review" && showing.source instanceof Given) {
             showing.source.set(review);
             if (this.#title !== null) {
                 this.#title.textContent = titleOf(review);
             }
         }
+    }
+
+    /** Open the window on `viewing`, read through the document's source, titled `title`: what `gd` goes to where the document doesn't show it. */
+    view(viewing: Viewing, title: string): void {
+        this.#owner.view.dispatch({
+            effects: shown.of({ role: "view", title: `${title}  ·  Esc closes`, source: new Through(this.#owner.source, viewing), picking: null }),
+        });
     }
 
     /** Open the window on a picker asking `asking` among `choices`, handing what the one chosen stands for to `chosen` once it's closed. */

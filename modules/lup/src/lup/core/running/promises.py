@@ -44,7 +44,19 @@ class Noted(Model):
     text: str
 
 
-class Ledger(Part):
+class Vault(Part):
+    """The courier's part holding a secret: it runs apart, from approved code."""
+
+    key: Secret
+
+    @lup.service
+    async def sealed(self, note: Note, by: Codebase | Machine) -> Noted:
+        """Seal a note with the key, for the project's code or the machine's own parts."""
+        del by
+        return Noted(text=f"{note.text}:{len(self.key.value)}")
+
+
+class Ledger(Part, project=True, calls=[Vault]):
     """The courier's part holding nothing: it runs in the project's own container."""
 
     @lup.tool
@@ -67,18 +79,6 @@ class Ledger(Part):
     async def smudged(self, note: Note) -> Blocks:
         """Show a note in a tone nobody declares."""
         return Blocks.of(Line(id="note", spans=[Span(text=note.text, tone="smudge")]))
-
-
-class Vault(Part):
-    """The courier's part holding a secret: it runs apart, from approved code."""
-
-    key: Secret
-
-    @lup.service
-    async def sealed(self, note: Note, by: Codebase | Machine) -> Noted:
-        """Seal a note with the key, for the project's code or the machine's own parts."""
-        del by
-        return Noted(text=f"{note.text}:{len(self.key.value)}")
 
 
 class Archive(Part, shared=True):
@@ -125,7 +125,7 @@ class Printed(lup.Done):
     text: str
 
 
-class Printer(Part):
+class Printer(Part, project=True):
     """A printer, run as a program, its steps said as it works."""
 
     printer: lup.Program = lup.Program(name="printer")

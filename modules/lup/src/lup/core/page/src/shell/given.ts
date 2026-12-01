@@ -48,3 +48,41 @@ export class Given implements Source {
     }
 }
 
+
+/**
+ * A view opened in the window, read through the document's own source: the window's root is the view, and what a
+ * fold of it reads as it opens is read as the document reads it; nothing kept as a draft, as the window takes no
+ * comment.
+ */
+export class Through implements Source {
+    readonly #source: Source;
+    readonly #viewing: Viewing;
+
+    /** Read `viewing` as the window's root, and every other view, through `source`. */
+    constructor(source: Source, viewing: Viewing) {
+        this.#source = source;
+        this.#viewing = viewing;
+    }
+
+    watch(viewing: Viewing, answered: (blocks: Blocks) => void): () => void {
+        return this.#source.watch(viewing.module === null && viewing.view === "window" ? this.#viewing : viewing, answered);
+    }
+
+    write(_comment: Comment): void {}
+
+    mark(_marked: Marked): void {}
+
+    seen(_viewing: Viewing, _block: string): void {}
+
+    erase(_id: string): void {}
+
+    send(): void {}
+
+    drafts(_drafted: (draft: Draft) => void, _delivered: (delivered: Delivered) => void): () => void {
+        return () => {};
+    }
+
+    reviews(_reviewed: (review: Blocks) => void): () => void {
+        return () => {};
+    }
+}

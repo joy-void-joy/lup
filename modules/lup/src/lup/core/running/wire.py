@@ -287,10 +287,15 @@ class Start(Model):
     """Its declaration, relative to the root."""
     repository: str
     """The repository whose code it runs, as lup names it: who a service its
-    code calls is called by."""
+    code calls is called by, but in a session's room."""
+    session: str | None = None
+    """lup's id for the session whose room it runs in, where it's a room's:
+    a service its parts' code calls is by that session's agent, the
+    conversation whose call it's answering where it answers one; none in a
+    container of the project's."""
     parts: list[str] | None = None
-    """The parts it runs, each named `module.Part`; none for every part
-    holding nothing, as the project's own container runs them."""
+    """The parts it runs, each named `module.Part`; none for the project's own
+    parts holding nothing, as the project's own container runs them."""
     listening: Path
     """The socket it answers calls on."""
     calling: Path

@@ -619,6 +619,7 @@ class Inboxes(Part):
             decline=Inboxes.decline,
             seen=Inboxes.shown,
             holding=self.holding,
+            cited=Inboxes.cited,
         )
 
     @lup.view
@@ -696,7 +697,7 @@ class Inboxes(Part):
         return found
 
 
-class Speaking(Part):
+class Speaking(Part, project=True, calls=[Inboxes]):
     """What an agent says to the operator and to other parties: their tools, each kept by `Inboxes`."""
 
     @lup.tool

@@ -1098,6 +1098,12 @@ class Inbox(Model, arbitrary_types_allowed=True):
 
     # What stands
 
+    def concern_of(self, item: Item) -> Concern | None:
+        """Return the concern `item` is in, its latest `In`; none for an item in none."""
+        places = self.database.drawn_from(item.key, In, current=True)
+        found = None if not places else self.database.found(places[-1].target)
+        return found if isinstance(found, Concern) else None
+
     def told_as(self, item: Item, party: PartyRecord) -> str:
         """Return `item` as it's told to `party`: whole, but words filed in a friction, told to someone who neither wrote it nor holds it, as a subagent's parent is, as one line saying who filed what, where."""
         places = self.database.drawn_from(item.key, In, current=True)

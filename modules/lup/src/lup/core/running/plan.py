@@ -184,21 +184,28 @@ class Plan(Model):
     them, whose every module is the dev side's (`room`)."""
 
     def together(self) -> list[PartPlan]:
-        """Return the parts holding nothing, which run in the project's own container, but those run in each session's own room."""
+        """Return the parts the project's own container runs: those holding nothing but being the project's own, from approved code, never those run in each session's own room."""
         return [each for each in self.parts if not each.apart() and not each.holds.room]
 
     def room(self, name: str) -> RoomPlan | None:
         """Return the project's room called `name`; none where it has none so called.
 
         A plan made before plans named rooms holds every module in `dev`, its
-        one room, as every session of it ran with every module.
+        one room, those it lists and those its parts name, as every session of
+        it ran with every module.
 
         >>> Plan(modules=[ModulePlan(name="core")]).room("dev")
         RoomPlan(name='dev', side='dev', modules=['core'])
         """
         if not self.rooms:
-            every = [each.name for each in self.modules]
-            return RoomPlan(name=DEV, side="dev", modules=every) if name == DEV else None
+            every = dict.fromkeys(
+                [
+                    *(each.name for each in self.modules),
+                    *(each.module for each in self.parts),
+                ]
+            )
+            held = list(every)
+            return RoomPlan(name=DEV, side="dev", modules=held) if name == DEV else None
         return next((each for each in self.rooms if each.name == name), None)
 
     def unfurnished(self, name: str) -> str:
@@ -241,6 +248,31 @@ class Plan(Model):
             return True
         furnished = self.room(room)
         return furnished is not None and part.module in furnished.modules
+
+    def roomed(self) -> list[Package]:
+        """Return the packages its sessions' rooms hold, every room of the project alike: what its modules add, then the package of each program a part run in a room runs, which is where it runs it.
+
+        >>> writing = PartPlan(
+        ...     module="papers",
+        ...     part="Writing",
+        ...     holds=Holds(room=True),
+        ...     packages=["tectonic"],
+        ... )
+        >>> papers = PartPlan(
+        ...     module="papers", part="Papers", holds=Holds(project=True), packages=["lean"]
+        ... )
+        >>> [each.name for each in Plan(parts=[writing, papers]).roomed()]
+        ['tectonic']
+        """
+        named = [each.name for each in self.packages]
+        added = [
+            Package(name=package, why=f"`{part.named()}` runs it, in the room")
+            for part in self.parts
+            if part.holds.room
+            for package in part.packages
+            if package not in named
+        ]
+        return [*self.packages, *{each.name: each for each in added}.values()]
 
     def apart(self) -> list[PartPlan]:
         """Return the parts holding something, each run apart from approved code."""
