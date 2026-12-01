@@ -29,7 +29,7 @@ A paper is LaTeX, `papers/<slug>/paper.tex`, laid out as `papers/tournaments/pap
 - **A statement proved in Lean** names the declaration that proves it beside its label: `\\lean{{Tournament.hamiltonian_path}}`. Lean is optional: link what's formalized, and say in the text exactly what is and isn't.
 - **Maths** is ordinary LaTeX between `$…$`, `\\[…\\]`, or `equation` and `align`, which the dashboard draws as written. Anything else it can't draw, such as a TikZ figure, shows there as its LaTeX.
 
-The operator reads the paper in the dashboard and comments on passages, as an expert reader annotates a draft. Each comment quotes the passage, and is an instance of a rule: fix every place in the paper where it applies, not only the one quoted.
+**Compiling and submitting.** `compile` compiles a paper with tectonic and says what it said, each error with its line. `submit` sends a version for the operator to read, once it compiles: they read your last version in the dashboard and comment on its passages, as an expert reader annotates a draft. Each comment reaches you quoting its passage, and is an instance of a rule: fix every place in the paper where it applies, not only the one quoted, then submit again.
 
 ### What makes a paper readable
 

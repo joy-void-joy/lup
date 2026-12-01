@@ -1,0 +1,28 @@
+"""What `papers` keeps in lup's store: each run, a session writing one paper, and each version of its paper the run's agent submitted, drawn to its run."""
+
+from lup import Edge, Node
+
+
+class Run(Node):
+    """A session writing one paper: which session, and the paper's directory under `papers/`."""
+
+    kind: str = "papers:run"
+    session: str
+    """lup's id for the session, every conversation of which is the run's."""
+    slug: str
+    """The paper's directory under `papers/`, as its first submission named it."""
+
+
+class Submission(Node):
+    """One version of a run's paper, as its agent submitted it: its LaTeX, whole, and where it was in their worktree."""
+
+    kind: str = "papers:submission"
+    source: str
+    path: str
+    """The paper's file, from the worktree's root: `papers/<slug>/paper.tex`."""
+
+
+class Of(Edge):
+    """A submission, drawn to its run."""
+
+    kind: str = "papers:of"

@@ -13,10 +13,14 @@ A paper is LaTeX, `papers/<slug>/paper.tex` from the project's root, laid out as
 
 `pylatexenc` ships no types, so the project types the part of it `papers` uses in `typings/pylatexenc/`, where pyright looks by default.
 
+## Runs and the editor's desk
+
+A run is a session writing one paper. Its tools are `Writing`'s, a part in each session's room, on its worktree as it stands (`papers.writing`): `compile` runs tectonic, declared as the room's program, and `submit` compiles a paper, then hands its LaTeX to the editor's desk. `Editor`, the project's own part (`papers.editor`), keeps each version in lup's store (`papers.kinds`): a `Run` for each session, named after the paper's directory, and each `Submission` drawn to its run. Its views show every run's paper (`papers`), and a run's last version as it reads (`paper`), each block reaching the run's agent, so a comment on a passage goes to whoever wrote it.
+
 ## What a session is told
 
 `papers.guidance`: how a paper is laid out here, and how to write one a reader can follow and check, from an expert reader's comments on successive drafts of a paper.
 
 ## Promises
 
-`papers.promises`: a statement is read with the proof right after it, and a proof after anything else belongs to no statement.
+`papers.promises`: a statement is read with the proof right after it, and a proof after anything else belongs to no statement; a statement keeps its fold's id whatever comes before it; each version uploaded is one of its run's, the run's last version shown with every block reaching its agent; and a paper that doesn't compile is refused in the room before anything is uploaded.

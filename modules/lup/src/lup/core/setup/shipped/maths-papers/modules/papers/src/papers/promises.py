@@ -1,20 +1,44 @@
 """`Papers`' promises: what someone can count on of how a paper is read."""
 
+import tempfile
+from pathlib import Path
 from typing import Annotated
 
 from annotated_types import Interval
 
 import lup
-from lup import Fold, Model, Part
-from lup.core.testing import Testing
+from lup import Agent, Blocks, Fold, Model, Modules, Operator, Part, Project, Viewing
+from lup.core.testing import Accepted, Answering, Refused, Scripted, Testing
 from papers.paper import Paper
 from papers.shown import shown
+lazy from papers import Papers
 
 
 class Before(Model):
     """What comes before a statement in its section: how many remarks."""
 
     remarks: Annotated[int, Interval(ge=0, le=3)]
+
+
+PAPER = (
+    "\\title{Paths}\n\\begin{document}\n\\section{A}\n"
+    "\\begin{theorem}\\label{thm:a}Every tournament has a path.\\end{theorem}\n"
+    "\\begin{proof}By induction.\\end{proof}\n\\end{document}\n"
+)
+"""A paper a promise submits: one theorem, and its proof."""
+
+
+def compiling(status: int) -> dict[str, Scripted]:
+    """Return tectonic, stood in for, ending with `status` whatever it's asked."""
+    return {"tectonic": Scripted(answers=[Answering(status=status, error=b"l.3 oops")])}
+
+
+def written(directory: str) -> Path:
+    """Write `PAPER` as a paper under `directory`, and return its file."""
+    paper = Path(directory) / "papers" / "paths" / "paper.tex"
+    paper.parent.mkdir(parents=True)
+    paper.write_text(PAPER)
+    return paper
 
 
 class PapersPromises(Part):
@@ -52,3 +76,44 @@ class PapersPromises(Part):
         assert [each.kind for each in main.content if isinstance(each, Fold)] == [
             "proof"
         ]
+
+    @lup.promise
+    async def each_submission_is_a_version_of_its_runs_paper(self, by: Testing) -> None:
+        """A version a run's agent uploads is kept as one of its run's paper, a run being its session; the operator reads its last version, a comment on which reaches the run's agent."""
+        session = by.any(str)
+        times = by.any(Before).remarks + 1
+        started = await by.started(Project(modules=Modules.default().add(Papers())))
+        uploading = {"path": "papers/paths/paper.tex", "source": PAPER}
+        uploaded = [
+            await started.serve("upload", uploading, Agent.of(session))
+            for _ in range(times)
+        ]
+        assert all(isinstance(each, Accepted) for each in uploaded)
+        listed = await started.view("papers", "papers", {}, Operator())
+        assert isinstance(listed, Accepted)
+        [run] = Blocks.model_validate(listed.output).blocks
+        assert isinstance(run, Fold)
+        assert run.reaches == Agent.of(session)
+        assert isinstance(run.content, Viewing)
+        shown = await started.view("papers", "paper", run.content.given, Operator())
+        assert isinstance(shown, Accepted)
+        blocks = Blocks.model_validate(shown.output).blocks
+        assert blocks
+        assert all(each.reaches == Agent.of(session) for each in blocks)
+
+    @lup.promise
+    async def a_paper_that_doesnt_compile_isnt_submitted(self, by: Testing) -> None:
+        """A paper tectonic can't compile is refused in the run's room, before anything is uploaded."""
+        session = by.any(str)
+        with tempfile.TemporaryDirectory() as made:
+            paper = written(made)
+            started = await by.started(
+                Project(modules=Modules.default().add(Papers())),
+                programs=compiling(1),
+                room=session,
+            )
+            answered = await started.call(
+                "submit", {"path": str(paper)}, Agent.of(session)
+            )
+        assert isinstance(answered, Refused)
+        assert "Editor.upload" not in answered.rejection.about
