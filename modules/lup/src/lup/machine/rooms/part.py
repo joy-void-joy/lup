@@ -12,6 +12,7 @@ first program, hooks and tool server run from; and the room's directory of
 sockets, the machine's and its holder's (`README.md` here).
 """
 
+import shlex
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -185,6 +186,34 @@ def made(base: Path, *names: str) -> Path:
     return here
 
 
+def typed(python: Path, uv: Path, image: Path) -> str:
+    """Return the room's `lup`: the lup of the project the working directory is in, run through the room's own `uv`, as `uv run lup` runs it; else the machine's own, its `python` mounted at its own path, as the room's hooks run.
+
+    A command that runs where it's typed (`lup check`) loads the worktree's
+    declaration and runs its gate in the worktree's environment, so it needs
+    the worktree's lup, not the commit the machine runs. The image's uv
+    (`image`) says whether the working directory is in a project, its input
+    closed, since a held session's input is its socket.
+
+    >>> print(typed(Path("/srv/lup/bin/python"), Path("/s/bin/uv"), Path("/usr/bin/uv")), end="")
+    #!/bin/sh
+    if /usr/bin/uv workspace dir </dev/null >/dev/null 2>&1; then
+        exec /s/bin/uv run lup "$@"
+    fi
+    exec /srv/lup/bin/python -I -m lup.core.environment.command_line "$@"
+    """
+    probe = shlex.join([str(image), "workspace", "dir"])
+    project = shlex.join([str(uv), "run", "lup"])
+    machine = shlex.join([str(python), "-I", "-m", "lup.core.environment.command_line"])
+    return (
+        "#!/bin/sh\n"
+        f"if {probe} </dev/null >/dev/null 2>&1; then\n"
+        f'    exec {project} "$@"\n'
+        "fi\n"
+        f'exec {machine} "$@"\n'
+    )
+
+
 def replaced(path: Path, text: str) -> None:
     """Write `text` to `path`, in a directory a room writes: a link a room left there removed first, so the write never follows it out."""
     if path.is_symlink():
@@ -309,6 +338,9 @@ class Rooms(Part, machine=True, shared=True):
         uv = helping / "uv"
         uv.write_text(placing(python, environments, self.inside.uv))
         uv.chmod(0o755)
+        typing = helping / "lup"
+        typing.write_text(typed(python, uv, self.inside.uv))
+        typing.chmod(0o755)
         await configured(
             Git.pinned(room.common, through=self.git), files / "gitconfig", self.git
         )

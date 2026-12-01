@@ -466,3 +466,7 @@ def command_line(name: str, *modules: Module) -> Callable[[], None]:
         )
 
     return main
+
+
+if __name__ == "__main__":
+    main()
