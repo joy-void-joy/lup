@@ -27,7 +27,7 @@ name: alone, its names would read as lup's own (`lup.run`).
 each module lists its promises, which import `lup` itself.
 """
 
-from lup.command_line.filled import Common, Repository, Words
+from lup.command_line.filled import Common, Declaration, Repository, Words
 from lup.declaration.errors import ProjectError
 from lup.declaration.grammar import Layer, Named, Selection
 from lup.declaration.module import Module, Modules
@@ -122,6 +122,7 @@ __all__ = [
     "Common",
     "Core",
     "Data",
+    "Declaration",
     "Declared",
     "Diff",
     "Done",

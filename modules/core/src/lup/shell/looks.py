@@ -126,11 +126,11 @@ class Looks(Model):
         >>> machine = Looks(
         ...     verbs=[
         ...         Owned(module="core", kind=Verb(name="done", says="Done.")),
-        ...         Owned(module="sessions", kind=Verb(name="interrupt", says="Stop.")),
+        ...         Owned(module="machine", kind=Verb(name="interrupt", says="Stop.")),
         ...     ]
         ... )
         >>> [(each.module, each.kind.says) for each in project.beside(machine).verbs]
-        [('core', 'Do it.'), ('sessions', 'Stop.')]
+        [('core', 'Do it.'), ('machine', 'Stop.')]
         """
 
         def added[K: Tone | FoldKind | MarkKind | Verb](
