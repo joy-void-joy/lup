@@ -96,6 +96,12 @@ body {
     color: var(--lup-muted);
 }
 
+/* A pane's name, as the second lup's named its list. */
+.lup-pane-title {
+    color: var(--lup-warn);
+    font-weight: 700;
+}
+
 .lup-where {
     display: flex;
     gap: 0 1ch;
@@ -149,7 +155,7 @@ body {
 
 .lup-keys kbd {
     font: inherit;
-    color: var(--lup-info);
+    color: var(--lup-fg);
 }
 
 /* Pane mode, plain to see: no cursor anywhere, since no key reaches a pane; the pane h, j, k and l chose framed thick
