@@ -69,6 +69,12 @@ class TypedIn(Model):
     declaration: Path | None = None
     """That worktree's declaration, relative to its root, as its
     `pyproject.toml` names it; none outside any."""
+    asking: bool = False
+    """Whether a field left out that's marked to be asked is asked here: at a
+    terminal, with someone there to answer (`lup.command_line.asking`)."""
+    piped: bool = False
+    """Whether standard input isn't a terminal, and may give a hidden field's
+    words (`lup.Hidden`)."""
 
     def filling(self, filled: Filled) -> str | None:
         """Return what fills a field marked `filled` that's left out, as it's sent; none outside any worktree.

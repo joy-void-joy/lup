@@ -31,6 +31,7 @@ from pydantic_core import to_json
 from typer.main import get_command
 
 from lup.command_line.answering import TOOLS, Answerer, Offered, Runnable, Typed
+from lup.command_line.asking import Asker, piped
 from lup.command_line.filled import TypedIn
 from lup.command_line.parameters import Parameter, Parsed, parameters, sent
 from lup.command_line.printing import draw, refuse
@@ -45,7 +46,7 @@ from lup.running.wire import (
     ViewCalled,
 )
 from lup.shell.blocks import Blocks
-from lup.types import MutableModel
+from lup.types import JsonObject, Model, MutableModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -68,6 +69,27 @@ class Parsing(MutableModel):
     data: bool = False
     """Whether `--json` asked for the answer's data, as JSON, rather than
     its lines."""
+    unasked: Unasked | None = None
+    """What's still to be asked before the call's made, where words left
+    fields out that are asked here."""
+
+
+class Unasked(Model):
+    """A call waiting on what's asked: its method, what the words gave, and each field left out to ask, in order."""
+
+    runnable: Runnable
+    given: JsonObject
+    parameters: list[Parameter]
+
+    async def answered(self, asker: Asker) -> JsonObject:
+        """Ask each field left out, in order, but one asked only after answers other fields didn't give (`Asked.when`), and return what's given with each answer."""
+        given = dict(self.given)
+        for each in self.parameters:
+            when = {} if each.asked is None else each.asked.when
+            if any(given.get(key) != value for key, value in when.items()):
+                continue
+            given[each.key] = await asker.asked(each.question())
+        return given
 
 
 def called(runnable: Runnable, given: JsonValue) -> Call:
@@ -92,7 +114,22 @@ def command(
 
     def parsed(*, lup_json: bool = False, **values: Parsed) -> None:
         parsing.data = lup_json
-        parsing.call = called(runnable, sent(taken, values, typed_in))
+        given = sent(taken, values, typed_in)
+        left = [
+            each for each in taken if each.asked is not None and each.key not in given
+        ]
+        if left and typed_in.asking and not lup_json:
+            parsing.unasked = Unasked(runnable=runnable, given=given, parameters=left)
+            return
+        for each in left:
+            hidden = each.asked is not None and each.asked.hidden
+            words = piped() if typed_in.piped and hidden else None
+            if words is None and each.required:
+                message = "is missing: type it, or answer it at a terminal"
+                raise typer.BadParameter(message, param_hint=f"'{each.key.upper()}'")
+            if words is not None:
+                given = {**given, each.key: words}
+        parsing.call = called(runnable, given)
 
     data = inspect.Parameter(
         "lup_json",
@@ -243,6 +280,7 @@ async def typed(
     *,
     typed_in: TypedIn,
     top: str | None = None,
+    asker: Asker | None = None,
 ) -> Typed:
     """Run the command line called `name` on `words`, its calls handed to `answerer`, and say what it did.
 
@@ -266,6 +304,7 @@ async def typed(
     printed = out or kept_out
     erring = error or kept_error
     parsing = Parsing()
+    typed_in = typed_in.model_copy(update={"asking": asker is not None})
     markup: MarkupMode = "markdown" if printed.isatty() else None
     module = named[0] if named else None
     line = get_command(built(name, offered, module, parsing, typed_in, markup, top=top))
@@ -275,6 +314,10 @@ async def typed(
             status = 0
         except SystemExit as ended:
             status = ended.code if isinstance(ended.code, int) else 1
+    if parsing.unasked is not None and asker is not None:
+        parsing.call = called(
+            parsing.unasked.runnable, await parsing.unasked.answered(asker)
+        )
     match parsing.verbing, parsing.call:
         case Verbing() as verbing, _:
             done = await acted(verbing, offered, answerer, typed_in)
