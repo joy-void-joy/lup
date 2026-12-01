@@ -1,15 +1,18 @@
-// What a project's modules declare for their views to name, as the page reads it: each fold kind, tone and mark
-// kind by its name, the core's among them. The page holds none of its own.
+// What a project's modules declare for their views to name, as the page reads it: each fold kind, tone, mark kind
+// and verb by its name, the core's among them. The page holds none of its own.
 
-import type { FoldKind, Looks, MarkKind, Tone } from "../generated/read";
+import type { FoldKind, Looks, MarkKind, Tone, Verb } from "../generated/read";
 
 /** The kinds a project's modules declare, each by its name. */
 export class Kinds {
     readonly folds: ReadonlyMap<string, FoldKind>;
     readonly tones: ReadonlyMap<string, Tone>;
     readonly marks: ReadonlyMap<string, MarkKind>;
+    /** The verbs blocks offer commands under, in the order declared, the core's first. */
+    readonly verbs: ReadonlyMap<string, Verb>;
 
     constructor(looks: Looks) {
+        this.verbs = new Map(looks.verbs.map((each) => [each.kind.name, each.kind]));
         this.folds = new Map(looks.folds.map((each) => [each.kind.name, each.kind]));
         this.tones = new Map(looks.tones.map((each) => [each.kind.name, each.kind]));
         this.marks = new Map(looks.marks.map((each) => [each.kind.name, each.kind]));

@@ -35,6 +35,7 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 from pydantic.json_schema import GenerateJsonSchema
 
 from lup.command_line.answering import Answerer, Offered
+from lup.command_line.parameters import parameters
 from lup.doors.door import RefusedError
 from lup.doors.parties import Operator
 from lup.environment.doors import Running
@@ -199,6 +200,14 @@ class Over(Model, Answerer, arbitrary_types_allowed=True):
         """Stop nothing: whoever started the parts stops them."""
 
 
+class Riding(Model):
+    """A comment that goes as the words said with a mark on its block, rather than on its own: the comment, and the field of what the mark runs that takes them."""
+
+    comment: Comment
+    field: str
+    """The field of the marked command's input typed `lup.Words`."""
+
+
 class Taken(Model):
     """What takes a comment at a send: the command it's given to, offered as its block offers one, and whom it reaches, as the review says it."""
 
@@ -253,12 +262,68 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             await page.tell(Reviewed(review=self.kept.review))
 
     async def going(self, draft: Draft) -> list[Going]:
-        """Say where each comment of `draft` goes at a send, and what each mark does, or why it can't, each block read once: those held back too, which the review lists unticked where they'd go."""
+        """Say where each comment of `draft` goes at a send, and what each mark does, or why it can't, each block read once: those held back too, which the review lists unticked where they'd go; a comment going as a mark's words goes with the mark."""
         read: dict[str, Placed | str] = {}
+        riding = await self.riding(draft)
+        with_mark = {each.comment.id: mark for mark, each in riding.items()}
+        marks = {each.id: each for each in draft.marks}
         return [
-            *[await self.goes(comment, read) for comment in draft.comments],
+            *[
+                Going(
+                    part=comment.id,
+                    to=f"with {marks[with_mark[comment.id]].offer.says}",
+                )
+                if comment.id in with_mark
+                else await self.goes(comment, read)
+                for comment in draft.comments
+            ],
             *[await self.does(mark, read) for mark in draft.marks],
         ]
+
+    async def riding(self, draft: Draft) -> dict[str, Riding]:
+        """Return, by each mark's id, the comment of `draft` that goes as the words said with it: the first written on the block it's on, both going at the send, the comment chosen to reach no one in particular, where what the mark runs takes words said with a verb (`lup.Words`), as a decline takes its reason.
+
+        Where the plan can't be read, no comment goes with a mark, each going
+        on its own, and the machine's log says why.
+        """
+
+        def on(quote: Quote) -> str:
+            """Return the block `quote` is on, as a key: its view and its id."""
+            return quote.model_dump_json(include={"viewing": True, "block": True})
+
+        sayable = [
+            each
+            for each in draft.comments
+            if not each.held and each.to is None and each.words.strip()
+        ]
+        # The first written on each block: later ones overwritten by it, read last.
+        comments = {on(each.on): each for each in reversed(sayable)}
+        marked = [
+            each for each in draft.marks if not each.held and on(each.on) in comments
+        ]
+        if not marked:
+            return {}
+        try:
+            offered = await self.answerer.offered()
+        except RefusedError as lost:
+            log.warning("no comment goes with a mark: the plan can't be read: %s", lost)
+            return {}
+
+        def taking(mark: Marked) -> str | None:
+            """Return the field of what `mark` runs that takes words said with it; none where it takes none."""
+            module = mark.offer.module or mark.on.viewing.module or ""
+            command = offered.offered(module, mark.offer.command)
+            if command is None:
+                return None
+            fields = parameters(command.doorway.input_schema)
+            return next((each.key for each in fields if each.said), None)
+
+        fields = {each.id: taking(each) for each in marked}
+        return {
+            mark.id: Riding(comment=comments[on(mark.on)], field=field)
+            for mark in marked
+            if (field := fields[mark.id]) is not None
+        }
 
     async def on(self, quote: Quote, read: dict[str, Placed | str]) -> Placed | str:
         """Return the block `quote` is on and whom a comment on it reaches, or why it can't be read, read once for every part on it (`read`)."""
@@ -386,6 +451,8 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         """
         async with self.kept.sending:
             draft = self.kept.draft
+            riding = await self.riding(draft)
+            ridden = [each.comment.id for each in riding.values()]
             outcomes: dict[str, Outcome] = {
                 **{
                     comment.id: (
@@ -394,13 +461,17 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                         else Outcome()
                     )
                     for comment in draft.comments
-                    if not comment.held
+                    if not comment.held and comment.id not in ridden
                 },
                 **{
-                    mark.id: Outcome(reason=await self.acted(mark))
+                    mark.id: Outcome(reason=await self.acted(mark, riding.get(mark.id)))
                     for mark in draft.marks
                     if not mark.held
                 },
+            }
+            # A comment that went as a mark's words went, or stayed, with it.
+            outcomes |= {
+                each.comment.id: outcomes[mark] for mark, each in riding.items()
             }
             await self.changed(self.kept.draft.settled(draft, outcomes))
             said = [
@@ -501,8 +572,8 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         module = offer.module or quote.viewing.module or ""
         return Outcome(reason=await self.ran(module, offer.command, given))
 
-    async def acted(self, mark: Marked) -> str | None:
-        """Run the command `mark` marks; why not, where it can't run, as on a block that changed since it was marked."""
+    async def acted(self, mark: Marked, riding: Riding | None = None) -> str | None:
+        """Run the command `mark` marks, with the words of the comment `riding` with it where one does; why not, where it can't run, as on a block that changed since it was marked."""
         block = await self.block(mark.on)
         if isinstance(block, str):
             return block
@@ -510,7 +581,12 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             return "what it's on changed since it was marked"
         offer = mark.offer
         module = offer.module or mark.on.viewing.module or ""
-        return await self.ran(module, offer.command, offer.given)
+        given: dict[str, JsonValue] = (
+            offer.given
+            if riding is None
+            else {**offer.given, riding.field: riding.comment.words.strip()}
+        )
+        return await self.ran(module, offer.command, given)
 
     async def ran(self, module: str, command: str, given: JsonValue) -> str | None:
         """Run the command `command` of the module named `module` on `given`, as the operator; why not, where it's refused or can't be reached."""
