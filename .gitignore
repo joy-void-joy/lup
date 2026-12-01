@@ -7,4 +7,4 @@ __pycache__/
 /AGENTS.local.md
 # The page's packages, installed from its lockfile, and its build, which the server serves.
 node_modules/
-/modules/core/src/lup/environment/page/
+/modules/core/src/lup/core/environment/page/
