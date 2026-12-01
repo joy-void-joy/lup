@@ -18,6 +18,7 @@ from lup import (
     Agent,
     Blocks,
     Common,
+    Declaration,
     Done,
     Line,
     Model,
@@ -92,12 +93,13 @@ class Stamped(Done):
 
 
 class Posting(Done):
-    """A jot posted to a repository's board, kept where git keeps the repository: both filled from where it's typed, where they're left out."""
+    """A jot posted to a repository's board, kept where git keeps the repository, by its declaration: each filled from where it's typed, where it's left out."""
 
     line: ClassVar[str] = "posted {text} to {repository}"
     text: str
     repository: Repository
     common: Common
+    declaration: Declaration = Path("lup_project.py")
 
 
 type Named = Literal["harmon", "lup-next.git", "story_2"]
@@ -509,7 +511,7 @@ class CommandLinePromises(Part):
 
     @lup.promise
     async def a_repository_left_out_is_the_one_typed_in(self, by: Testing) -> None:
-        """A field naming a repository, or where git keeps it, left out, is the repository whose worktree the command line is typed in, and `-r` names another; typed outside any worktree, it's refused unless named, and nothing runs."""
+        """A field naming a repository, where git keeps it, or its declaration, left out, is the one of the worktree the command line is typed in, and `-r` names another repository; typed outside any worktree, it's refused unless named, and nothing runs."""
         typing = by.any(Typing)
         started = await by.started(jotting())
         within = typing.within
@@ -517,19 +519,30 @@ class CommandLinePromises(Part):
             directory=Path("/srv/work"),
             repository=within,
             common=None if within is None else Path("/srv") / f"{within}.git",
+            declaration=None if within is None else Path(f"{within}_declaration.py"),
         )
         other = Path("/srv") / f"{typing.other}.git"
         left = await started.typed(
             ["jot", "post", "--json", "hi"], Operator(), typed_in=where
         )
         named = await started.typed(
-            ["jot", "post", "--json", "-r", typing.other, f"--common={other}", "hi"],
+            [
+                "jot",
+                "post",
+                "--json",
+                "-r",
+                typing.other,
+                f"--common={other}",
+                "--declaration=lup_declaration.py",
+                "hi",
+            ],
             Operator(),
             typed_in=where,
         )
         assert named.status == 0
         posted = Posting.model_validate_json(named.output)
         assert (posted.repository, posted.common) == (typing.other, other)
+        assert posted.declaration == Path("lup_declaration.py")
         if within is None:
             assert left.call is None
             assert left.status != 0
@@ -537,6 +550,7 @@ class CommandLinePromises(Part):
             assert left.status == 0
             filled = Posting.model_validate_json(left.output)
             assert (filled.repository, filled.common) == (within, where.common)
+            assert filled.declaration == where.declaration
 
     @lup.promise
     async def a_view_prints_its_text(self, by: Testing) -> None:
