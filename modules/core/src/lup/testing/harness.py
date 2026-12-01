@@ -506,6 +506,13 @@ class Testing(Party, ABC):
     """The harness: what checks a module's promises, handed to each as `by`, starting lup for them and drawing the values they explore.
 
     A party of its own, since it's who calls a promise.
+
+    Each run is made on a loop that may run what's ready in another order than
+    asyncio's, and fire a timer before what's ready, as a loaded machine
+    would: a timeout lup sets, a day's or a week's, can come before what it
+    waits for. So a scenario asserts what holds whichever comes first, or
+    checks the timeout's case on its own; asyncio's own order is still the first
+    run, and the one a broken run shrinks towards.
     """
 
     @abstractmethod
@@ -540,5 +547,6 @@ class Testing(Party, ABC):
     def any[T](self, kind: type[T]) -> T:
         """Return a value of `kind`, generated: each run of the promise draws another, and one that breaks it is shrunk to the smallest that does.
 
-        A model's every field is explored, its defaults among the values.
+        Every field of a model is drawn, one with a default too: a field the
+        promise needs as it is, it types as a `Literal` of that value.
         """
