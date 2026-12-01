@@ -110,7 +110,7 @@ class ProgramsPromises(lup.Part):
     @lup.promise
     async def what_it_is_given_and_prints_arrives_whole(self, by: Testing) -> None:
         """What a program is given reaches its input whole, and what it prints and what it says come back apart, or joined in the order written where merged, through `run` and `awaited` alike."""
-        given = by.any(str).encode()
+        given = by.any(bytes)
 
         async def through_awaited() -> list[Ran]:
             return [

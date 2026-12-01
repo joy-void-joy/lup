@@ -140,7 +140,7 @@ class SetupPromises(Part):
     @lup.promise
     async def init_never_overwrites_a_declaration(self, by: Testing) -> None:
         """`lup init` where a declaration is there already refuses, and leaves it, and everything else, as it was."""
-        written = by.any(str).encode(errors="surrogatepass")
+        written = by.any(bytes)
         with repository() as root:
             declaration = root / "lup_project.py"
             declaration.write_bytes(written)
