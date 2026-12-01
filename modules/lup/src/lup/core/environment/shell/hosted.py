@@ -12,7 +12,7 @@ machine's layer over it; its token and draft are kept in the machine's state
 across restarts, so an open page reconnects, and its address while it serves
 in the machine's runtime place, each readable by the operator alone.
 
-The server is lup-core's `dashboard` extra, which the command line never
+The server is the `dashboard` extra of lup's distribution (`lup-agents`), which the command line never
 imports: where it isn't installed, the machine runs without a dashboard, its
 log saying so.
 """
@@ -168,7 +168,7 @@ async def started(
         return None
     if importlib.util.find_spec("uvicorn") is None:
         log.warning(
-            "lup's dashboard isn't served: its server, lup-core's `dashboard` "
+            "lup's dashboard isn't served: its server, `lup-agents`'s `dashboard` "
             "extra, isn't installed"
         )
         return None

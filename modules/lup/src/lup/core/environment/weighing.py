@@ -32,8 +32,8 @@ if TYPE_CHECKING:
     from importlib.machinery import ModuleSpec
     from types import ModuleType
 
-CORE = "lup-core"
-"""The distribution of lup's core, whose own requirements are what a declaration may import."""
+CORE = "lup-agents"
+"""lup's distribution, the core and every module lup ships, whose own requirements are what a declaration may import."""
 
 
 class Heavy(Model):
