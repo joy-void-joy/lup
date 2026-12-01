@@ -4,7 +4,7 @@ It's the `check` verb with nothing cited (`@lup.command(verb="check",
 alone=True)`), and runs where it's typed (`here=True`): a branch's own checks,
 its tests among them, run in the room it's typed in, from the worktree's root,
 in the environment the gate runs in, never where the project runs, which runs
-the commit the operator approved (`README.md` here, *Where it runs*).
+the commit the operator approved.
 """
 
 import asyncio
