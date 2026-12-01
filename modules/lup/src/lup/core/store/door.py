@@ -19,6 +19,7 @@ declares its kind, else the nearest kind it derives from.
 
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Agent
+from lup.core.doors.service import doorway
 from lup.core.store.database import Drawn
 from lup.core.store.part import (
     ByKey,
@@ -60,7 +61,8 @@ def read[R: Record](kind: type[R], record: JsonObject) -> R:
 
 async def looked(looking: Looking) -> Looked:
     """Return what the store holds of what `looking` asks."""
-    return await Store.records(looking)
+    with doorway():
+        return await Store.records(looking)
 
 
 async def kept[N: Node](
@@ -86,15 +88,16 @@ async def kept[N: Node](
     if refusal is not None:
         message = f"the store can't keep this `{node.kind}`: {refusal}"
         raise RefusedError(message, about=[node.kind])
-    answered = await Store.record(
-        Recording(
-            node=node.model_dump(mode="json"),
-            numbered=type(node).numbered,
-            edges=[each.model_dump(mode="json") for each in drawn or []],
-            by=by,
-            repository=repository,
+    with doorway():
+        answered = await Store.record(
+            Recording(
+                node=node.model_dump(mode="json"),
+                numbered=type(node).numbered,
+                edges=[each.model_dump(mode="json") for each in drawn or []],
+                by=by,
+                repository=repository,
+            )
         )
-    )
     if answered.node is None:
         message = f"the store kept no `{node.kind}` where it was asked to"
         raise RefusedError(message, about=[node.kind])
@@ -123,9 +126,12 @@ async def drawn[E: Edge](
     if refusal is not None:
         message = f"the store can't draw a `{edge.kind}`: {refusal}"
         raise RefusedError(message, about=[edge.kind])
-    answered = await Store.record(
-        Recording(edges=[edge.model_dump(mode="json")], by=by, repository=repository)
-    )
+    with doorway():
+        answered = await Store.record(
+            Recording(
+                edges=[edge.model_dump(mode="json")], by=by, repository=repository
+            )
+        )
     return type(edge).model_validate(answered.edges[0])
 
 

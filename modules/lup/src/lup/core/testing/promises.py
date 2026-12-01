@@ -451,7 +451,7 @@ class TestingPromises(Part):
     ) -> None:
         """An invariant reads its module's state through a door only the operator may call, as through any door that only reads, so a module's whole state needn't be every agent's to read."""
 
-        class OperatorsCount(CounterPart):
+        class OperatorsCount(CounterPart, project=True):
             """The counter's tools, its count the operator's alone to read."""
 
             @lup.tool(reads=True)
