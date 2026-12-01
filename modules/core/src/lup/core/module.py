@@ -23,6 +23,7 @@ from lup.core.runtimes.promises import RecordsPromises
 from lup.core.runtimes.runtime import Runtimes
 from lup.core.setup.part import Setup
 from lup.core.setup.promises import SetupPromises
+from lup.core.setup.templates import EMPTY, Templates
 from lup.core.shell.blocks import Viewing
 from lup.core.shell.kinds import (
     SHELL_FOLDS,
@@ -117,6 +118,10 @@ class Core(Module):
     """The files that hold secrets by the names tools give them, which every
     session's room hides where the repository's git objects don't hold their
     content, and which a module's own add to (`lup.machine.rooms`)."""
+    templates: Templates = Templates.of(EMPTY)
+    """The templates `lup new` and `lup init` offer, in the order offered:
+    `empty`, a module of the project's own named after it, first, the one `lup
+    new` starts from unless another is named (`lup.core.setup.templates`)."""
     home: Path | None = None
     """The home repository, by its git directory (a clone's `.git`, or a bare
     repository's own), whose approved commit's machine parts run on this
