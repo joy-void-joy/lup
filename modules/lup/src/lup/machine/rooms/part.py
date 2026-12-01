@@ -23,7 +23,8 @@ import lup
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine
 from lup.core.doors.parts import Data, Part, Program
-from lup.core.programs.git.running import Git
+from lup.core.programs.git.answers import line
+from lup.core.programs.git.running import Git, unconfigured
 from lup.core.running.packages import Package
 from lup.core.running.plan import Name
 from lup.core.running.secret_files import SecretFile, standard
@@ -311,6 +312,7 @@ class Rooms(Part, machine=True, shared=True):
         await configured(
             Git.pinned(room.common, through=self.git), files / "gitconfig", self.git
         )
+        await self.identified(room.common, files / "gitconfig")
         for name, text in prepared.homed.items():
             replaced(directory / name, text)
         history = room.kept.history(room.common, runtime.name)
@@ -447,6 +449,25 @@ class Rooms(Part, machine=True, shared=True):
         """Stop a session's room: its runtime made to end, where it hasn't."""
         del by
         await Containers.stopped(named)
+
+    async def identified(self, common: Path, file: Path) -> None:
+        """Add to a room's git configuration `file` who commits: `user.name` and `user.email` as the operator's own git reads them in the repository whose common git directory is `common`, its `config` first, then theirs, `includeIf` among it; each left out where neither sets it.
+
+        A room reads none of the operator's configuration, and git refuses a
+        commit naming nobody. git is pointed at the common git directory alone
+        (`GIT_DIR` and `GIT_COMMON_DIR`), so it reads no `commondir` a room
+        planted, and runs with every run's hardening (`Git.options`): it only
+        reads configuration, and runs nothing a room's files name.
+        """
+        git = Git(through=self.git)
+        pinned = {"GIT_DIR": str(common), "GIT_COMMON_DIR": str(common)}
+        for key in ["user.name", "user.email"]:
+            found = await git.ran("config", "get", key, env=pinned, cwd=common)
+            value = line(found)
+            if found.status == 0 and value:
+                await git.done(
+                    "config", "--file", str(file), key, value, env=unconfigured()
+                )
 
     def runtime(self, name: str) -> Runtime:
         """Return the runtime lup names `name`.
