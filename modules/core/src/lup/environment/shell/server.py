@@ -440,40 +440,51 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 return Unanswered(watch=watch, reason=rejection.reason)
 
     async def sent(self) -> Delivered:
-        """Send the draft, one send at a time whichever pages ask: each comment and mark on its own, a comment that says nothing dropped rather than sent.
+        """Send the draft, one send at a time whichever pages ask: each comment and mark on its own and all at once, a comment that says nothing dropped rather than sent.
 
-        Each part that went leaves the draft and each that can't stays in it
-        with why, in the draft as it stands once the send ends, so what's
-        written or erased while it runs is kept as it is; every page is told
-        the draft. A comment on what changed since it was written stays the
-        first time, saying so, and goes the next. A part the operator holds
+        Each part, as it's done, leaves the draft where it went and stays in it
+        with why where it can't, every page told the draft then and every view
+        they watch read again, so a slow part (a landing's yes, which restarts
+        what runs) holds up no other; what's written or erased while it runs
+        is kept as it is. A comment on what changed since it was written stays
+        the first time, saying so, and goes the next. A part the operator holds
         back isn't sent, and stays as it is.
         """
         async with self.kept.sending:
             draft = self.kept.draft
             riding = await self.riding(draft)
             ridden = [each.comment.id for each in riding.values()]
-            outcomes: dict[str, Outcome] = {
-                **{
-                    comment.id: (
-                        await self.commented(comment)
-                        if comment.words.strip()
-                        else Outcome()
-                    )
-                    for comment in draft.comments
-                    if not comment.held and comment.id not in ridden
-                },
-                **{
-                    mark.id: Outcome(reason=await self.acted(mark, riding.get(mark.id)))
-                    for mark in draft.marks
-                    if not mark.held
-                },
-            }
-            # A comment that went as a mark's words went, or stayed, with it.
-            outcomes |= {
-                each.comment.id: outcomes[mark] for mark, each in riding.items()
-            }
-            await self.changed(self.kept.draft.settled(draft, outcomes))
+            outcomes: dict[str, Outcome] = {}
+
+            async def settled(parts: list[str], outcome: Outcome) -> None:
+                """Keep `outcome` as what came of each of `parts`, and tell every page the draft it leaves."""
+                done = dict.fromkeys(parts, outcome)
+                outcomes.update(done)
+                await self.changed(self.kept.draft.settled(draft, done))
+                for page in self.kept.pages:
+                    page.woken()
+
+            async def commenting(comment: Comment) -> None:
+                said = comment.words.strip()
+                await settled(
+                    [comment.id],
+                    await self.commented(comment) if said else Outcome(),
+                )
+
+            async def marking(mark: Marked) -> None:
+                ridden_by = riding.get(mark.id)
+                reason = await self.acted(mark, ridden_by)
+                # A comment that went as a mark's words went, or stayed, with it.
+                with_it = [] if ridden_by is None else [ridden_by.comment.id]
+                await settled([mark.id, *with_it], Outcome(reason=reason))
+
+            async with asyncio.TaskGroup() as sending:
+                for comment in draft.comments:
+                    if not comment.held and comment.id not in ridden:
+                        sending.create_task(commenting(comment))
+                for mark in draft.marks:
+                    if not mark.held:
+                        sending.create_task(marking(mark))
             said = [
                 *(
                     each.id
@@ -715,8 +726,6 @@ class Session(MutableModel, arbitrary_types_allowed=True):
                     answering.create_task(self.sighted(viewing, block))
                 case Send():
                     await self.tell(await self.dashboard.sent())
-                    woken, self.acted = self.acted, asyncio.Event()
-                    woken.set()
 
     async def sighted(self, viewing: Viewing, block: str) -> None:
         """Run what being seen does for the block of id `block`, as `viewing` answers it at the time, where it says anything; then read every view watched again, what it changed shown at once. A block gone, or saying nothing, runs nothing."""
@@ -732,6 +741,10 @@ class Session(MutableModel, arbitrary_types_allowed=True):
         if refused is not None:
             log.warning("what being seen does for %s refused: %s", block, refused)
             return
+        self.woken()
+
+    def woken(self) -> None:
+        """Read every view the page watches again at once: something the operator did may have changed it."""
         woken, self.acted = self.acted, asyncio.Event()
         woken.set()
 
