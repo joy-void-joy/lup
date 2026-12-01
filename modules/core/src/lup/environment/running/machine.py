@@ -35,7 +35,7 @@ from lup.environment.running.container import (
     declined,
     listening,
 )
-from lup.environment.running.moving import moved
+from lup.environment.running.moving import Moving
 from lup.environment.running.planning import plan_of
 from lup.environment.settings import LupSettings
 from lup.environment.shell.hosted import Served, started
@@ -274,7 +274,7 @@ async def hosted(host: Host, runs: Runs | None, *, limit: int = 16 * 2**20) -> N
     """
     inward = Inward(limit=limit)
     contained = shutil.which("podman") is not None
-    moved(host.state / "data")
+    Moving(state=host.state).moved()
     running = await hosted_parts(host, runs, inward, contained=contained)
     carrying = next(
         (each.made for each in running.made if isinstance(each.made, Carrying)), None
