@@ -12,13 +12,16 @@ them, and writes none where the output isn't a terminal.
 
 from typing import TYPE_CHECKING, TextIO
 
+from pydantic import SkipValidation
 from rich.console import Console
+from rich.live import Live
 from rich.style import Style
 from rich.text import Text
 
 from lup.shell.blocks import Blocks, Run, Standing
 from lup.shell.kinds import Colour
 from lup.shell.looks import Looks
+from lup.types import MutableModel
 
 if TYPE_CHECKING:
     from lup.shell.kinds import Tone
@@ -143,3 +146,71 @@ def note(name: str, said: str, out: TextIO) -> None:
         return
     console = Console(file=out, highlight=False, soft_wrap=True, emoji=False)
     console.print(Text(f"{name}: {said}", Style(dim=True)), markup=False)
+
+
+class Saying(MutableModel, arbitrary_types_allowed=True):
+    """Where lup says what it's doing as it works: a step a line, set back, and under it the last few lines a program it runs printed; nowhere, where `out` is none.
+
+    In a terminal, the step's line stays and the lines under it scroll in a
+    window of `window` lines, which closes as the next step starts, so a build
+    of a thousand lines shows as it goes and leaves one line behind. Piped,
+    every line is written as it comes, plain, for whoever reads the log. The
+    answer comes after, in full.
+    """
+
+    out: SkipValidation[TextIO | None] = None
+    """Where it's said: standard error, so standard output holds the answer
+    alone; none to say nothing."""
+    name: str = "lup"
+    """What each step is said after: the command line's name."""
+    window: int = 5
+    """How many of a program's last lines show under its step, in a terminal."""
+    current: str | None = None
+    """The step under way, where one is."""
+    tail: list[str] = []
+    """The last lines relayed under it, at most `window`."""
+    live: SkipValidation[Live | None] = None
+    """The window drawing them, in a terminal, while a step is under way."""
+
+    def drawn(self) -> Text:
+        """Return the step under way and the lines scrolling under it, dim."""
+        indent = " " * (len(self.name) + 6)
+        lines = [
+            f"{self.name}: {self.current or ''}",
+            *(f"{indent}{each}" for each in self.tail),
+        ]
+        return Text("\n".join(lines), Style(dim=True))
+
+    def step(self, text: str) -> None:
+        """Say a step as it starts, closing the window of the one before."""
+        if self.out is None:
+            return
+        self.finished()
+        if not self.out.isatty():
+            note(self.name, text, self.out)
+            return
+        self.current = text
+        self.tail = []
+        console = Console(file=self.out, highlight=False, soft_wrap=True, emoji=False)
+        self.live = Live(self.drawn(), console=console, auto_refresh=False)
+        self.live.start()
+
+    def relayed(self, line: str) -> None:
+        """Say a line a program printed, under the step running it: scrolled in its window in a terminal, written whole when piped."""
+        if self.out is None:
+            return
+        if self.live is None:
+            indent = " " * (len(self.name) + 6)
+            self.out.write(f"{indent}{line}\n")
+            return
+        self.tail = [*self.tail, line][-self.window :]
+        self.live.update(self.drawn(), refresh=True)
+
+    def finished(self) -> None:
+        """Close the window of the step under way, leaving its line alone; nothing where none is open."""
+        if self.live is None:
+            return
+        self.tail = []
+        self.live.update(self.drawn(), refresh=True)
+        self.live.stop()
+        self.live = None

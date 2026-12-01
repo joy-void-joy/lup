@@ -2,7 +2,7 @@
 
 Run as `python -I -m lup.environment.sessions.hook <hook>`, the hook's payload on
 its input. It reads nothing of the payload: the machine reads it with the
-session's runtime (`Held.hooked`), and answers what to print and the status to
+session's runtime (`Sessions.hooked`), and answers what to print and the status to
 end with. The room's socket says which session it's of (`LUP_CALLING`). Where
 the machine can't be reached, as while it restarts, it tries again for a while,
 then ends with status 1, which a runtime takes as a hook that failed, the call

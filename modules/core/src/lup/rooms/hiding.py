@@ -336,15 +336,18 @@ class Search(Model):
         ]
 
         def size(path: Path) -> int:
+            """Return how many bytes the file at `path` holds, opened through the directory holding it as `blob` reads it, never following a link; none where it can't be opened."""
             with ExitStack() as stack:
                 holding = walked(tree, path, stack)
                 if holding is None:
                     return 0
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
                 try:
-                    seen = os.stat(path.name, dir_fd=holding, follow_symlinks=False)
-                except FileNotFoundError:
+                    reading = os.open(path.name, flags, dir_fd=holding)
+                except OSError:
                     return 0
-                return seen.st_size
+                stack.callback(os.close, reading)
+                return os.fstat(reading).st_size
 
         large = [
             path for path in matched if path not in nested and size(path) > self.largest
