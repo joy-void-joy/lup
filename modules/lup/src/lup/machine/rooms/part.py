@@ -12,6 +12,7 @@ first program, hooks and tool server run from; and the room's directory of
 sockets, the machine's and its holder's (`README.md` here).
 """
 
+import shutil
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,7 +23,7 @@ from pydantic import Field
 import lup
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine
-from lup.core.doors.parts import Data, Part, Program
+from lup.core.doors.parts import Data, Finished, Part, Program
 from lup.core.programs.git.running import Git
 from lup.core.running.packages import Package
 from lup.core.running.plan import Name
@@ -69,6 +70,34 @@ class RoomFor(Model):
     """The parts run in the room, each `module.Part`: none starts nothing."""
     held: bool = True
     """Whether lup holds it over its input and output; a terminal's otherwise."""
+
+
+class Unattended(Model):
+    """A command a project's room runs to its end with no session in it, as the gate on a commit lup made: where, what, and what of the machine's it reads."""
+
+    repository: str
+    """The project, as lup names it."""
+    common: Path
+    """Its common git directory on the machine."""
+    name: Name
+    """What the run is called beside the project: its container's name, and
+    its environment's, each of its own."""
+    workdir: Path
+    """Where it runs: a worktree of the repository, or the directory holding
+    them."""
+    command: list[str]
+    packages: list[Package] = []
+    """What the project's modules add to the standard machine, as a session's
+    room has them."""
+    secret_files: list[SecretFile] = Field(default_factory=standard)
+    """The files its project keeps secrets in, hidden as a session's room hides
+    them."""
+    read: list[Path] = []
+    """Files of the machine's it reads, each mounted read-only at its own path:
+    the declaration's layers outside the repository, which a gate's pass is
+    keyed on."""
+    env: dict[str, str] = {}
+    """Its variables beyond a room's own."""
 
 
 class WorktreeFor(Model):
@@ -441,6 +470,71 @@ class Rooms(Part, machine=True, shared=True):
             message = f"git couldn't make {making.name}'s worktree: {made.said()}"
             raise RefusedError(message)
         return Worktree(path=path, branch=making.name)
+
+    @lup.service
+    async def unattended(self, alone: Unattended, by: Machine) -> Finished:
+        """Run a command to its end in a room of a project with no session in it, and say how it ended: the room's image, the repository read-write as a session's room has it, its git `config` and `hooks/` read-only, the files holding its secrets and each worktree's environment hidden, uv's cache and an environment of the run's own, removed as it ends, and the machine's Python.
+
+        No runtime, no socket to the machine, nothing of a session's: what runs
+        reaches nothing of lup's, as a gate on a commit lup made needs nothing
+        of it. Raise `RefusedError` where podman itself fails.
+        """
+        del by
+        image = Image(
+            base=self.base.image,
+            definition=self.base.definition(alone.packages),
+            project=alone.repository,
+        )
+        await Containers.built(image)
+        tree = mounted(alone.common)
+        hooks = alone.common / "hooks"
+        hooks.mkdir(exist_ok=True)
+        rooms = made(self.rooms.path, digest(alone.common))
+        cache = made(rooms, "cache")
+        own = made(rooms, "alone", alone.name)
+        home, environment = made(own, "home"), own / "environment"
+        interpreters = await self.interpreters()
+        found = await hidden(
+            Search(secret_files=alone.secret_files),
+            tree,
+            Git.pinned(alone.common, through=self.git),
+        )
+        spec = Spec(
+            name=f"lup-{alone.repository}-{alone.name}",
+            image=image,
+            command=alone.command,
+            workdir=alone.workdir,
+            binds=[
+                Bind(source=tree, read_only=False),
+                *(
+                    [Bind(source=alone.common, read_only=False)]
+                    if alone.common != tree
+                    else []
+                ),
+                Bind(source=alone.common / "config"),
+                Bind(source=hooks),
+                Bind(source=rooms, read_only=False),
+                Bind(source=interpreters.resolve(), target=interpreters),
+                *[Bind(source=each) for each in alone.read if each.is_file()],
+            ],
+            hidden=[*found.files, *found.unlisted, *found.environments],
+            env={
+                "HOME": str(home),
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                "LANG": self.base.locale,
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "UV_CACHE_DIR": str(cache),
+                "UV_PROJECT_ENVIRONMENT": str(environment),
+                "UV_PYTHON_DOWNLOADS": "never",
+                "UV_PYTHON_INSTALL_DIR": str(interpreters),
+                **alone.env,
+            },
+        )
+        try:
+            return await Containers.ran(Once(spec=spec))
+        finally:
+            shutil.rmtree(own, ignore_errors=True)
 
     @lup.service
     async def closed(self, named: Named, by: Machine) -> None:

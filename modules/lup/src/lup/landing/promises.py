@@ -9,6 +9,7 @@ so opening a project at what's approved is refused, said in each answer, while
 everything else runs (`README.md` here, *Promises*).
 """
 
+import json
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -91,6 +92,106 @@ class Checked(Model, Acting):
         return Answering(output=TOLD)
 
 
+class Clashing(Model, Acting):
+    """The gate's step `checked`, stood in for as two changes that each pass alone and break together: it fails where both `first.txt` and `second.txt` are in what it checks, and passes otherwise."""
+
+    def ran(
+        self,
+        arguments: list[str],
+        given: bytes | None,
+        env: dict[str, str],
+        cwd: Path | None,
+    ) -> Answering:
+        """Fail where both files are there, saying so; pass otherwise."""
+        del arguments, given, env
+        assert cwd is not None
+        if (cwd / "first.txt").exists() and (cwd / "second.txt").exists():
+            return Answering(status=1, output="first and second break together")
+        return Answering(output=TOLD)
+
+
+PLAN: dict[str, int | list[str]] = {"format": 1, "parts": [], "tools": [], "files": []}
+"""The project's plan, as planning its declaration prints it: no part of its own,
+so opening it starts no container, and a room of it adds no package."""
+
+NO_GATE = "this room has nothing the gate needs"
+"""What the gate's check says, stood in for, in a room with no session in it."""
+
+
+class Podman(Model, Acting):
+    """podman as the promises stand it in: its images there, the project's plan rendered, every start and stop succeeding, and each container a room runs with no session in it running git for real where that's what it runs, while the gate's check there records nothing, as a room lacking what the gate needs: the machine then reads whatever run the promise recorded on those files."""
+
+    def ran(
+        self,
+        arguments: list[str],
+        given: bytes | None,
+        env: dict[str, str],
+        cwd: Path | None,
+    ) -> Answering:
+        """Answer each run as podman would, running git for real in a room run to its end."""
+        del given, env, cwd
+        match arguments:
+            case ["version", *_]:
+                return Answering(output="6.1.0\n")
+            case ["image", "exists", *_]:
+                return Answering()
+            case ["run", "--interactive", *_] if any(
+                each.startswith("--name=lup-plan-") for each in arguments
+            ):
+                return Answering(output=json.dumps(PLAN))
+            case ["run", "--interactive", *rest]:
+                workdir = next(
+                    Path(each.removeprefix("--workdir="))
+                    for each in rest
+                    if each.startswith("--workdir=")
+                )
+                image = next(
+                    index for index, each in enumerate(rest) if not each.startswith("-")
+                )
+                match rest[image + 1 :]:
+                    case ["git", *_] as command:
+                        done = lup.programs.run(*command, cwd=workdir, checked=False)
+                        return Answering(status=done.status, error=done.said())
+                    case _:
+                        return Answering(status=1, error=NO_GATE)
+            case ["run", "--detach", *_] | ["stop", *_]:
+                return Answering()
+            case ["ps", *_]:
+                return Answering(output="[]")
+            case _:
+                return Answering(status=125, error="podman as stood in has no answer")
+
+
+def unattended(started: Started) -> list[list[str]]:
+    """Return the options podman was given, then the image and its command, for each container a room ran with no session in it, in order."""
+    found: list[list[str]] = []
+    for run in started.ran("podman"):
+        match run:
+            case ["run", "--interactive", *rest] if not any(
+                each.startswith("--name=lup-plan-") for each in rest
+            ):
+                found = [*found, rest]
+            case _:
+                pass
+    return found
+
+
+def contained(started: Started) -> list[list[str]]:
+    """Return the command each container a room ran with no session in it was given, after its image, in order."""
+    return [
+        rest[next(i for i, each in enumerate(rest) if not each.startswith("-")) + 1 :]
+        for rest in unattended(started)
+    ]
+
+
+def contained_with(started: Started, variable: str) -> bool:
+    """Say whether each container a room ran with no session in it was given `variable`."""
+    return all(
+        any(each.startswith(f"--env={variable}=") for each in rest)
+        for rest in unattended(started)
+    )
+
+
 class Places(Model):
     """Where a promise's repositories are: the remote's, and the project's clone of it."""
 
@@ -166,6 +267,14 @@ class Naming(Model):
 
     repository: str = PROJECT
     branch: str
+
+
+class Accepting(Model):
+    """A landing on trial the operator accepts, waiting for what comes of it."""
+
+    repository: str = PROJECT
+    branch: str
+    wait: bool = True
 
 
 class Reviewing(Model):
@@ -304,15 +413,17 @@ class Approved(Model):
     commit: str | None = None
 
 
-async def machine(by: Testing, at: Places) -> Started:
-    """Start the machine's parts, git run for real, podman left out, with the project at `at` registered and the integration branch's tip approved, as the operator answers at its first run: its `remote`, which landing reaches the remote through, holding the project's git directory, ssh stood in for, never run."""
+async def machine(by: Testing, at: Places, step: Acting | None = None) -> Started:
+    """Start the machine's parts, git run for real, podman stood in for (`Podman`), with the project at `at` registered, the integration branch's tip approved, as the operator answers at its first run, and the project open, as it is while its agents land: its `remote`, which landing reaches the remote through, holding the project's git directory, ssh stood in for, never run; the gate's step `step`, or `Checked`."""
     started = await by.started(
         Repository(declaration=HOME),
         programs={
             "git": RealGit(),
             "ssh": Scripted(),
             "uv": Scripted(answers=[Answering(output="/srv/python\n")]),
-            "checked": Checked(),
+            "checked": Checked() if step is None else step,
+            "podman": Podman(),
+            "curl": Scripted(),
         },
         machine=True,
         git=at.project / ".git",
@@ -323,9 +434,26 @@ async def machine(by: Testing, at: Places) -> Started:
     first = await started.run(
         "machine", "approve", Approval(commit=at.git("rev-parse", "dev")), Operator()
     )
+    opened = await started.run(
+        "machine", "open", Registering(common=at.project / ".git"), Operator()
+    )
     assert isinstance(registered, Accepted)
     assert isinstance(first, Accepted)
+    assert isinstance(opened, Accepted), opened
     return started
+
+
+async def merge_gated(started: Started, at: Places, branch: str) -> bool:
+    """Run the gate on `branch` merged onto the integration branch's tip on the remote, as a merge lup makes holds it, in a checkout of the promise's own, and say whether it passed: its run is recorded on those files, which the machine reads as it would a room's; the checkout is back on `branch` after."""
+    at.git("fetch", "--quiet", "origin")
+    at.git("checkout", "--quiet", "-B", "merged", "origin/dev")
+    at.git("merge", "--quiet", "--no-edit", branch)
+    checked = await started.run(
+        "gate", "check", Gating(directory=at.project), Operator()
+    )
+    at.git("checkout", "--quiet", branch)
+    at.git("branch", "--quiet", "-D", "merged")
+    return isinstance(checked, Accepted)
 
 
 async def gated(started: Started, at: Places) -> None:
@@ -370,7 +498,7 @@ class LandingPromises(Part):
     async def a_branch_lands_gated_and_merging_cleanly_whatever_moved_since(
         self, by: Testing
     ) -> None:
-        """A branch lands once the gate passed on its files and it merges onto the integration branch's tip on the remote without a conflict, whether or not it holds that tip: before it's gated, it's refused; gated, it waits on the operator's review, read against the commit of the integration branch it holds, so what moved there since isn't shown as its own."""
+        """A branch lands once the gate passed on its files and on its merge onto the integration branch's tip on the remote, which is clean, whether or not it holds that tip: before it's gated, it's refused; gated, it waits on the operator's review, read against the commit of the integration branch it holds, so what moved there since isn't shown as its own; a merge whose files the gate passed on already, wherever, runs nothing more."""
         agent = Agent.of("landing")
         with places() as at:
             started = await machine(by, at)
@@ -382,11 +510,14 @@ class LandingPromises(Part):
             at.git("push", "--quiet", "origin", "dev")
             at.git("checkout", "--quiet", "feature")
             await gated(started, at)
+            assert await merge_gated(started, at, "feature")
             behind = await landed(started, "feature", agent)
             reviewed = await started.view(
                 "landing", "review", Naming(branch="feature"), Operator()
             )
+            rooms = contained(started)
         assert isinstance(ungated, Refused)
+        assert rooms == []
         assert isinstance(behind, Accepted)
         assert isinstance(behind.output, Model)
         assert Holding.model_validate(behind.output.model_dump()).onto == start
@@ -395,6 +526,56 @@ class LandingPromises(Part):
         paths = [each.path for each in reviewed.output.blocks if isinstance(each, Diff)]
         assert "feature.txt" in paths
         assert "other.txt" not in paths
+
+    @lup.promise
+    async def a_merge_the_gate_never_ran_on_is_gated_in_a_room_with_no_session(
+        self, by: Testing
+    ) -> None:
+        """Where the gate never ran on a landing's merge with the integration branch's tip, lup runs it in a room of the project's with no session in it, on a worktree of the merge made apart and removed after, the declaration's layers read where the machine reads them; a room that records no run lands nothing, saying what it said, and nothing waits on the operator."""
+        agent = Agent.of("landing")
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            at.committed("dev", "other.txt", "other\n")
+            at.git("push", "--quiet", "origin", "dev")
+            at.git("checkout", "--quiet", "feature")
+            await gated(started, at)
+            unrecorded = await landed(started, "feature", agent)
+            rooms = contained(started)
+            layered = contained_with(started, "XDG_CONFIG_HOME")
+            worktrees = at.git("worktree", "list", "--porcelain")
+            waits = await waiting(started)
+        assert isinstance(unrecorded, Refused)
+        added, checked, removed = rooms
+        assert added[-4:-2] == ["add", "--detach"]
+        assert checked == ["uv", "run", "--frozen", "lup", "check"]
+        assert removed[-4:-1] == ["remove", "--force", "--force"]
+        assert layered
+        assert added[-2] not in worktrees
+        assert waits == []
+
+    @lup.promise
+    async def a_branch_whose_merge_fails_the_gate_is_refused_saying_what_failed(
+        self, by: Testing
+    ) -> None:
+        """A branch whose own files pass the gate, but whose merge with the integration branch's tip fails it, as two changes that break together, is refused, naming the step that failed, and waits on nobody."""
+        agent = Agent.of("landing")
+        with places() as at:
+            started = await machine(by, at, Clashing())
+            at.branched("feature")
+            at.committed("feature", "first.txt", "first\n")
+            at.committed("dev", "second.txt", "second\n")
+            at.git("push", "--quiet", "origin", "dev")
+            at.git("checkout", "--quiet", "feature")
+            await gated(started, at)
+            merge_passed = await merge_gated(started, at, "feature")
+            refused = await landed(started, "feature", agent)
+            waits = await waiting(started)
+        assert not merge_passed
+        assert isinstance(refused, Refused)
+        assert "feature" in refused.rejection.about
+        assert waits == []
 
     @lup.promise
     async def a_branch_conflicting_with_the_integration_branch_is_refused_naming_its_files(
@@ -607,7 +788,7 @@ class LandingPromises(Part):
             heard = await told(started, agent)
             waits = await waiting(started)
             accepted = await started.run(
-                "landing", "accept", Naming(branch="feature"), Operator()
+                "landing", "accept", Accepting(branch="feature"), Operator()
             )
             after = at.remote_file("dev", "feature.txt")
         assert isinstance(again, Accepted)
@@ -643,7 +824,7 @@ class LandingPromises(Part):
             await gated(started, at)
             again = await landed(started, "feature", agent)
             unreviewed = await started.run(
-                "landing", "accept", Naming(branch="feature"), Operator()
+                "landing", "accept", Accepting(branch="feature"), Operator()
             )
             reviewed = await started.view(
                 "landing", "review", Naming(branch="feature"), Operator()
@@ -652,7 +833,7 @@ class LandingPromises(Part):
                 "landing", "yes", reviewing(at, "feature"), Operator()
             )
             accepted = await started.run(
-                "landing", "accept", Naming(branch="feature"), Operator()
+                "landing", "accept", Accepting(branch="feature"), Operator()
             )
             after = at.remote_file("dev", "README.md")
         assert isinstance(again, Accepted)
@@ -665,6 +846,129 @@ class LandingPromises(Part):
         assert isinstance(said, Accepted)
         assert isinstance(accepted, Accepted)
         assert after == "feature and dev"
+
+    @lup.promise
+    async def branches_accepted_in_turn_are_each_merged_onto_what_the_one_before_left(
+        self, by: Testing
+    ) -> None:
+        """Two branches landed on the same tip of the integration branch and accepted in turn each reach it: the second merged onto what the first left, once the gate passed on that merge."""
+        with places() as at:
+            started = await machine(by, at)
+            for branch in ["first", "second"]:
+                at.branched(branch)
+                at.committed(branch, f"{branch}.txt", f"{branch}\n")
+                await gated(started, at)
+                assert isinstance(
+                    await landed(started, branch, Agent.of(branch)), Accepted
+                )
+                await started.run("landing", "yes", reviewing(at, branch), Operator())
+            one = await started.run(
+                "landing", "accept", Accepting(branch="first"), Operator()
+            )
+            assert await merge_gated(started, at, "second")
+            two = await started.run(
+                "landing", "accept", Accepting(branch="second"), Operator()
+            )
+            first = at.remote_file("dev", "first.txt")
+            second = at.remote_file("dev", "second.txt")
+        assert isinstance(one, Accepted)
+        assert isinstance(two, Accepted)
+        assert first == "first"
+        assert second == "second"
+
+    @lup.promise
+    async def an_accepted_merge_failing_the_gate_stays_off_the_integration_branch_and_goes_back_to_its_agent(
+        self, by: Testing
+    ) -> None:
+        """A branch accepted after another, whose merge onto what that one left fails the gate though each passed it alone, stays off the integration branch and on trial, and its agent is told, which starts their session again where it ended, so they merge it in and land it again; nothing waits on the operator."""
+        with places() as at:
+            started = await machine(by, at, Clashing())
+            for branch in ["first", "second"]:
+                at.branched(branch)
+                at.committed(branch, f"{branch}.txt", f"{branch}\n")
+                await gated(started, at)
+                assert isinstance(
+                    await landed(started, branch, Agent.of(branch)), Accepted
+                )
+                await started.run("landing", "yes", reviewing(at, branch), Operator())
+            await started.run(
+                "landing", "accept", Accepting(branch="first"), Operator()
+            )
+            merge_passed = await merge_gated(started, at, "second")
+            before = await told(started, Agent.of("second"))
+            refused = await started.run(
+                "landing", "accept", Accepting(branch="second"), Operator()
+            )
+            heard = await told(started, Agent.of("second"))
+            after = at.remote_file("dev", "second.txt")
+            shown = await started.view("landing", "trial", TrialOf(), Operator())
+            waits = await waiting(started)
+        assert before
+        assert not merge_passed
+        assert isinstance(refused, Refused)
+        assert heard
+        assert after is None
+        assert isinstance(shown, Accepted)
+        assert isinstance(shown.output, Blocks)
+        assert "accept" in offered(shown.output, "second")
+        assert waits == []
+
+    @lup.promise
+    async def an_accept_that_conflicts_goes_back_to_its_agent(
+        self, by: Testing
+    ) -> None:
+        """A branch accepted after another it conflicts with stays off the integration branch and on trial, and its agent is told, so they merge it in, resolve it and land it again."""
+        with places() as at:
+            started = await machine(by, at)
+            for branch in ["apple", "banana"]:
+                at.branched(branch)
+                at.committed(branch, "README.md", f"{branch}\n")
+                await gated(started, at)
+                assert isinstance(
+                    await landed(started, branch, Agent.of(branch)), Accepted
+                )
+                await started.run("landing", "yes", reviewing(at, branch), Operator())
+            await told(started, Agent.of("banana"))
+            apple = await started.run(
+                "landing", "accept", Accepting(branch="apple"), Operator()
+            )
+            banana = await started.run(
+                "landing", "accept", Accepting(branch="banana"), Operator()
+            )
+            heard = await told(started, Agent.of("banana"))
+            after = at.remote_file("dev", "README.md")
+        assert isinstance(apple, Accepted)
+        assert isinstance(banana, Refused)
+        assert "banana" in banana.rejection.about
+        assert heard
+        assert after == "apple"
+
+    @lup.promise
+    async def an_accept_that_doesnt_wait_is_queued_and_reaches_the_integration_branch(
+        self, by: Testing
+    ) -> None:
+        """An accept that doesn't wait answers at once that the branch waits to be accepted, and the queue, run apart from the call, puts it on the integration branch: an accept of it that waits answers once it's there, or, where it's there already, that nothing of it waits any more."""
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "feature", Agent.of("landing")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            queued = await started.run(
+                "landing",
+                "accept",
+                Accepting(branch="feature", wait=False),
+                Operator(),
+            )
+            await started.run(
+                "landing", "accept", Accepting(branch="feature"), Operator()
+            )
+            after = at.remote_file("dev", "feature.txt")
+        assert isinstance(queued, Accepted)
+        assert after == "feature"
 
     @lup.promise
     async def a_yes_is_to_the_tip_whose_review_was_read(self, by: Testing) -> None:
@@ -729,7 +1033,7 @@ class LandingPromises(Part):
             async def refused_with(name: str) -> bool:
                 (info / name).write_text(f"{at.remote / 'objects'}\n")
                 accepted = await started.run(
-                    "landing", "accept", Naming(branch="feature"), Operator()
+                    "landing", "accept", Accepting(branch="feature"), Operator()
                 )
                 (info / name).unlink()
                 return isinstance(accepted, Refused)
@@ -757,7 +1061,7 @@ class LandingPromises(Part):
             at.git("push", "--quiet", "origin", "feature:dev")
             before = at.git("ls-remote", "origin", "refs/heads/dev")
             accepted = await started.run(
-                "landing", "accept", Naming(branch="feature"), Operator()
+                "landing", "accept", Accepting(branch="feature"), Operator()
             )
             after = at.git("ls-remote", "origin", "refs/heads/dev")
             shown = await started.view("landing", "trial", TrialOf(), Operator())
@@ -780,13 +1084,13 @@ class LandingPromises(Part):
             await gated(started, at)
             assert isinstance(await landed(started, "feature", agent), Accepted)
             unreviewed = await started.run(
-                "landing", "accept", Naming(branch="feature"), Operator()
+                "landing", "accept", Accepting(branch="feature"), Operator()
             )
             before = at.remote_file("dev", "feature.txt")
             await started.run("landing", "yes", reviewing(at, "feature"), Operator())
             on_trial = at.remote_file("dev", "feature.txt")
             accepted = await started.run(
-                "landing", "accept", Naming(branch="feature"), Operator()
+                "landing", "accept", Accepting(branch="feature"), Operator()
             )
             after = at.remote_file("dev", "feature.txt")
         assert isinstance(unreviewed, Refused)

@@ -44,12 +44,15 @@ class Landers(Part):
         The gate has to have passed on its files (`lup check` in its worktree,
         everything committed), and your branch has to merge onto the
         integration branch's tip without a conflict. You needn't merge the
-        integration branch in where it does: lup merges it as the operator
-        accepts it. Otherwise this says what to do, naming the files a merge
-        conflicts in, and lands nothing. It returns as soon as the operator's
+        integration branch in where it does: lup merges it and runs the gate
+        on the merge itself, this call waiting on it, and merges it again as
+        the operator accepts it. Otherwise this says what to do, naming the
+        files a merge conflicts in or what failed the gate on the merge, and
+        lands nothing. It returns as soon as the operator's
         review waits: their yes puts it on trial, running in their lup, and
         their comment reaches you, after which you land it again. Accepting it
-        onto the integration branch is theirs, later.
+        onto the integration branch is theirs, later: where its merge then
+        conflicts or fails the gate, you're told, and land it again.
         """
         landed = await Landings.lands(
             LandingAsked(

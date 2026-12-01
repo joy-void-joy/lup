@@ -295,8 +295,13 @@ def keyed(tree: str, repository: str, declaration: Path) -> str:
     A landing reads a branch's pass by it too, so a pass recorded in a room is
     found wherever the same files are checked.
     """
+    return digested(tree, layers(repository, declaration))
+
+
+def layers(repository: str, declaration: Path) -> list[Path]:
+    """Return the layers of the declaration outside a repository's files that a pass on them is keyed on, as they are where the gate runs: the local layer of the repository lup names `repository`, whose declaration is `declaration`, and the machine's."""
     machine = MachineLayout(configuration=GateSettings().xdg_config_home)
-    return digested(tree, [machine.local(repository, declaration), machine.layer])
+    return [machine.local(repository, declaration), machine.layer]
 
 
 def digested(tree: str, layers: list[Path]) -> str:
