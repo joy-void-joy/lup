@@ -188,34 +188,14 @@ addopts = ["--doctest-modules", "--import-mode=importlib"]
 root_packages = ["lup"]
 
 # A library side never imports an environment side (`AGENTS.md`, *lup's code*).
-# The core's library side is every package of `lup` but `lup.environment`, each
-# named here, since a contract skips a pair where one package holds the other.
+# The core's library side is every package of `lup` but `lup.environment`: written
+# as a pattern, so a package added later is held without naming it. The pattern
+# also matches `lup.environment` itself, a pair the contract skips, as it skips
+# any where one package holds the other.
 [[tool.importlinter.contracts]]
 name = "lup's library side never imports its environment side"
 type = "forbidden"
-source_modules = [
-    "lup.types",
-    "lup.errors",
-    "lup.core",
-    "lup.declaration",
-    "lup.doors",
-    "lup.shell",
-    "lup.testing",
-    "lup.programs",
-    "lup.running",
-    "lup.hosting",
-    "lup.told",
-    "lup.command_line",
-    "lup.store",
-    "lup.inbox",
-    "lup.setup",
-    "lup.gate",
-    "lup.landing",
-    "lup.runtimes",
-    "lup.rooms",
-    "lup.sessions",
-    "lup.code_rules",
-]
+source_modules = ["lup.*"]
 forbidden_modules = ["lup.environment"]
 
 # A promise reaches lup through the harness and modules' public surface alone, so
