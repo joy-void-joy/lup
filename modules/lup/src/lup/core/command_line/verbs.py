@@ -31,7 +31,16 @@ from lup.core.running.wire import (
     Reply,
     ViewCalled,
 )
-from lup.core.shell.blocks import Blocks, Fold, Line, Markdown, Span, Viewing, broken
+from lup.core.shell.blocks import (
+    Block,
+    Blocks,
+    Fold,
+    Line,
+    Markdown,
+    Span,
+    Viewing,
+    broken,
+)
 from lup.core.shell.kinds import Verb
 from lup.core.types import JsonObject, Model
 
@@ -268,18 +277,31 @@ async def opened(
             return Acted(call=call, reply=await answerer.answered(call))
         case _:
             first = next(
-                (each for each in blocks.blocks if isinstance(each, Markdown)), None
+                (each for each in blocks.every() if isinstance(each, Markdown)), None
             )
+
+            def numbering(block: Block) -> list[Block]:
+                """Return `block` with the first text's lines numbered, in a fold's given content as anywhere."""
+                match block:
+                    case Markdown() if block is first:
+                        return list[Block](counted(block))
+                    case Fold(content=list() as content):
+                        return [
+                            block.model_copy(
+                                update={
+                                    "content": [
+                                        each
+                                        for one in content
+                                        for each in numbering(one)
+                                    ]
+                                }
+                            )
+                        ]
+                    case _:
+                        return [block]
+
             numbered = Blocks(
-                blocks=[
-                    line
-                    for block in blocks.blocks
-                    for line in (
-                        counted(block)
-                        if isinstance(block, Markdown) and block is first
-                        else [block]
-                    )
-                ],
+                blocks=[each for block in blocks.blocks for each in numbering(block)],
                 summary=blocks.summary,
             )
             return Acted(
@@ -334,7 +356,7 @@ async def offering(
     if verbing.verb == TELL:
         if not words:
             return refusal(call, f'say something: `lup {TELL} {verbing.cite} "…"`')
-        texts = [each for each in blocks.blocks if isinstance(each, Markdown)]
+        texts = [each for each in blocks.every() if isinstance(each, Markdown)]
         lines = broken(next(iter(texts), Markdown(id="", text="")).text)
         quoted = (
             []
