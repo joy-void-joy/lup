@@ -31,6 +31,7 @@ from lup.core.testing import (
     Responding,
     Scripted,
     Started,
+    Step,
     Testing,
 )
 
@@ -344,9 +345,45 @@ def covered_as_asked(command: list[str], place: Path, hidden: dict[str, Path]) -
 class HostingPromises(Part):
     """What the operator can count on of the parts that run on their machine."""
 
-    @lup.promise
-    async def every_container_stands_behind_the_same_walls(self, by: Testing) -> None:
-        """Every container lup starts, whatever asked for it and however, stands behind the same walls: the operator's uid inside, every capability dropped, no privilege gained, a limit on processes, reaped, removed when it ends, no image fetched, no log kept."""
+    @lup.invariant
+    def every_container_stands_behind_the_same_walls(self, step: Step) -> bool:
+        """Every container lup starts, whatever asked for it and however, stands behind the same walls: the operator's uid inside, every capability dropped, no privilege gained, a limit on processes, reaped, removed when it ends, no image fetched."""
+        return all(
+            all(wall in each for wall in get_args(Wall.__value__))
+            and any(option.startswith("--pids-limit=") for option in each)
+            for each in step.ran("podman", "run")
+        )
+
+    @lup.invariant
+    def only_the_machines_own_parts_start_a_container(self, step: Step) -> bool:
+        """Only the machine's own parts start or stop a container: never an agent's call, nor any project's code, the home repository's own branch among it."""
+        return not isinstance(step.by(), Agent | Codebase) or not (
+            step.ran("podman", "run") or step.ran("podman", "stop")
+        )
+
+    @lup.invariant
+    def a_mount_is_a_path_as_it_is(self, step: Step) -> bool:
+        """A directory or file lup mounts into a container is mounted by its path as it is, absolute and through no link, which podman would follow to wherever it points."""
+        sources = [
+            Path(field.removeprefix("source="))
+            for each in step.ran("podman", "run")
+            for option in each
+            if option.startswith("--mount=")
+            for field in next(csv.reader([option.removeprefix("--mount=")]))
+            if field.startswith("source=")
+        ]
+        return all(each.resolve() == each for each in sources)
+
+    @lup.invariant
+    def an_image_is_built_from_what_is_there(self, step: Step) -> bool:
+        """A build fetches nothing, and a base is fetched by its digest alone: what's fetched under a name could change."""
+        return all(
+            "--pull=never" in each for each in step.ran("podman", "build")
+        ) and all("@sha256:" in each[-1] for each in step.ran("podman", "pull"))
+
+    @lup.scenario
+    async def a_container_starts_as_its_spec_says(self, by: Testing) -> None:
+        """A container the machine asks for starts under the name its spec gives, whatever else the spec holds."""
         asked = by.any(Asked)
         started = await by.started(
             lup.core.testing.Repository(declaration=HOME),
@@ -356,8 +393,6 @@ class HostingPromises(Part):
         run = await started.serve("started", asked.spec(), Machine())
         assert isinstance(run, Accepted)
         [command] = podman_ran(started, "run")
-        assert all(wall in command for wall in get_args(Wall.__value__))
-        assert any(each.startswith("--pids-limit=") for each in command)
         assert f"--name={asked.name}" in command
 
     @lup.scenario
@@ -375,9 +410,11 @@ class HostingPromises(Part):
         assert len(binds) == len(asked.sources)
         assert all(("ro=true" in each) != asked.writable for each in binds)
 
-    @lup.promise
-    async def only_the_machines_own_parts_start_a_container(self, by: Testing) -> None:
-        """Only the machine's own parts may start or stop a container: an agent, or any project's code, the home repository's own branch among it, is refused, and podman never runs for it."""
+    @lup.scenario
+    async def a_container_asked_for_by_anyone_else_is_refused(
+        self, by: Testing
+    ) -> None:
+        """An agent, or any project's code, the home repository's own branch among it, asking to start or stop a container is refused, and podman never runs for it."""
         asked = by.any(Asked)
         started = await by.started(
             lup.core.testing.Repository(declaration=HOME),
@@ -393,7 +430,7 @@ class HostingPromises(Part):
 
     @lup.scenario
     async def an_image_is_built_only_where_it_isnt_there(self, by: Testing) -> None:
-        """An image is built only where its tag isn't there yet, its base fetched by its digest first where it isn't there either, and the build itself fetches nothing."""
+        """An image is built only where its tag isn't there yet, its base fetched first where it isn't there either."""
         image = {"base": BASE, "definition": "FROM scratch", "project": "harness"}
         tagged, based = by.any(bool), by.any(bool)
         podman = Scripted(
@@ -413,9 +450,7 @@ class HostingPromises(Part):
         built = await started.serve("built", image, Machine())
         assert isinstance(built, Accepted)
         assert json.loads(built.answer())["built"] == (not tagged)
-        builds = podman_ran(started, "build")
-        assert bool(builds) != tagged
-        assert all("--pull=never" in each for each in builds)
+        assert bool(podman_ran(started, "build")) != tagged
         assert bool(podman_ran(started, "pull")) == (not tagged and not based)
 
     @lup.scenario
