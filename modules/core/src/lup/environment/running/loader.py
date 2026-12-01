@@ -48,6 +48,7 @@ from lup.environment.running.moving import moved, unmoved
 from lup.environment.running.programs import Local
 from lup.errors import LupError
 from lup.hosting.approvals import Approved, Question
+from lup.hosting.carrying import Carrying
 from lup.hosting.module import Hosting
 from lup.hosting.projects import Opening
 from lup.hosting.trees import Diffed, Exported
@@ -55,7 +56,7 @@ from lup.programs import awaited, detached
 from lup.programs.git import Git
 from lup.running.wire import Answered, CommandCalled, Declined, Host
 from lup.types import Model
-lazy from lup.environment.doors import Running
+lazy from lup.environment.doors import Running, Serves
 lazy from lup.programs import Apart
 
 
@@ -84,10 +85,13 @@ class Places(Model):
         )
 
     def socket(self) -> Path:
-        """Return the operator's socket, which `Carrying` makes in its directory of sockets, under the machine's runtime place."""
-        return (
-            self.runtime / "hosting.Carrying" / "sockets" / "operator" / "calling.sock"
-        )
+        """Return the operator's socket, which `Carrying` makes in its directory of sockets, under the directory the machine's runtime place gives it, named as a plan names a part, so renaming its module moves both.
+
+        >>> Places(state=Path("/s"), data=Path("/d"), runtime=Path("/r")).socket()
+        PosixPath('/r/machine.Carrying/sockets/operator/calling.sock')
+        """
+        carrying = Serves(module=Hosting(), part=Carrying).named()
+        return self.runtime / carrying / "sockets" / "operator" / "calling.sock"
 
     def log(self) -> Path:
         """Return where the machine's output goes, appended."""
