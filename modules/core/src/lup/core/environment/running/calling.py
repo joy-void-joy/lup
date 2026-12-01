@@ -15,6 +15,7 @@ from pydantic import Field, TypeAdapter, ValidationError
 
 from lup.core.command_line.answering import Answerer, Offered
 from lup.core.doors.door import RefusedError
+from lup.core.doors.saying import hearing
 from lup.core.environment.running.container import REPLIES, asked
 from lup.core.errors import LupError
 from lup.core.running.wire import Call, Declined, Offer, Offering, Reply, read
@@ -58,13 +59,14 @@ class Calling(Model, Answerer):
 
     @override
     async def answered(self, call: Call) -> Reply:
-        """Send `call` to the program, which says who it's by and carries it where it's answered, and return its reply.
+        """Send `call` to the program, which says who it's by and carries it where it's answered, and return its reply: asking to be heard where whoever makes it here listens, what's said as it's answered said here in turn (`lup.saying`).
 
         Raise `RefusedError` where the program can't be reached.
         """
+        heard = call.model_copy(update={"hearing": hearing()})
         try:
             return read(
-                await asked(self.socket, call.model_dump_json().encode()), REPLIES
+                await asked(self.socket, heard.model_dump_json().encode()), REPLIES
             )
         except (OSError, ValueError, LupError, ValidationError) as lost:
             message = f"lup's program on the operator's machine can't be reached at {self.socket}: {lost}"

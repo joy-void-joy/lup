@@ -45,10 +45,11 @@ from lup.core.doors.parts import (
     State,
     UnrunError,
 )
+from lup.core.doors.saying import Hears, Said, saying
 from lup.core.doors.tool import ToolDoor, ToolSpec
 from lup.core.environment.declaration import read, resolve
 from lup.core.environment.doors import Doors, Entry, Running, Serves
-from lup.core.environment.running.container import answered
+from lup.core.environment.running.container import answered, answering
 from lup.core.environment.running.planning import plan_of
 from lup.core.environment.shell import viewed
 from lup.core.environment.shell.server import Dashboard, Over, Session, Socket
@@ -477,8 +478,9 @@ class StandIn(Model, Runs, arbitrary_types_allowed=True):
         cwd: Path | None,
         *,
         within: timedelta | None,
+        relayed: bool,
     ) -> Finished:
-        """Hear the run, and answer it as its program's script says, whatever time it's given: what stands in for a program ends as it answers.
+        """Hear the run, and answer it as its program's script says, whatever time it's given: what stands in for a program ends as it answers, each line it prints said, `relayed`, as one run for real is (`lup.saying`).
 
         Raise `UnrunError` where no answer of its script fits, as for a
         program that isn't there.
@@ -513,11 +515,17 @@ class StandIn(Model, Runs, arbitrary_types_allowed=True):
                 "promise's script, so it's run as a program that isn't there"
             )
             raise UnrunError(message, about=[program.name])
-        return Finished(
+        finished = Finished(
             status=answer.status,
             output=bytes_of(answer.output),
             error=bytes_of(answer.error),
         )
+        if relayed:
+            printed = (finished.output + finished.error).decode(errors="replace")
+            for line in printed.splitlines():
+                if line.strip():
+                    await saying(line, relayed=True)
+        return finished
 
     async def found(self, program: Program) -> bool:
         """Say whether the promise stands `program` in: a program it scripts is there, any other isn't."""
@@ -537,8 +545,29 @@ class Crosser(Model, Crossing, arbitrary_types_allowed=True):
     """The kinds the parts' modules declare, which their views may name."""
 
     async def crossed(self, text: bytes) -> bytes:
-        """Answer one message as the container running these parts would."""
-        return await answered(self.running, text, looks=self.looks)
+        """Answer one message as the container running these parts would, and return what it writes on the connection: what's said as it's answered, where the message asks to be heard, a line each, then the reply."""
+        listened = Listened()
+
+        async def answer(text: bytes) -> bytes:
+            return await answered(self.running, text, looks=self.looks)
+
+        reply = await answering(text, answer, listened)
+        return b"".join(
+            [
+                *(each.model_dump_json().encode() + b"\n" for each in listened.said),
+                reply,
+            ]
+        )
+
+
+class Listened(MutableModel, Hears):
+    """What's said as a call is answered, kept in order, as a connection carries it."""
+
+    said: list[Said] = []
+
+    async def heard(self, said: Said) -> None:
+        """Keep `said`."""
+        self.said = [*self.said, said]
 
 
 class Teller(Model, Telling, arbitrary_types_allowed=True):

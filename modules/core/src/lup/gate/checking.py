@@ -207,12 +207,18 @@ class Gating(Part):
         key = keyed(tree, layout.main.name, layout.declaration)
         if not checking.again and passed(recorded, key) is not None:
             return PassedBefore(tree=tree)
+
+        async def checked(step: Step) -> Ran:
+            """Run `step`'s check, and say how it went as it ends."""
+            done = await self.ran(step, step.command, layout.root)
+            verdict = "passed" if done.passed() else "failed"
+            await lup.saying(f"{step.name} {verdict}, {done.seconds:.0f} s")
+            return done
+
         ran = [
             each
             for batch in batches(steps)
-            for each in await asyncio.gather(
-                *(self.ran(step, step.command, layout.root) for step in batch)
-            )
+            for each in await asyncio.gather(*(checked(step) for step in batch))
         ]
         took = asyncio.get_running_loop().time() - start
         failed = [each.step.name for each in ran if not each.passed()]
