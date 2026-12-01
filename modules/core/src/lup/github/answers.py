@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, Field
 from pydantic.alias_generators import to_camel
 
-from lup.types import Model
+from lup.core.types import Model
 
 
 def repository_name(

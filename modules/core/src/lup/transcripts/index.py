@@ -51,7 +51,7 @@ from sqlalchemy.pool import StaticPool
 lazy from sqlalchemy import ColumnElement, ScalarSelect, Select
 lazy from sqlalchemy.pool import ConnectionPoolEntry
 
-from lup.runtimes.records import (
+from lup.core.runtimes.records import (
     Called,
     Ended,
     Read,
@@ -64,8 +64,8 @@ from lup.runtimes.records import (
     Stepped,
     Titled,
 )
+from lup.core.types import Model, MutableModel
 from lup.transcripts.ledger import Spoken, copied, spoken
-from lup.types import Model, MutableModel
 lazy from lup.inbox.said import SaidItem, SaidSince
 
 type Whose = Literal["rooms", "operator", "kept", "archive"]

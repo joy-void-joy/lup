@@ -15,6 +15,11 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter, ValidationError
 
+from lup.core.shell.blocks import lines
+from lup.core.store.database import Database
+from lup.core.store.errors import StoreError
+from lup.core.store.records import Edge, Node, named
+from lup.core.types import Model
 from lup.inbox.parts import (
     ItemPart,
     Quoted,
@@ -29,6 +34,7 @@ from lup.inbox.records import (
     NO_AGENT,
     AgentEnd,
     AgentRecord,
+    AgentState,
     Answer,
     Answers,
     Blocked,
@@ -56,7 +62,9 @@ from lup.inbox.records import (
     Stopped,
     Told,
     Tone,
+    Turned,
     TurnEnd,
+    Turning,
     Under,
     Withdrawn,
     WorksIn,
@@ -73,13 +81,8 @@ from lup.inbox.said import (
     Telling,
     ToldItem,
 )
-from lup.shell.blocks import lines
-from lup.store.database import Database
-from lup.store.errors import StoreError
-from lup.store.records import Edge, Node, named
-from lup.types import Model
-lazy from lup.doors.parties import Agent
-lazy from lup.shell.draft import Commenting
+lazy from lup.core.doors.parties import Agent
+lazy from lup.core.shell.draft import Commenting
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -334,6 +337,49 @@ class Inbox(Model, arbitrary_types_allowed=True):
         """Say `agent` started again, where they'd ended: what they held is theirs again."""
         if self.ended(agent):
             self.edge(Started, agent, None, None)
+
+    def turning(self, agent: AgentRecord) -> None:
+        """Say a turn of `agent`'s started: they're at work until it ends (`turned`)."""
+        self.edge(Turning, agent, None, None)
+
+    def turned(self, agent: AgentRecord) -> None:
+        """Say a turn of `agent`'s ended, with or without last words."""
+        self.edge(Turned, agent, None, None)
+
+    def at_work(self, agent: AgentRecord) -> bool:
+        """Say whether `agent` has a turn under way: their latest turn's start or end is a start, and they haven't ended."""
+        marks = [
+            each
+            for each in self.database.drawn_to(agent.key, Edge)
+            if isinstance(each, Turning | Turned)
+        ]
+        return bool(marks) and isinstance(marks[-1], Turning) and not self.ended(agent)
+
+    def open_for_operator(self, agent: AgentRecord) -> list[Item]:
+        """Return what `agent` said to the operator that's still open: not cleared, answered nor withdrawn, oldest first."""
+        operator = self.operator()
+        return [
+            each
+            for each in self.database.nodes(self.repository, Item)
+            if each.by == agent.key
+            and operator.key in each.to
+            and not self.is_cleared(each)
+            and not self.answered_by(each)
+            and not any(
+                isinstance(edge, Withdrawn)
+                for edge in self.database.drawn_to(each.key, Edge)
+            )
+        ]
+
+    def state(self, agent: AgentRecord, holding: list[int]) -> AgentState:
+        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle."""
+        if self.ended(agent):
+            return "waiting" if self.open_for_operator(agent) else "ended"
+        if agent.key in holding:
+            return "waiting"
+        if self.at_work(agent):
+            return "running"
+        return "waiting" if self.open_for_operator(agent) else "idle"
 
     def spawner(self, agent: AgentRecord) -> AgentRecord | None:
         """Return the agent who spawned `agent`, where lup knows it: the agent they're under, else, for a subagent, their session's own conversation; none for a session no agent started."""

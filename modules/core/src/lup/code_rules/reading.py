@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from lup.code_rules.directives import Defer, Directive, Ignore, Malformed, Note
 from lup.code_rules.engine import LupComment
-from lup.types import Model
+from lup.core.types import Model
 
 if TYPE_CHECKING:
     from collections.abc import Generator

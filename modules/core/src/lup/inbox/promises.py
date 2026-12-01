@@ -38,6 +38,23 @@ from lup import (
     Recorded,
     Viewing,
 )
+from lup.core.testing import (
+    Accepted,
+    Comment,
+    Delivered,
+    Drafted,
+    Hello,
+    Mark,
+    Marked,
+    Quote,
+    Refused,
+    Send,
+    Started,
+    Step,
+    Testing,
+    Write,
+    raises,
+)
 from lup.inbox import (
     Answering,
     AskSaid,
@@ -47,6 +64,7 @@ from lup.inbox import (
     ConcernSaid,
     Converting,
     Decision,
+    Ended,
     Ending,
     Everywhere,
     Finishing,
@@ -80,20 +98,6 @@ from lup.inbox import (
     Untold,
     WaitSaid,
     WithdrawSaid,
-)
-from lup.testing import (
-    Accepted,
-    Comment,
-    Delivered,
-    Hello,
-    Quote,
-    Refused,
-    Send,
-    Started,
-    Step,
-    Testing,
-    Write,
-    raises,
 )
 
 HERE = Codebase(repository="harness")
@@ -530,6 +534,12 @@ class Written(Model):
         return "\n".join(self.lines)
 
 
+class Keeping(Model):
+    """Whether the operator keeps a reply's clearing back in the review."""
+
+    kept: bool
+
+
 class Pointing(Model):
     """Which line the operator points at, the last where there are fewer."""
 
@@ -678,11 +688,96 @@ class InboxPromises(Part):
         await page.say(Send())
         while not isinstance(sent := await page.told(), Delivered):
             assert sent is not None, "the page was told nothing more before the send"
-        assert sent.went == ["c"]
+        assert "c" in sent.went
         above = [each for each in reversed(text.anchors) if each.line <= at]
         cited = next((each.cited for each in [*above, *text.anchors]), f"@{number}")
         on = await told_on(started, agent, "why?")
         assert f"@{on.named()}" == cited
+
+    @lup.promise
+    async def an_agents_line_says_how_they_stand(self, by: Testing) -> None:
+        """An agent's line in the list of parties says how they stand: at work while a turn of theirs is under way, waiting on the operator while something they said to them is open, idle once it's cleared, ended once their session stops; ended with nothing open, they're set aside at the end, closed, until something of theirs opens."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        await started.serve(
+            "agent_named",
+            Naming(repository="harness", agent=agent, name="builder"),
+            Machine(),
+        )
+        on = Ending(repository="harness", agent=agent)
+
+        async def stands() -> str | None:
+            """Return the tone the agent's line says how they stand in, wherever the list of parties shows it."""
+            shown = await viewed(started, "parties", PartiesOf(repository="harness"))
+            [line] = [
+                block
+                for block in shown.every()
+                if isinstance(block, Fold)
+                and block.kind == "party"
+                and block.summary[0].text == "@builder"
+            ]
+            return next(
+                (each.tone for each in line.summary if each.tone.startswith("agent-")),
+                None,
+            )
+
+        await started.serve("turn_started", on, Machine())
+        assert await stands() == "agent-running"
+        await started.serve(
+            "turn_ended",
+            Ended(repository="harness", agent=agent, text="done"),
+            Machine(),
+        )
+        assert await stands() == "agent-waiting"
+        [number] = (await inboxed(started)).new
+        cleared = await started.run(
+            "inbox",
+            "clear",
+            Clearing(repository="harness", what=str(number)),
+            Operator(),
+        )
+        assert isinstance(cleared, Accepted)
+        assert await stands() == "agent-idle"
+        await ended(started, agent)
+        assert await stands() == "agent-ended"
+        shown = await viewed(started, "parties", PartiesOf(repository="harness"))
+        [aside] = [each for each in folds(shown) if each.kind == "cleared"]
+        assert aside is shown.blocks[-1]
+
+    @lup.promise
+    async def a_reply_clears_what_it_answers_unless_kept(self, by: Testing) -> None:
+        """A comment the operator writes on an item, in the dashboard, marks it cleared too, the mark going with the comment at the send; kept back in the review, the comment goes and the item stays, the mark leaving the draft with its reply."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        keeping = by.any(Keeping).kept
+        number = await asked(started, "which way?", agent)
+        [text] = await texts(started, number)
+        page = await started.dashboard()
+        await page.say(Hello(token=page.token))
+        waiting = Viewing(
+            module="inbox", view="waiting", given={"repository": "harness"}
+        )
+        quote = Quote(viewing=waiting, block=text.id, lines=["which way?"])
+        await page.say(Write(comment=Comment(id="c", on=quote, words="this way")))
+        marks: list[Marked] = []
+        while not marks:
+            told = await page.told()
+            assert told is not None, "the page was told nothing of the reply's mark"
+            marks = told.draft.marks if isinstance(told, Drafted) else []
+        [mark] = marks
+        assert mark.comment == "c"
+        assert mark.offer.verb == "done"
+        if keeping:
+            await page.say(Mark(marked=mark.model_copy(update={"held": True})))
+        await page.say(Send())
+        left = marks
+        while not isinstance(sent := await page.told(), Delivered):
+            assert sent is not None, "the page was told nothing more before the send"
+            left = sent.draft.marks if isinstance(sent, Drafted) else left
+        assert "c" in sent.went
+        assert keeping or "c-reply" in sent.went
+        assert (number in (await inboxed(started)).new) == keeping
+        assert left == []
 
     @lup.promise
     async def what_the_operator_picks_out_is_told_whole(self, by: Testing) -> None:
