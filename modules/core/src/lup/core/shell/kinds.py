@@ -33,7 +33,8 @@ class Tone(Model):
     like: str | None = None
     """A tone whose look it takes: one of the shell's, or another its module declares."""
     colour: Colour | None = None
-    """Its own colour, where it takes none from `like`."""
+    """Its own colour, where it takes none from `like`; none, the colour of
+    what it's drawn in: a fold's summary its kind's, a line how it stands."""
     weight: Literal["bold", "dim"] | None = None
     """Bolder or dimmer than the look it takes; none keeps it."""
 
@@ -47,13 +48,15 @@ class Tones(Named[Tone]):
 
 
 SHELL_TONES = [
-    Tone(name="plain", colour="fg"),
+    Tone(name="plain"),
     Tone(name="muted", colour="muted"),
-    Tone(name="strong", colour="fg", weight="bold"),
+    Tone(name="strong", weight="bold"),
     Tone(name="operator", colour="info"),
 ]
 """The tones every module's spans may name: plain text, text set back, text set
-forward, and the operator's own words."""
+forward, and the operator's own words. Plain and set forward take the colour of
+what they're drawn in, so a party's name reads in its kind's colour and a line
+waiting on the operator in the colour of waiting."""
 
 
 class FoldKind(Model):

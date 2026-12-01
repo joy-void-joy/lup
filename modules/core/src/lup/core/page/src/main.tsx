@@ -1,6 +1,7 @@
 // The page: the server's socket, and the shell on the document's root view once the server names it.
 
 import { look, overview, Shell } from "./shell/shell";
+import { defineClipboard } from "./shell/clipboard";
 import { bindVim, verbBindings, vimBindings } from "./shell/keymap";
 import { margin, placeholder } from "./shell/margin";
 import { painted } from "./shell/palette";
@@ -55,6 +56,21 @@ const server: Server = new Server(
         });
         shell.view.focus();
         shell.reframe();
+        // vim's `+` and `*` registers are the system clipboard, where the browser lets the page reach it.
+        defineClipboard({
+            clipboard: () => (isSecureContext ? navigator.clipboard : null),
+            tell: (text) => {
+                shell.say(text);
+            },
+        });
+        // The draft is the core's, so a closed tab loses nothing written to it: what's typed in the pause before it's
+        // written is written as the tab closes, the browser asked to wait where there was some.
+        addEventListener("beforeunload", (event) => {
+            if (shell.comments.unwritten()) {
+                shell.comments.flush();
+                event.preventDefault();
+            }
+        });
     },
     (refused) => {
         said.textContent = refused.reason;
