@@ -334,6 +334,7 @@ scenario("A view answering again keeps what an open fold read under it, the fold
         reaches: null,
         sighted: null, standing: null,
         aside: [],
+        home: null,
         kind: "note",
         summary: [{ text: "note", tone: "plain", ticking: null, gauge: null, refers: null }],
         open: true,
@@ -526,10 +527,11 @@ scenario("Space s on a comment sends it to the party chosen in the window among 
         reaches: { party: "pile", repository: "harness", path: name },
         sighted: null, standing: null,
         aside: [],
+        home: null,
         kind: "party",
         summary: [{ text: name, tone: "strong", ticking: null, gauge: null, refers: null }],
         open: null,
-        content: [{ block: "line", id: "said", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], spans: [{ text: "said", tone: "plain", ticking: null, gauge: null, refers: null }] }],
+        content: [{ block: "line", id: "said", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, spans: [{ text: "said", tone: "plain", ticking: null, gauge: null, refers: null }] }],
     };
     const other: Fold = { ...party, id: "other", reaches: { party: "pile", repository: "harness", path: "other" }, summary: [{ text: "other", tone: "strong", ticking: null, gauge: null, refers: null }] };
     const { shell: opened, memory, parent } = shellOn([other, party]);
@@ -622,6 +624,7 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
         reaches: null,
         sighted: null, standing: null,
         aside: [],
+        home: null,
         kind: "note",
         summary: [{ text: summary, tone: "plain", ticking: null, gauge: null, refers: null }],
         open: null,
@@ -643,7 +646,7 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
 
 /** Return a Markdown block saying `text`, keyed `id`. */
 function written(id: string, text: string): Markdown {
-    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], text, tone: "plain", anchors: [] };
+    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, text, tone: "plain", anchors: [], refers: [] };
 }
 
 /** Return where the Markdown hides marks on the line `number` of `shell`'s text, from 1, as stretches from the line's start. */
@@ -750,7 +753,12 @@ function offersOf(id: string, verbs: readonly string[]): Offer[] {
 
 /** A line saying `text`, of id `id`. */
 function lineOf(id: string, text: string): Line {
-    return { block: "line", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], spans: [{ text, tone: "plain", ticking: null, gauge: null, refers: null }] };
+    return { block: "line", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, spans: [{ text, tone: "plain", ticking: null, gauge: null, refers: null }] };
+}
+
+/** Markdown saying `text`, of id `id`. */
+function markdownOf(id: string, text: string): Markdown {
+    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, text, tone: "plain", anchors: [], refers: [] };
 }
 
 /** An open fold of the kind `note`, of id `id`, holding `content`. */
@@ -764,6 +772,7 @@ function foldOf(id: string, content: Block[]): Fold {
         sighted: null,
         standing: null,
         aside: [],
+        home: null,
         kind: "note",
         summary: [{ text: `the fold ${id}`, tone: "plain", ticking: null, gauge: null, refers: null }],
         open: true,
@@ -781,7 +790,7 @@ function offering(made: readonly Block[], pick: (id: string) => readonly string[
 
 scenario("Space d marks done on the innermost block at the cursor that offers it, Space x puts decline in its place there, and the second Ctrl+Enter sends what's marked", async (by) => {
     const item: Line = { ...lineOf("item", "an item"), offers: offersOf("item", ["done"]) };
-    const body: Markdown = { block: "markdown", id: "body", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], text: by.any(fc.constantFrom("the body", "a\nb")), tone: "plain", anchors: [] };
+    const body: Markdown = { block: "markdown", id: "body", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, text: by.any(fc.constantFrom("the body", "a\nb")), tone: "plain", anchors: [], refers: [] };
     const concern: Fold = { ...foldOf("c", [item, body]), offers: offersOf("c", ["done", "decline"]) };
     const { shell: opened, memory, parent } = shellOn([concern]);
     try {
@@ -1054,7 +1063,7 @@ scenario("The header says what cites the line the cursor is on, the nearest anch
 scenario("A comment typed above another leaves the lower one drawn as it is: its first line says whom it reaches, at each key typed", async (by) => {
     const upper = by.any(fc.constantFrom("a", "first line"));
     const lower = by.any(fc.constantFrom("b", "second line"));
-    const block: Markdown = { block: "markdown", id: "text", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], anchors: [], text: `${upper}\n${lower}`, tone: "plain" };
+    const block: Markdown = { block: "markdown", id: "text", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, anchors: [], refers: [], text: `${upper}\n${lower}`, tone: "plain" };
     const { shell: opened, parent } = shellOn([block]);
     const firsts = (): string[] => [...parent.querySelectorAll(".lup-comment-first")].map((line) => line.textContent ?? "");
     try {
@@ -1129,6 +1138,7 @@ function diffOf(path: string, before: string, after: string): Block {
         sighted: null,
         standing: null,
         aside: [],
+        home: null,
         path,
         before: { kind: "text", text: before },
         after: { kind: "text", text: after },
@@ -1220,6 +1230,40 @@ scenario("\"+yy writes the line to the system clipboard, and \"+p in a comment p
         await new Promise((resolve) => setTimeout(resolve, 0));
         await press(opened, [":w"]);
         expect(memory.draft.comments.map((each) => each.words)).toEqual([`x\n${text}`]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("gd on what a text cites goes to its block where the document shows it, opening the fold over it, Ctrl+O coming back; on nothing cited, to where the block lives; elsewhere it opens its view in the window", async (by) => {
+    const cite = by.any(fc.constantFrom("@12", "@dashboard-usable"));
+    const target: Line = { ...lineOf("item-12", "the item cited") };
+    const holder: Fold = { ...foldOf("concern-3", [target]), open: false };
+    const text: Markdown = {
+        ...markdownOf("said", `see ${cite} for it`),
+        refers: [
+            { said: cite, viewing: { module: "inbox", view: "cited", given: { cite } }, block: "item-12" },
+            { said: "@99", viewing: { module: "inbox", view: "cited", given: { cite: "@99" } }, block: "item-99" },
+        ],
+        home: { said: "", viewing: { module: "inbox", view: "concern_view", given: { number: 3 } }, block: "concern-3" },
+    };
+    const { shell: opened, memory, parent } = shellOn([text, holder]);
+    try {
+        const at = (): string => nodeAt(opened.document.root, opened.view.state.selection.main.head).key;
+        opened.go(offsetOf(opened.document.node("root/said") ?? opened.document.root) + "see ".length);
+        await press(opened, ["g", "d"]);
+        expect(at()).toBe("root/concern-3/item-12");
+        expect(opened.isOpen(opened.document.node("root/concern-3") ?? opened.document.root)).toBe(true);
+        await press(opened, ["<C-o>"]);
+        expect(at()).toBe("root/said");
+        opened.go(offsetOf(opened.document.node("root/said") ?? opened.document.root));
+        await press(opened, ["g", "d"]);
+        expect(at()).toBe("root/concern-3");
+        memory.set(root, answer([{ ...text, text: "see @99 here" }]));
+        opened.go(offsetOf(opened.document.node("root/said") ?? opened.document.root) + "see ".length);
+        await press(opened, ["g", "d"]);
+        expect(opened.window?.role()).toBe("view");
     } finally {
         opened.destroy();
         parent.remove();

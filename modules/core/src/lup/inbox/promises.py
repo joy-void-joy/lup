@@ -695,6 +695,42 @@ class InboxPromises(Part):
         assert f"@{on.named()}" == cited
 
     @lup.promise
+    async def what_an_item_cites_and_where_it_lives_are_said(self, by: Testing) -> None:
+        """An item's words say what they cite that the inbox holds, each with its block's id where the dashboard shows it, so `gd` follows it, leaving out what names nothing; and the item says where it lives, the concern it's in, which `gd` goes to from anywhere else on it."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        await said(
+            started, "concern", ConcernSaid(text="first", title="a direction"), agent
+        )
+        concern = placed(await inboxed(started), "a direction")
+        remark = f"see @{concern.number} and @nobody-here"
+        await said(
+            started, "note", NoteSaid(remark=remark, thread="a-direction"), agent
+        )
+        shown = await viewed(started, "concern_view", ConcernOf(number=concern.number))
+        [item] = [
+            each
+            for each in shown.every()
+            if isinstance(each, Fold)
+            and each.kind == "item"
+            and any(
+                isinstance(block, Markdown) and remark in block.text
+                for block in (each.content if isinstance(each.content, list) else [])
+            )
+        ]
+        assert item.home is not None
+        assert item.home.block == f"concern-{concern.number}"
+        refers = [
+            refer
+            for block in (item.content if isinstance(item.content, list) else [])
+            if isinstance(block, Markdown)
+            for refer in block.refers
+        ]
+        assert [(each.said, each.block) for each in refers] == [
+            (f"@{concern.number}", f"concern-{concern.number}")
+        ]
+
+    @lup.promise
     async def an_agents_line_says_how_they_stand(self, by: Testing) -> None:
         """An agent's line in the list of parties says how they stand: at work while a turn of theirs is under way, waiting on the operator while something they said to them is open, idle once it's cleared, ended once their session stops; ended with nothing open, they're set aside at the end, closed, until something of theirs opens."""
         started = await by.started(project())

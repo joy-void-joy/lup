@@ -615,6 +615,7 @@ class Inboxes(Part, approved=True, shared=True):
             decline=Inboxes.decline,
             seen=Inboxes.shown,
             holding=self.holding,
+            cited=Inboxes.cited,
         )
 
     @lup.view

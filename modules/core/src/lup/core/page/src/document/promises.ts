@@ -86,6 +86,7 @@ scenario("What a fold reads as it opens stays under it while its view answers ag
         reaches: null,
         sighted: null, standing: null,
         aside: [],
+        home: null,
         kind: "note",
         summary: [{ text: "note 1", tone: "plain", ticking: null, gauge: null, refers: null }],
         open: null,
