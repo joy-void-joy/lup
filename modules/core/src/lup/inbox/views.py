@@ -98,13 +98,13 @@ def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
 
 
 def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
-    """Return `party` as a fold of a list: its name, what it holds that isn't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and what other modules offer on a party of its class, until it has ended."""
+    """Return `party` as a fold of a list: its name, how many concerns it holds that aren't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and what other modules offer on a party of its class, until it has ended."""
     reaches = reached(inbox, party)
     held = [each for each in inbox.holding(party) if not settled(inbox, each)]
     new = len(inbox.new_involving(party))
     done = sum(1 for each in held if inbox.standing(each).waits())
     counts = [
-        f"{len(held)} held" if held else "",
+        f"{len(held)} {'concern' if len(held) == 1 else 'concerns'}" if held else "",
         f"{new} new" if new else "",
         f"{done} done, to clear" if done else "",
     ]

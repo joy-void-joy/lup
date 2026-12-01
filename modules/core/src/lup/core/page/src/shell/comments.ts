@@ -325,6 +325,11 @@ export class Comments {
         }
     }
 
+    /** Say whether a comment holds words the draft doesn't yet, typed in the pause before they're written. */
+    unwritten(): boolean {
+        return [...this.#held.values()].some((held) => !held.written && held.comment.words.trim() !== "");
+    }
+
     /** Write every comment changed since it was last written to the draft, as `:w` does. */
     flush(): void {
         if (this.#pause !== null) {
