@@ -75,9 +75,9 @@ def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
 
 
 def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
-    """Return `party` as a fold of a list: its name, what it holds, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and what other modules offer on a party of its class, until it has ended."""
+    """Return `party` as a fold of a list: its name, what it holds that isn't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and what other modules offer on a party of its class, until it has ended."""
     reaches = reached(inbox, party)
-    held = inbox.holding(party)
+    held = [each for each in inbox.holding(party) if not settled(inbox, each)]
     new = len(inbox.new_involving(party))
     done = sum(1 for each in held if inbox.standing(each).waits())
     counts = [
@@ -253,21 +253,69 @@ def parties(inbox: Inbox, shows: Shows) -> Blocks:
     return Blocks.of(*(party_fold(inbox, each, shows) for each in inbox.top()))
 
 
-def buffer(inbox: Inbox, party: PartyRecord, shows: Shows) -> Blocks:
-    """Return `party`'s buffer: the concerns it holds, the parties under it, then what it said or was told outside any concern."""
-    return Blocks.of(
-        *(concern_fold(inbox, each, shows) for each in inbox.holding(party)),
-        *(party_fold(inbox, each, shows) for each in inbox.beneath(party)),
+def settled(inbox: Inbox, concern: Concern) -> bool:
+    """Say whether `concern` is done with: cleared, or declined, with nothing newer in it since."""
+    standing = inbox.standing(concern)
+    return standing.cleared or standing.declined is not None
+
+
+def laid_out(
+    inbox: Inbox,
+    key: str,
+    concerns: list[Concern],
+    parties: list[PartyRecord],
+    items: list[Item],
+    shows: Shows,
+) -> list[Block]:
+    """Return `concerns`, `parties` and `items` as a buffer or a concern lays them out, in that order: but what's been cleared or declined set aside at the end, in a fold of the `cleared` kind saying how many, closed, of id `key`; something new in one brings it back out, since what has something newer than its clearing isn't cleared.
+
+    So what the operator clears leaves where it was as soon as its view is read
+    again, and stays one key away.
+    """
+    concern_blocks = {each.key: concern_fold(inbox, each, shows) for each in concerns}
+    done = [each for each in concerns if settled(inbox, each)]
+    gone = [each for each in items if inbox.is_cleared(each)]
+    live: list[Block] = [
+        *(concern_blocks[each.key] for each in concerns if each not in done),
+        *(party_fold(inbox, each, shows) for each in parties),
         *(
             block
-            for item in inbox.loose(party)
+            for item in items
+            if item not in gone
             for block in item_blocks(inbox, item, shows)
         ),
+    ]
+    aside: list[Block] = [
+        *(concern_blocks[each.key] for each in done),
+        *(block for item in gone for block in item_blocks(inbox, item, shows)),
+    ]
+    if not aside:
+        return live
+    cleared = Fold(
+        id=key,
+        kind="cleared",
+        summary=[Span(text=f"cleared: {len(done) + len(gone)}", tone="muted")],
+        content=aside,
+    )
+    return [*live, cleared]
+
+
+def buffer(inbox: Inbox, party: PartyRecord, shows: Shows) -> Blocks:
+    """Return `party`'s buffer: the concerns it holds, the parties under it, then what it said or was told outside any concern; what's been cleared of them at the end, set aside."""
+    return Blocks.of(
+        *laid_out(
+            inbox,
+            f"party-{party.key}-cleared",
+            inbox.holding(party),
+            inbox.beneath(party),
+            inbox.loose(party),
+            shows,
+        )
     )
 
 
 def concern(inbox: Inbox, concern: Concern, shows: Shows) -> Blocks:
-    """Return `concern` whole: its body, the concerns under it, then what's been said in it."""
+    """Return `concern` whole: its body, the concerns under it, then what's been said in it; what's been cleared of them at the end, set aside."""
     body = (
         [Markdown(id=f"concern-{concern.number}-body", text=concern.body, tone="muted")]
         if concern.body
@@ -275,11 +323,13 @@ def concern(inbox: Inbox, concern: Concern, shows: Shows) -> Blocks:
     )
     return Blocks.of(
         *body,
-        *(concern_fold(inbox, each, shows) for each in inbox.nested(concern)),
-        *(
-            block
-            for item in inbox.said_in(concern)
-            for block in item_blocks(inbox, item, shows)
+        *laid_out(
+            inbox,
+            f"concern-{concern.number}-cleared",
+            inbox.nested(concern),
+            [],
+            inbox.said_in(concern),
+            shows,
         ),
     )
 

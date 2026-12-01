@@ -213,17 +213,11 @@ class Parameter(Model):
 
     def helped(self, typed_in: TypedIn) -> str | None:
         """Return its help: its description, then what fills it where it's left out, or its default where it's an option whose schema gives one."""
-        match self.filled:
-            case "repository":
-                filled = typed_in.repository or "none: name one, outside a worktree"
-                return f"{self.description or 'The repository.'}  [left out: {filled}]"
-            case "common":
-                filled = typed_in.common or "none: name one, outside a worktree"
-                return (
-                    f"{self.description or 'Where git keeps it.'}  [left out: {filled}]"
-                )
-            case None:
-                pass
+        if self.filled is not None:
+            filled = (
+                typed_in.filling(self.filled) or "none: name one, outside a worktree"
+            )
+            return f"{self.description or ''}  [left out: {filled}]".strip()
         if self.required or not self.defaulted:
             return self.description
         default = f"[default: {json.dumps(self.default)}]"
@@ -306,13 +300,7 @@ def sent(
         """Return what's sent for `parameter`, marked to be filled from where it's typed: the value given, or, left out, what fills it there."""
         if value is not None:
             return parameter.sent(value)
-        found = (
-            typed_in.repository
-            if parameter.filled == "repository"
-            else None
-            if typed_in.common is None
-            else str(typed_in.common)
-        )
+        found = None if parameter.filled is None else typed_in.filling(parameter.filled)
         if found is None:
             option = " / ".join(f"'{each}'" for each in parameter.options())
             message = (

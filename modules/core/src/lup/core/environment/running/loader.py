@@ -254,17 +254,24 @@ class Loader(Model):
     async def ensured(self) -> Path:
         """Return the machine's socket, the machine started first where nothing answers there.
 
+        What parts kept under a module's older name is moved to the name this
+        `lup` reads it by for as long as it reads what's approved, and renamed
+        back before anything starts: the commit that starts may read the older
+        names, and moves it with its own as it starts, where it reads the newer.
+
         Raise `LoaderError` where nothing of the home repository is approved,
         or neither the commit approved nor the last that came up answers.
         """
         socket = self.places.socket()
         if await answering(socket):
             return socket
-        moved = Moving(state=self.places.state).moved()
-        if moved:
-            self.saying.step(f"moved what parts kept to {', '.join(moved)}")
-        home = home_of(self.machine)
-        hosted = self.installed() if home is None else await self.approved(home)
+        moving = Moving(state=self.places.state)
+        moving.moved()
+        try:
+            home = home_of(self.machine)
+            hosted = self.installed() if home is None else await self.approved(home)
+        finally:
+            moving.undone()
         return await self.started(hosted)
 
     def installed(self) -> Hosted:
@@ -452,6 +459,7 @@ class Loader(Model):
                 if isinstance(diffed, Accepted)
                 else None
             )
+            self.saying.finished()
             if asked(Question.model_validate(question.output), diff):
                 await running.run(
                     "machine",

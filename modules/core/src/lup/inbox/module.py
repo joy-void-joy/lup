@@ -37,8 +37,10 @@ class Inbox(Module):
             colour="purple",
             outlined=True,
         ),
+        FoldKind(name="cleared", letter="d", called="cleared", level=5),
     )
     """A concern, and a friction, a concern opened by what got in an agent's
-    way, its letter and colour in the margin saying which it is."""
+    way, its letter and colour in the margin saying which it is; and what's
+    been cleared in a buffer or a concern, set aside at its end, closed."""
     kinds: Recorded = Recorded.of(*NODES, *EDGES)
     """The kinds of record the inbox keeps in the store."""

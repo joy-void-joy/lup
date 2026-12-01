@@ -685,6 +685,10 @@ class Codex(Runtime):
     ceiling: int | None = 40_000 - 169
     """Codex refuses managed developer instructions past 10,000 tokens of four
     bytes, counted with the markers and notice it adds, 169 bytes."""
+    tells_subagent_ends: bool = False
+    """A subagent's end starts no turn of an idle parent, and what it queues
+    may reach their model only after its first call (`docs/field-notes.md`,
+    *A Codex subagent's turns*)."""
     rooming: Rooming = Field(default_factory=CodexRooming)
     hooks: Hooks = Field(default_factory=CodexHooks)
     holder: Holder = Field(default_factory=CodexHolder)

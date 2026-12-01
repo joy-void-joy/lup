@@ -34,7 +34,7 @@ lup's own (`lup.run`).
 each module lists its promises, which import `lup` itself.
 """
 
-from lup.core.command_line.filled import Common, Repository, Words
+from lup.core.command_line.filled import Common, Declaration, Repository, Words
 from lup.core.declaration.errors import ProjectError
 from lup.core.declaration.grammar import Layer, Named, Selection
 from lup.core.declaration.module import Module, Modules
@@ -148,6 +148,7 @@ __all__ = [
     "ConversationStarted",
     "Core",
     "Data",
+    "Declaration",
     "Declared",
     "Diff",
     "Done",

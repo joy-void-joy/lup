@@ -18,9 +18,10 @@ from pydantic import Field
 from lup.core.running.plan import Name
 from lup.core.types import Model
 
-type Filled = Literal["repository", "common"]
+type Filled = Literal["repository", "common", "declaration"]
 """What the command line fills a field with where it's left out: the repository
-whose worktree it's typed in, or that repository's common git directory."""
+whose worktree it's typed in, that repository's common git directory, or its
+declaration."""
 
 type Marked = Filled | Literal["words"]
 """What a field's mark says of it (`MARK`): filled from where it's typed, or
@@ -48,6 +49,13 @@ dashboard. A command offered under a verb takes them in the field typed so, as
 a comment's words or a decline's reason; one with none takes no words."""
 
 
+type Declaration = Annotated[Path, Field(json_schema_extra={MARK: "declaration"})]
+"""A repository's declaration, relative to its root. Typed, the option named
+for its field; left out, the one the `pyproject.toml` of the worktree the
+command line is typed in names (`[tool.lup] declaration`, `lup_project.py`
+where it names none), and refused outside any worktree."""
+
+
 class TypedIn(Model):
     """Where the command line is typed: the directory, and the repository whose worktree holds it, which fill the fields marked so (`Filled`) that are left out."""
 
@@ -58,3 +66,20 @@ class TypedIn(Model):
     any, where a field filled from it and left out is refused."""
     common: Path | None = None
     """That repository's common git directory; none outside any."""
+    declaration: Path | None = None
+    """That worktree's declaration, relative to its root, as its
+    `pyproject.toml` names it; none outside any."""
+
+    def filling(self, filled: Filled) -> str | None:
+        """Return what fills a field marked `filled` that's left out, as it's sent; none outside any worktree.
+
+        >>> TypedIn(directory=Path("/w"), repository="lup", declaration=Path("lup_declaration.py")).filling("declaration")
+        'lup_declaration.py'
+        """
+        match filled:
+            case "repository":
+                return self.repository
+            case "common":
+                return None if self.common is None else str(self.common)
+            case "declaration":
+                return None if self.declaration is None else str(self.declaration)

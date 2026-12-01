@@ -285,8 +285,14 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
         return bool(marks) and isinstance(marks[-1], Ended)
 
-    def end(self, agent: AgentRecord) -> None:
-        """Say `agent` ended: what they held reads as in `No agent` until they start again, and whoever spawned them is told, with where their last words are."""
+    def end(self, agent: AgentRecord, *, told_by_runtime: bool = False) -> None:
+        """Say `agent` ended: what they held reads as in `No agent` until they start again, and whoever spawned them is told.
+
+        Where their runtime tells the spawner of the end itself, with their last
+        words, lup's word points at those words and wakes nobody; where it
+        doesn't, it carries them whole, and wakes the spawner where they're
+        idle.
+        """
         self.edge(Ended, agent, None, None)
         spawner = self.spawner(agent)
         if spawner is None:
@@ -304,15 +310,23 @@ class Inbox(Model, arbitrary_types_allowed=True):
         last = (
             words[-1] if words and (not ends or words[-1].key > ends[-1].key) else None
         )
-        said = "" if last is None else f" Their last words are @{last.number}."
+        ended = f"{self.called(agent)} ended."
+        match last:
+            case None:
+                text = ended
+            case TurnEnd() if told_by_runtime:
+                text = f"{ended} Their last words are @{last.number}."
+            case TurnEnd():
+                text = f"{ended} Their last words, @{last.number}:\n\n{last.text}"
         self.database.kept(
             AgentEnd(
                 repository=self.repository,
                 by=None,
                 at=self.now(),
                 to=[spawner.key],
-                text=f"{self.called(agent)} ended.{said}",
+                text=text,
                 agent=agent.key,
+                wakes=not told_by_runtime,
             )
         )
 
@@ -1166,16 +1180,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
             self.tell(party, untold)
         return untold
 
-    def wakes(self, item: Item, party: PartyRecord) -> bool:
-        """Say whether `item`, for `party`, wakes them where they're idle: everything does but the end of a subagent of their own session, whose runtime tells them of it already."""
-        if not isinstance(item, AgentEnd):
-            return True
-        ended = self.database.found(item.agent)
-        return not (
-            isinstance(ended, AgentRecord)
-            and isinstance(party, AgentRecord)
-            and ended.session == party.session
-        )
+    def wakes(self, item: Item) -> bool:
+        """Say whether `item` wakes whoever it's for where they're idle: everything does but an agent's end their runtime tells them of itself."""
+        return not isinstance(item, AgentEnd) or item.wakes
 
     def told_item(self, item: Item, party: PartyRecord) -> ToldItem:
         """Return `item` as it's told to `party`: its number, who wrote it, its kind, its words as they're told, and what it's on."""

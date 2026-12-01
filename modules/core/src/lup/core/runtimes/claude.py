@@ -546,6 +546,10 @@ class ClaudeCode(Runtime):
     """Claude Code, as lup holds its sessions."""
 
     name: str = NAME
+    tells_subagent_ends: bool = True
+    """A subagent's end queues a task notification holding their last message
+    whole, which starts a turn of the idle session (`docs/field-notes.md`,
+    *Claude Code hands the parent the result itself*)."""
     rooming: Rooming = Field(default_factory=ClaudeRooming)
     hooks: Hooks = Field(default_factory=ClaudeHooks)
     holder: Holder = Field(default_factory=ClaudeHolder)

@@ -57,6 +57,7 @@ from lup.inbox.said import (
     Ended,
     Ending,
     Everywhere,
+    Finishing,
     FrictionSaid,
     Inboxed,
     ItemsSeen,
@@ -374,7 +375,7 @@ class Inboxes(Part, approved=True, shared=True):
             agents=[
                 each.caller()
                 for each in inbox.agents()
-                if any(inbox.wakes(item, each) for item in inbox.untold(each))
+                if any(inbox.wakes(item) for item in inbox.untold(each))
             ]
         )
 
@@ -396,11 +397,11 @@ class Inboxes(Part, approved=True, shared=True):
             inbox.agent(given.agent, given.name, spawner)
 
     @lup.service
-    async def agent_ended(self, given: Ending, by: Machine) -> None:
-        """Say an agent's session ended: what they held reads as in `no-agent` until they start again."""
+    async def agent_ended(self, given: Finishing, by: Machine) -> None:
+        """Say an agent's conversation ended: what they held reads as in `no-agent` until they start again, and whoever spawned them is told, woken where their runtime doesn't tell them itself."""
         del by
         inbox = self.inbox(given.repository)
-        inbox.end(inbox.agent(given.agent))
+        inbox.end(inbox.agent(given.agent), told_by_runtime=given.told_by_runtime)
 
     @lup.service
     async def agent_started(self, given: Ending, by: Machine) -> None:

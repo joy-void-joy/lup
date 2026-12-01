@@ -31,10 +31,10 @@ from lup.core.doors.door import RefusedError
 from lup.core.doors.events import (
     CallFinished,
     ConversationEnded,
-    ConversationStarted,
     Happened,
     Heeded,
     SessionEnded,
+    SessionEvent,
     SessionStarted,
     Starting,
     TurnEnded,
@@ -47,7 +47,7 @@ from lup.core.runtimes.known import named
 from lup.core.runtimes.runtime import Answer, Begin, Spoken, Stamp
 from lup.core.types import Model
 from lup.inbox.part import Inboxes
-from lup.inbox.said import Ended, Ending, Untelling
+from lup.inbox.said import Ended, Ending, Finishing, Untelling
 from lup.inbox.said import Naming as Named2
 from lup.machine.carrying import Carrying, Hearing, Leaving, Naming, SessionRoom
 from lup.machine.containers import Named
@@ -434,7 +434,7 @@ class Sessions(Part, machine=True, shared=True):
         if running:
             await self.ended(session)
         await Inboxes.agent_ended(
-            Ending(repository=session.repository, agent=Agent.of(session.session))
+            Finishing(repository=session.repository, agent=Agent.of(session.session))
         )
         return (
             SessionFinished(name=session.name)
@@ -482,7 +482,9 @@ class Sessions(Part, machine=True, shared=True):
             raise RefusedError(message) from wrong
         self.heard(session, heard.event)
         await self.kept_words(session, heard.event)
-        await self.kept_conversation(session, heard.event)
+        await self.kept_conversation(
+            session, heard.event, told_by_runtime=runtime.tells_subagent_ends
+        )
         stamp = (
             Stamp(conversation=heard.conversation)
             if heard.ours and heard.conversation is not None
@@ -522,14 +524,26 @@ class Sessions(Part, machine=True, shared=True):
             case _:
                 pass
 
-    async def kept_conversation(self, session: Session, event: Happened | None) -> None:
-        """Say in the inbox that a subagent's conversation ended, told to whoever spawned them, or started again."""
+    async def kept_conversation(
+        self, session: Session, event: Happened | None, *, told_by_runtime: bool
+    ) -> None:
+        """Say in the inbox that a subagent's conversation ended, told to whoever spawned them as their runtime does or doesn't tell them itself (`told_by_runtime`); at any other event of theirs, that they're running again, where they'd ended.
+
+        A runtime may say a subagent's conversation started only as it's made,
+        as Codex does, so a later turn of theirs shows only in the hooks it
+        runs.
+        """
+        own = Agent.of(session.session)
         match event:
             case ConversationEnded(agent=agent):
                 await Inboxes.agent_ended(
-                    Ending(repository=session.repository, agent=agent)
+                    Finishing(
+                        repository=session.repository,
+                        agent=agent,
+                        told_by_runtime=told_by_runtime,
+                    )
                 )
-            case ConversationStarted(agent=agent):
+            case SessionEvent(agent=agent) if agent != own:
                 await Inboxes.agent_started(
                     Ending(repository=session.repository, agent=agent)
                 )

@@ -321,6 +321,7 @@ def main() -> None:
             directory=Path.cwd(),
             repository=worktree.main.name,
             common=worktree.common,
+            declaration=layout.declaration.relative_to(layout.root),
         )
         if calling is None and shutil.which("podman") is not None:
             places = Places.found()

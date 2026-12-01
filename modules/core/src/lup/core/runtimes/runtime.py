@@ -266,6 +266,10 @@ class Runtime(Model):
     ceiling: int | None = None
     """The most bytes of guidance it takes at a session's start; none where it
     sets no limit lup knows of."""
+    tells_subagent_ends: bool = False
+    """Whether it tells a session of each of their subagents' ends itself,
+    starting a turn of theirs where they're idle, with what the subagent last
+    said: where it doesn't, lup does (`lup.inbox`, *Waiting*)."""
     rooming: Rooming
     hooks: Hooks
     holder: Holder

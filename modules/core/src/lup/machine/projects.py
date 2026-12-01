@@ -30,7 +30,7 @@ from tenacity import (
 )
 
 import lup
-from lup.core.command_line.filled import Common, Repository
+from lup.core.command_line.filled import Common, Declaration, Repository
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
 from lup.core.doors.events import Stopping
@@ -69,8 +69,9 @@ class Opening(Model):
     common: Common
     """Its common git directory on the machine, which the commit approved is
     written out from."""
-    declaration: Path = Path("lup_project.py")
-    """Its declaration, relative to its root."""
+    declaration: Declaration = Path("lup_project.py")
+    """Its declaration, relative to its root: where it's typed, the one its
+    worktree's `pyproject.toml` names."""
 
 
 class Source(Model):

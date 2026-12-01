@@ -386,11 +386,19 @@ class Telling(Model):
     times: int
 
 
+class Concerned(Model):
+    """Where one concern stands, as the inbox says it: its title, and who holds it."""
+
+    title: str
+    holder: str
+
+
 class Inboxed(Model):
-    """The project's inbox as data, of which the promises read what's new to the operator and what's been told whom."""
+    """The project's inbox as data, of which the promises read what's new to the operator, what's been told whom, and who holds each concern."""
 
     new: list[int] = []
     told: list[Telling] = []
+    concerns: list[Concerned] = []
 
 
 class Inside(Model):
@@ -494,6 +502,13 @@ class Machined(Model, arbitrary_types_allowed=True):
             if each.party == f"@{name}" and each not in before.told
         ]
         return number
+
+    async def holding(self, title: str) -> str:
+        """Return who holds the concern titled `title`, as `@` cites them, which must be there."""
+        [found] = [
+            each for each in (await self.inboxed()).concerns if each.title == title
+        ]
+        return found.holder
 
     async def times(self, name: str, item: int) -> int:
         """Return how many times the item numbered `item` was told to the agent called `name`."""
@@ -768,6 +783,34 @@ class Words(Model):
     text: str = Field(min_length=1, max_length=200)
 
 
+class Later(Model):
+    """A hook a subagent's conversation runs after their end, as a later turn of theirs does, by the subagent it names as Claude Code's hooks name one."""
+
+    hook: Literal["UserPromptSubmit", "PreToolUse", "PostToolUse", "SubagentStart"]
+    agent_id: Literal["a1b2c3", "agent-7"] = "a1b2c3"
+    agent_type: Literal["explore", "worker"] = "explore"
+
+    def subagent(self) -> dict[str, JsonValue]:
+        """Return what every hook of the subagent's is given of them."""
+        return {"agent_id": self.agent_id, "agent_type": self.agent_type}
+
+    def payload(self) -> dict[str, JsonValue]:
+        """Return what the hook is given."""
+        match self.hook:
+            case "UserPromptSubmit":
+                return {**self.subagent(), "prompt": "go on"}
+            case "SubagentStart":
+                return self.subagent()
+            case "PreToolUse" | "PostToolUse":
+                return {
+                    **self.subagent(),
+                    "tool_name": "Bash",
+                    "tool_input": {"command": "ls"},
+                    "tool_response": {"stdout": ""},
+                    "tool_use_id": "toolu_3",
+                }
+
+
 class Next(Model):
     """The hook a session's own conversation runs at its next prompt or a call's end, which tells them what waits."""
 
@@ -1037,10 +1080,39 @@ class SessionsPromises(Part):
             assert f'item="{item}"' in told
 
     @lup.promise
+    async def a_subagent_runs_again_at_any_hook_of_theirs(self, by: Testing) -> None:
+        """A subagent whose conversation ended reads as running again at their next hook, whichever it is, since a runtime may say their conversation started only as it's made, as Codex does: what they hold is theirs again."""
+        named, later = by.any(Named).name, by.any(Later)
+        async with machined(by) as machine:
+            session = await machine.begun(named)
+            subagent: dict[str, JsonValue] = {
+                "party": "agent",
+                "id": f"{session}/{later.agent_id}",
+                "session": session,
+            }
+            opened = await machine.started.serve(
+                "concern",
+                {
+                    "agent": subagent,
+                    "said": {"text": "watch the keys", "title": "keys"},
+                },
+                Codebase(repository=REPOSITORY),
+            )
+            assert isinstance(opened, Accepted), opened
+            await machine.hooked(
+                session,
+                "SubagentStop",
+                {**later.subagent(), "last_assistant_message": "done"},
+            )
+            assert await machine.holding("keys") == "@no-agent"
+            await machine.hooked(session, later.hook, later.payload())
+            assert await machine.holding("keys") != "@no-agent"
+
+    @lup.promise
     async def a_subagents_end_is_told_to_their_session(self, by: Testing) -> None:
         """A subagent's conversation ending, as Claude Code's `SubagentStop` says, is told to their session's own agent at their next hook, as lup's word that they ended, and isn't news to the operator."""
         named = by.any(Named).name
-        subagent: dict[str, JsonValue] = {"agent_id": "a1b2c3", "agent_type": "explore"}
+        subagent = Later(hook="SubagentStart").subagent()
         async with machined(by) as machine:
             session = await machine.begun(named)
             await machine.hooked(session, "UserPromptSubmit", {"prompt": "start"})
