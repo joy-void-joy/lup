@@ -7,6 +7,7 @@ its services, as #5's sessions will (`README.md` here).
 
 import asyncio
 import json
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import ClassVar, Literal
@@ -41,7 +42,6 @@ from lup.inbox import (
     Answering,
     AskSaid,
     Awaited,
-    Awaiting,
     Clearing,
     ConcernOf,
     ConcernSaid,
@@ -77,6 +77,7 @@ from lup.inbox import (
     Told,
     Untelling,
     Untold,
+    WaitSaid,
     WithdrawSaid,
 )
 from lup.testing import (
@@ -428,6 +429,34 @@ async def untold(started: Started) -> list[Agent]:
     assert isinstance(answered, Accepted)
     assert isinstance(answered.output, Untold)
     return answered.output.agents
+
+
+async def waited(started: Started, agent: Agent, waiting: WaitSaid) -> Awaited:
+    """Wait as `agent`, through their project's code, which must answer what came."""
+    answered = await started.serve("waited", Spoken(agent=agent, said=waiting), HERE)
+    assert isinstance(answered, Accepted), answered
+    assert isinstance(answered.output, Awaited)
+    return answered.output
+
+
+async def named(started: Started, *names: str) -> list[Agent]:
+    """Name an agent for each of `names`, each a session's own, as their sessions do, and return them."""
+    agents = [Agent.of(f"{each}-id") for each in names]
+    for agent, name in zip(agents, names, strict=True):
+        await started.serve(
+            "agent_named",
+            Naming(repository="harness", agent=agent, name=name),
+            Machine(),
+        )
+    return agents
+
+
+async def ended(started: Started, agent: Agent) -> None:
+    """Say `agent` ended, as their session does."""
+    answered = await started.serve(
+        "agent_ended", Ending(repository="harness", agent=agent), Machine()
+    )
+    assert isinstance(answered, Accepted), answered
 
 
 async def viewed(started: Started, view: str, given: Model) -> Blocks:
@@ -1293,10 +1322,12 @@ class InboxPromises(Part):
         assert not (await inboxed(started)).waiting
 
     @lup.promise
-    async def an_ask_holds_until_the_operator_answers(self, by: Testing) -> None:
-        """An agent's `ask` holds until the operator answers or `within` passes, and the answer is told to them once, by the held call or at their next; what's held settles once the answer is in, and an ask that doesn't wait leaves its question waiting."""
+    async def an_ask_holds_only_where_it_waits(self, by: Testing) -> None:
+        """An agent's `ask` returns at once, its question waiting on the operator; with `wait`, it holds until they answer or its time passes, the answer told once, by the held call or at their next; waiting on the question again returns that answer at once."""
         started = await by.started(project())
         agent = by.any(Agent)
+        await said(started, "ask", AskSaid(question="and then?"), agent)
+        [first] = (await inboxed(started)).waiting
         held = asyncio.ensure_future(
             said(
                 started,
@@ -1304,13 +1335,15 @@ class InboxPromises(Part):
                 AskSaid(
                     question="which way?",
                     decisions=[Decision(decision="go left", lean="it's shorter")],
+                    wait=True,
                 ),
                 agent,
             )
         )
-        while not (await inboxed(started)).waiting and not held.done():
+        while len((await inboxed(started)).waiting) < 2 and not held.done():
             await asyncio.wait([held], timeout=60)
-        [question] = (await inboxed(started)).waiting
+        question = max((await inboxed(started)).waiting)
+        assert question != first
         answered = await started.run(
             "inbox",
             "answer",
@@ -1331,13 +1364,113 @@ class InboxPromises(Part):
             if each.party != "@operator" and each.item > question
         ]
         assert answer.times == 1
-        settled = await started.serve(
-            "awaited",
-            Spoken(agent=agent, said=Awaiting(question=question)),
-            HERE,
+        assert state.waiting == [first]
+        again = await waited(started, agent, WaitSaid(on=[str(question)]))
+        assert again.settled
+        assert "and quickly" in again.text
+
+    @lup.promise
+    async def a_wait_returns_what_reaches_you(self, by: Testing) -> None:
+        """`wait_inbox` citing nothing holds until something's for the agent, or its time passes: what reaches them is told once, by the wait where it came in time, else at their next call."""
+        started = await by.started(project())
+        writer, reader = await named(started, "writer", "reader")
+        held = asyncio.ensure_future(waited(started, reader, WaitSaid()))
+        await asyncio.wait([held], timeout=60)
+        await said(started, "send", SendSaid(to="reader", text="over to you"), writer)
+        came = await held
+        later = await told(started, reader)
+        assert ("over to you" in came.text) == came.settled
+        assert any(each.text == "over to you" for each in later.items) != came.settled
+
+    @lup.promise
+    async def a_wait_on_a_message_ends_at_its_reply(self, by: Testing) -> None:
+        """A wait on a message to an agent ends once that agent writes back to its writer, and the operator's news ends it before, saying it still waits; waiting on it again once answered returns the reply at once."""
+        started = await by.started(project())
+        writer, reader = await named(started, "writer", "reader")
+        await said(started, "send", SendSaid(to="reader", text="over to you"), writer)
+        message = max((await inboxed(started)).new)
+        await said(started, "note", NoteSaid(remark="a doubt"), writer)
+        note = max((await inboxed(started)).new)
+        await commented(started, Commented[OnItem](on=OnItem(item=note), words="go on"))
+        interrupted = await waited(started, writer, WaitSaid(on=[str(message)]))
+        assert not interrupted.settled
+        assert "go on" in interrupted.text
+        held = asyncio.ensure_future(
+            waited(started, writer, WaitSaid(on=[str(message)]))
         )
-        assert isinstance(settled, Accepted), settled
-        assert isinstance(settled.output, Awaited)
-        assert settled.output.settled
-        await said(started, "ask", AskSaid(question="and then?", wait=False), agent)
-        assert len((await inboxed(started)).waiting) == 1
+        await asyncio.wait([held], timeout=60)
+        await said(started, "send", SendSaid(to="writer", text="done that"), reader)
+        came = await held
+        assert ("done that" in came.text) == came.settled
+        again = await waited(started, writer, WaitSaid(on=[str(message)]))
+        assert again.settled
+        assert "done that" in again.text
+
+    @lup.promise
+    async def a_wait_on_a_concern_ends_at_its_done(self, by: Testing) -> None:
+        """A wait on a concern ends once another agent says it's done, and returns at once where they have; its holder's own done doesn't end theirs."""
+        started = await by.started(project())
+        lead, builder = await named(started, "lead", "builder")
+        await said(
+            started,
+            "concern",
+            ConcernSaid(name="the-gate", text="it hangs", title="the gate"),
+            builder,
+        )
+        held = asyncio.ensure_future(waited(started, lead, WaitSaid(on=["the-gate"])))
+        await asyncio.wait([held], timeout=60)
+        await said(
+            started, "concern", ConcernSaid(name="the-gate", done="try it"), builder
+        )
+        came = await held
+        assert ("try it" in came.text) == came.settled
+        again = await waited(started, lead, WaitSaid(on=["the-gate"]))
+        assert again.settled
+        assert "try it" in again.text
+        own = await waited(
+            started, builder, WaitSaid(on=["the-gate"], within=timedelta(minutes=10))
+        )
+        assert not own.settled
+
+    @lup.promise
+    async def a_subagents_end_reaches_their_session(self, by: Testing) -> None:
+        """A subagent's end is told to their session's own agent, ending a wait on the subagent or on anything; it never wakes the session, whose runtime tells them already, and isn't news to the operator."""
+        started = await by.started(project())
+        [lead] = await named(started, "lead")
+        probes = [Agent.of("lead-id", "probe-id"), Agent.of("lead-id", "scout-id")]
+        for agent, name in zip(probes, ["probe", "scout"], strict=True):
+            await started.serve(
+                "agent_named",
+                Naming(repository="harness", agent=agent, name=name),
+                Machine(),
+            )
+        await ended(started, probes[0])
+        on = await waited(started, lead, WaitSaid(on=["probe"]))
+        assert on.settled
+        before = await inboxed(started)
+        await ended(started, probes[1])
+        after = await inboxed(started)
+        assert after.new == before.new
+        assert lead not in await untold(started)
+        came = await waited(started, lead, WaitSaid())
+        assert came.settled
+        assert not (await told(started, lead)).items
+
+    @lup.promise
+    async def a_wait_says_when_nothing_came(self, by: Testing) -> None:
+        """A wait holds at most its `within`, then says nothing came."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        came = await waited(started, agent, WaitSaid(within=timedelta(minutes=10)))
+        assert not came.settled
+
+    @lup.promise
+    async def a_wait_cites_what_says_something(self, by: Testing) -> None:
+        """A wait is refused on what says nothing to wait on, a pile, or on nothing of the repository's."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        for cited in ["frictions", "@99999"]:
+            refused = await started.serve(
+                "waited", Spoken(agent=agent, said=WaitSaid(on=[cited])), HERE
+            )
+            assert isinstance(refused, Refused), refused

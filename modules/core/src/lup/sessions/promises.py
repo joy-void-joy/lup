@@ -623,9 +623,9 @@ class Words(Model):
 
 
 class Next(Model):
-    """The hook a session's own conversation runs at its next prompt or call, which tells them what waits."""
+    """The hook a session's own conversation runs at its next prompt or a call's end, which tells them what waits."""
 
-    hook: Literal["UserPromptSubmit", "PreToolUse"]
+    hook: Literal["UserPromptSubmit", "PostToolUse"]
 
     def payload(self) -> dict[str, JsonValue]:
         """Return what the hook is given."""
@@ -634,6 +634,7 @@ class Next(Model):
         return {
             "tool_name": "Bash",
             "tool_input": {"command": "ls"},
+            "tool_response": {"stdout": ""},
             "tool_use_id": "toolu_2",
         }
 
@@ -744,7 +745,7 @@ class SessionsPromises(Part):
 
     @lup.promise
     async def what_waits_is_told_at_the_next_hook_once(self, by: Testing) -> None:
-        """What waits in the inbox for a session's own agent, mid-turn, is told them at their next prompt or call, once: the hooks after tell them nothing of it."""
+        """What waits in the inbox for a session's own agent, mid-turn, is told them at their next prompt or a call's end, once: the hooks after tell them nothing of it."""
         named, words = by.any(Named).name, by.any(Words).text
         first, then = by.any(Next), by.any(Next)
         async with machined(by) as machine:
@@ -760,6 +761,50 @@ class SessionsPromises(Part):
             again = await machine.hooked(session, then.hook, then.payload())
             assert spoken(again).told is None
             assert await machine.times(named, item) == 1
+
+    @lup.promise
+    async def a_calls_start_tells_nothing(self, by: Testing) -> None:
+        """What waits for a session's own agent isn't told as a call starts, where it would reach the model only once the call returns, and a call waiting on the inbox would hold on news its own start took: it's told at the call's end."""
+        named, words = by.any(Named).name, by.any(Words).text
+        async with machined(by) as machine:
+            session = await machine.begun(named)
+            await machine.hooked(session, "UserPromptSubmit", {"prompt": "start"})
+            item = await machine.told(named, words)
+            starting = await machine.hooked(
+                session, "PreToolUse", Called(tool="Bash").payload()
+            )
+            assert spoken(starting).told is None
+            finished = await machine.hooked(
+                session, "PostToolUse", Next(hook="PostToolUse").payload()
+            )
+            told = spoken(finished).told
+            assert told is not None
+            assert f'item="{item}"' in told
+
+    @lup.promise
+    async def a_subagents_end_is_told_to_their_session(self, by: Testing) -> None:
+        """A subagent's conversation ending, as Claude Code's `SubagentStop` says, is told to their session's own agent at their next hook, as lup's word that they ended, and isn't news to the operator."""
+        named = by.any(Named).name
+        subagent: dict[str, JsonValue] = {"agent_id": "a1b2c3", "agent_type": "explore"}
+        async with machined(by) as machine:
+            session = await machine.begun(named)
+            await machine.hooked(session, "UserPromptSubmit", {"prompt": "start"})
+            await machine.hooked(session, "SubagentStart", subagent)
+            before = await machine.inboxed()
+            ended = await machine.hooked(
+                session,
+                "SubagentStop",
+                {**subagent, "last_assistant_message": "found it"},
+            )
+            assert isinstance(ended, Accepted), ended
+            told = spoken(
+                await machine.hooked(session, "UserPromptSubmit", {"prompt": "go on"})
+            ).told
+            assert told is not None
+            assert 'kind="inbox:agent-end"' in told
+            after = await machine.inboxed()
+            [words] = [each for each in after.new if each not in before.new]
+            assert f"@{words}" in told
 
     @lup.promise
     async def a_turns_last_words_are_kept_as_its_end(self, by: Testing) -> None:

@@ -96,9 +96,10 @@ class AskSaid(Model):
     decisions: list[Decision] = []
     thread: str | None = None
     """The concern it lands in. Left out, the one they work in."""
-    wait: bool = True
-    """Hold the call until the operator answers, and return their answer;
-    false, it returns at once, and their answer reaches you at a later call."""
+    wait: bool = False
+    """Hold the call until the operator answers, or other news of theirs
+    reaches you, and return it; left out, it returns at once, and their answer
+    reaches you at a later call, or through `wait_inbox`."""
 
 
 class Asked(Model):
@@ -107,20 +108,24 @@ class Asked(Model):
     number: Cited
 
 
-class Awaiting(Model):
-    """A question an agent waits on the operator's answer to, and how long they wait at most."""
+class WaitSaid(Model):
+    """What an agent waits on, and how long at most."""
 
-    question: Cited
-    within: timedelta = timedelta(days=7)
-    """How long the call holds before it says the question isn't answered
-    yet: longer than a runtime holds a call, so the runtime's own limit is the
-    one met."""
+    on: list[str] = []
+    """What to wait on, each cited as `@` cites it: an item (`@12`), a concern
+    by its number or its name, an agent by their name. The call returns at
+    the first of them answered, saying which still wait. Left empty, it
+    returns at anything told you."""
+    within: timedelta | None = None
+    """How long it may hold, as an ISO 8601 duration such as `PT10M`, after
+    which it returns saying nothing came. Left out, until something comes."""
 
 
 class Awaited(Model):
-    """What came of waiting on a question: whether something settled it, and what, as its asker reads it."""
+    """What came of a wait: whether what it waited on came, and, as the agent reads it, what answered each, which still wait, and everything else told them."""
 
     settled: bool
+    """Whether something it waited on came, rather than `within` passing."""
     text: str
 
 
@@ -490,6 +495,35 @@ class ToldItem(Model):
     text: str
     on: On | None = None
     """What it's on, where it's on something."""
+
+    def said(self) -> str:
+        r"""Return it as it's told, a tag saying whose it is and what it's on: before its words, the passage picked out, or how what it's on whole begins.
+
+        >>> print(ToldItem(number=12, by="operator", kind="message", text="Go on.").said())
+        <item item="12" from="operator" kind="message">
+        Go on.
+        </item>
+        >>> on = On(item=7, part=3, quote="safer")
+        >>> print(ToldItem(number=12, by="operator", kind="comment", text="Why?", on=on).said())
+        <item item="12" from="operator" kind="comment" on="7.3">
+        <quote>safer</quote>
+        Why?
+        </item>
+        """
+        on = self.on or On()
+        quote = [] if on.quote is None else [f"<quote>{on.quote}</quote>"]
+        opening = [] if on.opening is None else [f"<opening>{on.opening}</opening>"]
+        return "\n".join([self.tag(), *quote, *opening, self.text, "</item>"])
+
+    def tag(self) -> str:
+        """Return the tag it opens with as it's told: its number, whose it is, its kind, and what it's on.
+
+        >>> ToldItem(number=12, by=None, kind="outcome", text="", on=On(item=7)).tag()
+        '<item item="12" from="lup" kind="outcome" on="7">'
+        """
+        named = None if self.on is None else self.on.named()
+        on = "" if named is None else f' on="{named}"'
+        return f'<item item="{self.number}" from="{self.by or "lup"}" kind="{self.kind}"{on}>'
 
 
 class Told(Model):

@@ -8,12 +8,12 @@ stays until an item newer than the newest it cleared, and an agent's "done"
 until an item newer than the newest they said it after.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import accumulate, groupby
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from lup.inbox.parts import (
     ItemPart,
@@ -27,6 +27,7 @@ from lup.inbox.parts import (
 )
 from lup.inbox.records import (
     NO_AGENT,
+    AgentEnd,
     AgentRecord,
     Answer,
     Answers,
@@ -61,6 +62,7 @@ from lup.inbox.records import (
     WorksIn,
 )
 from lup.inbox.said import (
+    Awaited,
     Comments,
     ConcernSaid,
     Inboxed,
@@ -69,6 +71,7 @@ from lup.inbox.said import (
     Placed,
     SaidItem,
     Telling,
+    ToldItem,
 )
 from lup.shell.blocks import lines
 from lup.store.database import Database
@@ -82,6 +85,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from pydantic import JsonValue
+
+
+DURATION = TypeAdapter(timedelta)
+"""How a wait's `within` is said back: an ISO 8601 duration, as it's given."""
 
 
 class InboxError(StoreError):
@@ -105,6 +112,22 @@ class Standing(Model):
     def waits(self) -> bool:
         """Say whether it waits on the operator: its agent says it's done, and the operator hasn't cleared or declined it since."""
         return self.done is not None and not self.cleared and self.declined is None
+
+
+class Come(Model):
+    """What came of one thing an agent waits on: what answers it, and what else was said of it, each a line."""
+
+    cited: str
+    """The thing waited on, as `@` cites it."""
+    items: list[Item] = []
+    """The items answering it, oldest first."""
+    lines: list[str] = []
+    """What came of it beyond those items, each a line: its withdrawal, its
+    clearing, an agent's end, a concern's done."""
+
+    def came(self) -> bool:
+        """Say whether anything came of it."""
+        return bool(self.items or self.lines)
 
 
 class Inbox(Model, arbitrary_types_allowed=True):
@@ -263,12 +286,49 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return bool(marks) and isinstance(marks[-1], Ended)
 
     def end(self, agent: AgentRecord) -> None:
-        """Say `agent` ended: what they held reads as in `No agent` until they start again."""
+        """Say `agent` ended: what they held reads as in `No agent` until they start again, and whoever spawned them is told, with where their last words are."""
         self.edge(Ended, agent, None, None)
+        spawner = self.spawner(agent)
+        if spawner is None:
+            return
+        words = [
+            each
+            for each in self.database.nodes(self.repository, TurnEnd)
+            if each.by == agent.key
+        ]
+        ends = [
+            each
+            for each in self.database.nodes(self.repository, AgentEnd)
+            if each.agent == agent.key
+        ]
+        last = (
+            words[-1] if words and (not ends or words[-1].key > ends[-1].key) else None
+        )
+        said = "" if last is None else f" Their last words are @{last.number}."
+        self.database.kept(
+            AgentEnd(
+                repository=self.repository,
+                by=None,
+                at=self.now(),
+                to=[spawner.key],
+                text=f"{self.called(agent)} ended.{said}",
+                agent=agent.key,
+            )
+        )
 
     def start(self, agent: AgentRecord) -> None:
-        """Say `agent` started again: what they held is theirs again."""
-        self.edge(Started, agent, None, None)
+        """Say `agent` started again, where they'd ended: what they held is theirs again."""
+        if self.ended(agent):
+            self.edge(Started, agent, None, None)
+
+    def spawner(self, agent: AgentRecord) -> AgentRecord | None:
+        """Return the agent who spawned `agent`, where lup knows it: the agent they're under, else, for a subagent, their session's own conversation; none for a session no agent started."""
+        above = self.under(agent)
+        if isinstance(above, AgentRecord):
+            return above
+        if agent.id == agent.session:
+            return None
+        return next((each for each in self.agents() if each.id == agent.session), None)
 
     def under(self, node: Node) -> Node | None:
         """Return what `node` is under, its latest `Under`; none where it's at the top."""
@@ -1019,43 +1079,6 @@ class Inbox(Model, arbitrary_types_allowed=True):
             update={"quote": passage} if picked else {"opening": opening(begins)}
         )
 
-    def settled_by(self, question: Item) -> list[Item] | None:
-        """Return what answers `question`, oldest first, where something does; none where nothing does yet. Withdrawn, it's settled with nothing to say."""
-        answers = self.answered_by(question)
-        withdrawn = any(
-            isinstance(edge, Withdrawn)
-            for edge in self.database.drawn_to(question.key, Edge)
-        )
-        return answers if answers or withdrawn else None
-
-    def answer_said(self, question: Item, answers: list[Item]) -> str:
-        """Say what answers `question`, as its asker reads it: each answer's rulings and words, each comment's words; that it was withdrawn where nothing answers it."""
-
-        def said(answer: Item) -> str:
-            match answer:
-                case Answer():
-                    words = [answer.text] if answer.text else []
-                    return "\n".join(
-                        [
-                            f"The operator answered @{question.number} (@{answer.number}):",
-                            *answer.beyond(),
-                            *words,
-                        ]
-                    )
-                case _:
-                    on = self.on(answer)
-                    named = None if on is None else on.named()
-                    quote = None if on is None else on.quote
-                    passage = "" if quote is None else f", on “{quote}”"
-                    return (
-                        f"{self.writer(answer)} on @{named or question.number} "
-                        f"(@{answer.number}){passage}: {answer.text}"
-                    )
-
-        if not answers:
-            return f"@{question.number} is withdrawn."
-        return "\n\n".join(said(each) for each in answers)
-
     def answered_by(self, item: Item) -> list[Item]:
         """Return each item answering `item`, oldest first."""
         keys = [
@@ -1097,11 +1120,11 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
 
     def new_to_operator(self) -> list[Item]:
-        """Return the news the operator hasn't had on their screen, nor cleared, oldest first: each unseen item but words filed in a concern, which mark the concern instead."""
+        """Return the news the operator hasn't had on their screen, nor cleared, oldest first: each unseen item but words filed in a concern, which mark the concern instead, and lup's word of an agent's end, whose last words they have."""
         return [
             each
             for each in self.database.nodes(self.repository, Item)
-            if not isinstance(each, Filed) and self.unseen(each)
+            if not isinstance(each, Filed | AgentEnd) and self.unseen(each)
         ]
 
     def fresh(self, concern: Concern) -> bool:
@@ -1142,6 +1165,186 @@ class Inbox(Model, arbitrary_types_allowed=True):
             untold = self.untold(party)
             self.tell(party, untold)
         return untold
+
+    def wakes(self, item: Item, party: PartyRecord) -> bool:
+        """Say whether `item`, for `party`, wakes them where they're idle: everything does but the end of a subagent of their own session, whose runtime tells them of it already."""
+        if not isinstance(item, AgentEnd):
+            return True
+        ended = self.database.found(item.agent)
+        return not (
+            isinstance(ended, AgentRecord)
+            and isinstance(party, AgentRecord)
+            and ended.session == party.session
+        )
+
+    def told_item(self, item: Item, party: PartyRecord) -> ToldItem:
+        """Return `item` as it's told to `party`: its number, who wrote it, its kind, its words as they're told, and what it's on."""
+        return ToldItem(
+            number=item.number or 0,
+            by=self.writer(item),
+            kind=item.kind,
+            text=self.told_as(item, party),
+            on=self.on(item),
+        )
+
+    # Waiting
+
+    def awaitable(self, cited: str) -> Item | Concern | AgentRecord:
+        """Return what `cited` names, for an agent to wait on: an item, the item a part of it is in, a concern, or an agent; raise `InboxError` where it names another repository's, a party that says nothing to wait on, or nothing."""
+        found = self.cited(cited)
+        node = found.item if isinstance(found, ItemPart) else found
+        if node.repository != self.repository:
+            message = f"no item or concern of {self.repository} is `{cited}`"
+            raise InboxError(message, about=[cited])
+        if not isinstance(node, Item | Concern | AgentRecord):
+            message = (
+                f"`{cited}` is {self.called(node)}, which says nothing to wait on: "
+                "wait on an item, a concern or an agent"
+            )
+            raise InboxError(message, about=[cited])
+        return node
+
+    def latest(self) -> int:
+        """Return the key of the repository's newest item, 0 where it has none: what a wait on a concern reads what's new after."""
+        return max(
+            (each.key for each in self.database.nodes(self.repository, Item)),
+            default=0,
+        )
+
+    def come(
+        self, waiter: AgentRecord, on: Item | Concern | AgentRecord, since: int
+    ) -> Come:
+        """Return what came of `on`, which `waiter` waits on: nothing where nothing has yet.
+
+        An item comes with what answers it (an answer, a comment, a module's
+        outcome), its withdrawal or its clearing, and, sent to an agent, with
+        anything that agent says to its writer after it, or their end. A
+        concern, with another than `waiter` saying it's done, the operator
+        clearing or declining it, or anything another says in it, or on what's
+        in it, after the item keyed `since`. An agent, with anything they say
+        to `waiter` not told them yet, or their end.
+        """
+        match on:
+            case Item():
+                return self.item_come(on)
+            case Concern():
+                return self.concern_come(waiter, on, since)
+            case AgentRecord():
+                return Come(
+                    cited=self.called(on),
+                    items=[each for each in self.untold(waiter) if each.by == on.key],
+                    lines=[f"{self.called(on)} ended."] if self.ended(on) else [],
+                )
+
+    def item_come(self, item: Item) -> Come:
+        """Return what came of `item`: what answers it, its withdrawal or clearing, and, sent to an agent, what they say to its writer after it, or their end."""
+        withdrawn = self.database.drawn_to(item.key, Withdrawn)
+        lines = (
+            [f"@{item.number} is withdrawn: {withdrawn[-1].why}"] if withdrawn else []
+        )
+        if self.is_cleared(item):
+            lines.append(f"The operator cleared @{item.number}.")
+        readers = [
+            found
+            for key in item.to
+            if key != item.by
+            and isinstance(found := self.database.found(key), AgentRecord)
+        ]
+        replies = [
+            each
+            for each in self.database.nodes(self.repository, Item)
+            if each.key > item.key
+            and item.by is not None
+            and item.by in each.to
+            and any(each.by == reader.key for reader in readers)
+        ]
+        lines.extend(
+            f"{self.called(each)} ended." for each in readers if self.ended(each)
+        )
+        items = {each.key: each for each in [*self.answered_by(item), *replies]}
+        return Come(
+            cited=self.called(item),
+            items=[items[key] for key in sorted(items)],
+            lines=lines,
+        )
+
+    def concern_come(self, waiter: AgentRecord, concern: Concern, since: int) -> Come:
+        """Return what came of `concern` for `waiter`: another saying it's done, the operator clearing or declining it, and what another said in it, or on what's in it, after the item keyed `since`."""
+        cited = self.called(concern)
+        standing = self.standing(concern)
+        done = [
+            each
+            for each in self.database.drawn_to(concern.key, Done)
+            if each.source != waiter.key
+        ]
+        lines = (
+            [f"{self.drawer(done[-1])} says {cited} is done: {standing.done}"]
+            if done and standing.done is not None
+            else []
+        )
+        if standing.cleared:
+            lines.append(f"The operator cleared {cited}.")
+        if standing.declined is not None:
+            lines.append(f"The operator declined {cited}: {standing.declined}")
+        said = self.said_in(concern)
+        answers = [answer for each in said for answer in self.answered_by(each)]
+        items = {
+            each.key: each
+            for each in [*said, *answers]
+            if each.key > since and each.by != waiter.key
+        }
+        return Come(
+            cited=cited, items=[items[key] for key in sorted(items)], lines=lines
+        )
+
+    def drawer(self, edge: Edge) -> str:
+        """Name who drew `edge`, as `@` cites them, or `lup`."""
+        found = None if edge.source is None else self.database.found(edge.source)
+        return "lup" if found is None else self.called(found)
+
+    def woken(
+        self, waiter: AgentRecord, on: list[Item | Concern | AgentRecord], since: int
+    ) -> bool:
+        """Say whether a wait of `waiter`'s on `on` ends: something came of one of them, or, waiting on nothing, anything's for them not told yet; whatever it waits on, the operator's news for them not told yet."""
+        untold = self.untold(waiter)
+        operator = self.operator()
+        if any(each.by == operator.key for each in untold):
+            return True
+        if not on:
+            return bool(untold)
+        return any(self.come(waiter, each, since).came() for each in on)
+
+    def waited(
+        self,
+        waiter: AgentRecord,
+        on: list[Item | Concern | AgentRecord],
+        since: int,
+        within: timedelta | None = None,
+    ) -> Awaited:
+        """Return what `waiter`'s wait on `on` says, as they read it: what came of each, which still wait, and everything else for them, each item whole, saying `within` passed where it's given. What it tells them is told, once."""
+        comes = [self.come(waiter, each, since) for each in on]
+        came = [each for each in comes if each.came()]
+        untold = self.taken(waiter)
+        shown = {item.key: item for each in came for item in each.items}
+        rest = [each for each in untold if each.key not in shown]
+
+        def sections() -> Iterator[str]:
+            if within is not None:
+                yield f"Nothing came within {DURATION.dump_python(within, mode='json')}."
+            for each in came:
+                told = [self.told_item(item, waiter).said() for item in each.items]
+                yield "\n\n".join([f"What came of {each.cited}:", *each.lines, *told])
+            still = [each.cited for each in comes if not each.came()]
+            if still:
+                yield f"Still waiting: {', '.join(still)}."
+            if rest:
+                told = [self.told_item(each, waiter).said() for each in rest]
+                yield "\n\n".join(["Also for you:" if on else "For you:", *told])
+
+        return Awaited(
+            settled=bool(came) or (not on and bool(untold)),
+            text="\n\n".join(sections()),
+        )
 
     def inboxed(self) -> Inboxed:
         """Read the repository's inbox as data: where each concern stands, what waits on the operator, what's new to them, what's been told, and the operator's comments."""

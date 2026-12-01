@@ -35,7 +35,7 @@ from lup.hosting.carrying import Carrying, Hearing, Leaving, Naming, SessionRoom
 from lup.hosting.containers import Named
 from lup.hosting.projects import Locating, Projects, Telling
 from lup.inbox.part import Inboxes
-from lup.inbox.said import Ended, Ending, On, ToldItem, Untelling
+from lup.inbox.said import Ended, Ending, Untelling
 from lup.inbox.said import Naming as Named2
 from lup.rooms.layout import Kept
 from lup.rooms.part import RoomFor, Rooms, WorktreeFor
@@ -44,8 +44,8 @@ from lup.runtimes.known import named
 from lup.runtimes.runtime import Answer, Begin, Spoken, Stamp
 from lup.sessions.events import (
     CallFinished,
-    CallStarting,
     ConversationEnded,
+    ConversationStarted,
     Happened,
     SessionEnded,
     SessionStarted,
@@ -165,37 +165,6 @@ class SessionFinished(Done):
 
     line: ClassVar[str] = "ended {name}"
     name: str
-
-
-def said(item: ToldItem) -> str:
-    r"""Return an item told to an agent, as a tag saying whose it is and what it's on: before its words, the passage picked out, or how what it's on whole begins.
-
-    >>> said(ToldItem(number=12, by="operator", kind="message", text="Go on."))
-    '<item item="12" from="operator" kind="message">\nGo on.\n</item>'
-    >>> on = On(item=7, part=3, quote="safer")
-    >>> print(said(ToldItem(number=12, by="operator", kind="comment", text="Why?", on=on)))
-    <item item="12" from="operator" kind="comment" on="7.3">
-    <quote>safer</quote>
-    Why?
-    </item>
-    """
-    on = item.on or On()
-    quote = [] if on.quote is None else [f"<quote>{on.quote}</quote>"]
-    opening = [] if on.opening is None else [f"<opening>{on.opening}</opening>"]
-    return "\n".join([tag(item), *quote, *opening, item.text, "</item>"])
-
-
-def tag(item: ToldItem) -> str:
-    """Return the tag an item told to an agent opens with: its number, whose it is, its kind, and what it's on.
-
-    >>> tag(ToldItem(number=12, by=None, kind="outcome", text="", on=On(item=7)))
-    '<item item="12" from="lup" kind="outcome" on="7">'
-    """
-    named = None if item.on is None else item.on.named()
-    on = "" if named is None else f' on="{named}"'
-    return (
-        f'<item item="{item.number}" from="{item.by or "lup"}" kind="{item.kind}"{on}>'
-    )
 
 
 class Held(Part, machine=True, shared=True):
@@ -461,6 +430,11 @@ class Held(Part, machine=True, shared=True):
     async def hooked(self, given: Hooked, by: Agent) -> Spoken:
         """Answer one of a session's hooks, as its runtime ran it in the room: read as lup's event, the agent told what waits for them, a subagent's call to lup's own tools stamped with their conversation.
 
+        What waits is told at a session's or a turn's start and at a call's
+        end, never at a call's start: told there, it would reach the model
+        only as the call returns, and a call waiting on the inbox would hold
+        on news its own start had taken.
+
         Raise `RefusedError` where the session isn't one lup started, or its
         runtime doesn't read the payload as one of the hook's.
         """
@@ -477,13 +451,14 @@ class Held(Part, machine=True, shared=True):
             raise RefusedError(message) from wrong
         self.heard(session, heard.event)
         await self.kept_words(session, heard.event)
+        await self.kept_conversation(session, heard.event)
         stamp = (
             Stamp(conversation=heard.conversation)
             if heard.ours and heard.conversation is not None
             else None
         )
         match heard.event:
-            case TurnStarted() | CallStarting() | CallFinished() | SessionStarted():
+            case TurnStarted() | CallFinished() | SessionStarted():
                 waiting = await self.telling(session, heard.event.agent)
             case _:
                 waiting = ""
@@ -516,14 +491,28 @@ class Held(Part, machine=True, shared=True):
             case _:
                 pass
 
+    async def kept_conversation(self, session: Session, event: Happened | None) -> None:
+        """Say in the inbox that a subagent's conversation ended, told to whoever spawned them, or started again."""
+        match event:
+            case ConversationEnded(agent=agent):
+                await Inboxes.agent_ended(
+                    Ending(repository=session.repository, agent=agent)
+                )
+            case ConversationStarted(agent=agent):
+                await Inboxes.agent_started(
+                    Ending(repository=session.repository, agent=agent)
+                )
+            case _:
+                pass
+
     async def telling(self, session: Session, agent: Agent) -> str:
         """Return what waits for `agent`, told them once: each item whole, or, where they're more than a hook tells at once, each named, for `inbox` to read whole."""
         told = await Inboxes.told(Ending(repository=session.repository, agent=agent))
-        whole = "\n\n".join(said(each) for each in told.items)
+        whole = "\n\n".join(each.said() for each in told.items)
         if len(whole) <= self.module.telling:
             return whole
         return "\n".join(
-            f"{tag(each)}{len(each.text)} characters, read whole with `inbox` and number {each.number}</item>"
+            f"{each.tag()}{len(each.text)} characters, read whole with `inbox` and number {each.number}</item>"
             for each in told.items
         )
 
@@ -608,7 +597,7 @@ class Held(Part, machine=True, shared=True):
         )
         if not told.items:
             return
-        text = "\n\n".join(said(each) for each in told.items)
+        text = "\n\n".join(each.said() for each in told.items)
         await self.ordered(
             session.session,
             Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),

@@ -249,6 +249,17 @@ class TurnEnd(Item):
     kind: str = "inbox:turn-end"
 
 
+class AgentEnd(Item):
+    """lup's word to an agent that one they spawned has ended: what a wait on them, or on anything, returns at.
+
+    Never news to the operator, who has the ended agent's last words already.
+    """
+
+    kind: str = "inbox:agent-end"
+    agent: int
+    """The key of the agent who ended."""
+
+
 class Outcome(Item):
     """What came of an item of a module's own kind, said for the operator's act, as the module says it: told to whoever wrote the item, and answering it."""
 
@@ -396,6 +407,7 @@ NODES: list[type[Node]] = [
     Blocked,
     Stopped,
     TurnEnd,
+    AgentEnd,
     Outcome,
     Comment,
 ]
