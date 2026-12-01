@@ -11,6 +11,7 @@ for the agent calling (`README.md` here, *Tools and acts*).
 
 import asyncio
 from contextlib import contextmanager
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from pydantic import Field
@@ -39,7 +40,6 @@ from lup.inbox.said import (
     Asked,
     AskSaid,
     Awaited,
-    Awaiting,
     Citing,
     Clearing,
     CommentKept,
@@ -77,11 +77,11 @@ from lup.inbox.said import (
     Since,
     Spoken,
     Told,
-    ToldItem,
     Untelling,
     Untold,
     Utterance,
     Uttered,
+    WaitSaid,
     WithdrawSaid,
 )
 from lup.inbox.views import OfferedOn, Shows
@@ -117,6 +117,10 @@ class Inboxes(Part, approved=True, shared=True):
     """Every repository's inbox as data, as last read: read again only once the database has taken a write since."""
     state_at: int = -1
     """How many writes the database had taken when `state` was read."""
+    longest: timedelta = timedelta(days=7)
+    """How long a wait holds where it says no `within`, before it says nothing
+    came: shorter than a runtime holds a call to lup's tools (24 days), so the
+    call answers rather than the runtime giving up on it."""
 
     def opened(self) -> Database:
         """Return the database the inbox is kept in, opening it the first time: before anything else of the part runs, whatever order its start and its first call come in."""
@@ -259,32 +263,26 @@ class Inboxes(Part, approved=True, shared=True):
         return Asked(number=question.number or 0)
 
     @lup.service
-    async def awaited(self, given: Spoken[Awaiting], by: Codebase) -> Awaited:
-        """Hold until something settles an agent's question, the operator's answer or comment, or its withdrawal, at most `within`, and say what: what a held `ask` returns, told to the agent here rather than again at their next call.
+    async def waited(self, given: Spoken[WaitSaid], by: Codebase) -> Awaited:
+        """Hold until something an agent waits on comes, or, waiting on nothing, anything's for them, at most `within`, and say what: what came of each, which still wait, and everything else for them, told here rather than again at their next call.
 
-        Raise `RefusedError` where it isn't a question of the agent's.
+        The operator's news for them ends it, whatever it waits on. Raise
+        `RefusedError` where what it cites isn't an item, a concern or an agent
+        of the repository.
         """
         inbox = self.inbox(by.repository)
         agent = inbox.agent(given.agent)
         with refusing():
-            question = inbox.item(str(given.said.question))
-        if not isinstance(question, Question) or question.by != agent.key:
-            message = f"@{given.said.question} isn't a question of yours"
-            raise RefusedError(message, about=[str(given.said.question)])
+            on = [inbox.awaitable(each) for each in given.said.on]
+        since = inbox.latest()
+        within = given.said.within or self.longest
         try:
-            async with asyncio.timeout(given.said.within.total_seconds()):
-                while (answers := inbox.settled_by(question)) is None:
+            async with asyncio.timeout(within.total_seconds()):
+                while not inbox.woken(agent, on, since):
                     await self.change().wait()
         except TimeoutError:
-            return Awaited(
-                settled=False,
-                text=(
-                    f"@{question.number} isn't answered yet: the operator's answer "
-                    "reaches you at a later call."
-                ),
-            )
-        inbox.tell(agent, [each for each in answers if not inbox.told(agent, each)])
-        return Awaited(settled=True, text=inbox.answer_said(question, answers))
+            return inbox.waited(agent, on, since, within=within)
+        return inbox.waited(agent, on, since)
 
     @lup.service
     async def spoke(self, given: Spoken[Uttered], by: Codebase) -> str:
@@ -365,27 +363,19 @@ class Inboxes(Part, approved=True, shared=True):
         del by
         inbox = self.inbox(given.repository)
         agent = inbox.agent(given.agent)
-        items = inbox.taken(agent)
-        return Told(
-            items=[
-                ToldItem(
-                    number=each.number or 0,
-                    by=inbox.writer(each),
-                    kind=each.kind,
-                    text=inbox.told_as(each, agent),
-                    on=inbox.on(each),
-                )
-                for each in items
-            ]
-        )
+        return Told(items=[inbox.told_item(each, agent) for each in inbox.taken(agent)])
 
     @lup.service
     async def untold(self, given: Untelling, by: Machine) -> Untold:
-        """List each agent of a repository who has something not yet told them: whom a session wakes, or starts again."""
+        """List each agent of a repository who has something not yet told them that wakes them: whom a session wakes, or starts again."""
         del by
         inbox = self.inbox(given.repository)
         return Untold(
-            agents=[each.caller() for each in inbox.agents() if inbox.untold(each)]
+            agents=[
+                each.caller()
+                for each in inbox.agents()
+                if any(inbox.wakes(item, each) for item in inbox.untold(each))
+            ]
         )
 
     @lup.service
@@ -732,20 +722,36 @@ class Speaking(Part):
     async def ask(self, said: AskSaid, by: Agent) -> str:
         """Ask the operator, with numbered decisions.
 
-        Each decision with your lean; or a question answered in words. The call
-        holds until they answer, and returns their answer, so you don't build
-        on your leans before they've said; with `wait` false, it returns at
-        once, and their answer reaches you at a later call.
+        Each decision with your lean; or a question answered in words. It
+        returns at once, and their answer reaches you at a later call, or
+        through `wait_inbox`: go on with what doesn't need them meanwhile. With
+        `wait`, it holds until they answer, or until other news of theirs
+        reaches you, and returns it. Waiting on them is fine: wait whenever
+        nothing useful can go on without their answer.
         """
         asked = await Inboxes.ask(Spoken(agent=by, said=said))
         if not said.wait:
             return (
                 f"Your question is @{asked.number}, waiting on the operator: their "
-                "answer reaches you at a later call."
+                "answer reaches you at a later call, or through `wait_inbox`."
             )
-        awaited = await Inboxes.awaited(
-            Spoken(agent=by, said=Awaiting(question=asked.number))
+        awaited = await Inboxes.waited(
+            Spoken(agent=by, said=WaitSaid(on=[str(asked.number)]))
         )
+        return awaited.text
+
+    @lup.tool
+    async def wait_inbox(self, said: WaitSaid, by: Agent) -> str:
+        """Wait until something reaches you.
+
+        With `on`, until the first of what it cites comes: an item answered, a
+        concern said done or spoken in, an agent writing to you or ending; it
+        says which still wait. Without, until anything is for you, a subagent
+        of yours ending among it. The operator's news ends it whatever it
+        waits on. It returns everything for you not told yet, each whole, told
+        once. `within` returns after a time, saying nothing came.
+        """
+        awaited = await Inboxes.waited(Spoken(agent=by, said=said))
         return awaited.text
 
     @lup.tool
