@@ -205,8 +205,9 @@ class Carrying(Part, machine=True, shared=True):
     plans: dict[str, Plan] = {}
     """Each project's plan, by its repository."""
     hosted: Plan = Field(default_factory=Plan)
-    """The machine's own parts' plan, which every caller is offered beside
-    its project's: set where the machine's parts run."""
+    """The home repository's plan, its parts narrowed to those the machine
+    runs, which every caller is offered beside its project's, its modules and
+    looks among it: set where the machine's parts run."""
     placements: list[Placement] = []
     machinewide: list[Placement] = []
     """Each container running a part one for the whole machine that doesn't
@@ -497,24 +498,30 @@ class Carrying(Part, machine=True, shared=True):
         """Say what a caller asking on a socket may call: who they are, from the directory it came in on, and their project's plan, the machine's own parts' beside it.
 
         A project's parts that the machine runs are the machine's, offered
-        once, as the machine's. Raise `RefusedError` where the directory is no
-        container's, no session's room nor the operator's.
+        once, as the machine's. The modules and the looks of both are
+        offered, the project's first, so a verb either declares reaches the
+        command offered under it, and help names each module. Raise
+        `RefusedError` where the directory is no container's, no session's
+        room nor the operator's.
         """
         del by
         vouched = self.vouched(visiting.directory, visiting.repository)
         repository = vouched.repository
-        own = None if repository is None else self.plans.get(repository)
+        own = Plan() if repository is None else self.plans.get(repository, Plan())
         parts = [
-            each
-            for each in ([] if own is None else own.parts)
-            if not (each.holds.machine or each.holds.shared)
+            each for each in own.parts if not (each.holds.machine or each.holds.shared)
         ]
-        tools = [] if own is None else own.tools
+        named = [each.name for each in own.modules]
         return Offer(
             by=vouched.by,
             plan=Plan(
+                modules=[
+                    *own.modules,
+                    *(each for each in self.hosted.modules if each.name not in named),
+                ],
                 parts=[*parts, *self.hosted.parts],
-                tools=[*tools, *self.hosted.tools],
+                tools=[*own.tools, *self.hosted.tools],
+                looks=own.looks.beside(self.hosted.looks),
             ),
         )
 

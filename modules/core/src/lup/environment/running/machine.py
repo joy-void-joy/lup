@@ -52,7 +52,6 @@ from lup.hosting.carrying import (
 )
 from lup.hosting.containers import Clearing, ContainerError, imported
 from lup.hosting.projects import Resumed, Resuming, Shared, Sharing
-from lup.running.plan import Plan
 from lup.running.wire import (
     Answered,
     Asking,
@@ -298,7 +297,7 @@ async def hosted(host: Host, runs: Runs | None, *, limit: int = 16 * 2**20) -> N
         for each in hosting.parts
         if (each.holds.machine or each.holds.shared) and each.named() not in unrun
     ]
-    carrying.hosted = Plan(parts=machine, tools=hosting.tools)
+    carrying.hosted = hosting.model_copy(update={"parts": machine})
     dashboard: Served | None = None
     try:
         dashboard = await started(

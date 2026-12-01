@@ -61,6 +61,10 @@ class Planned(Model):
     """Commands of the operator's that `lup` answers where it's typed."""
     commands: list[str] = []
     """Commands of the operator's carried to where the part runs."""
+    verbs: list[str] = []
+    """Commands of the operator's and an agent's carried to where the part
+    runs, each offered under a verb of its own name, which its module
+    declares."""
 
     def plan(self) -> JsonValue:
         """Return it as a plan says it, as JSON: promises read lup's plan only through what crosses."""
@@ -77,6 +81,15 @@ class Planned(Model):
             *(
                 {"door": "command", "name": name, "parties": ["Operator"]}
                 for name in self.commands
+            ),
+            *(
+                {
+                    "door": "command",
+                    "name": name,
+                    "parties": ["Operator", "Agent"],
+                    "verb": name,
+                }
+                for name in self.verbs
             ),
         ]
         return {
@@ -96,12 +109,22 @@ class Planned(Model):
 
 
 def plan_of(*parts: Planned) -> JsonValue:
-    """Return a project's plan holding `parts`, as JSON."""
+    """Return a project's plan holding `parts`, as JSON: their modules, each by its name, declaring each verb their commands are offered under."""
     return {
         "format": 1,
+        "modules": [
+            {"name": name} for name in dict.fromkeys(each.module for each in parts)
+        ],
         "parts": [each.plan() for each in parts],
         "tools": [],
         "files": [],
+        "looks": {
+            "verbs": [
+                {"module": each.module, "kind": {"name": verb, "says": f"{verb} it."}}
+                for each in parts
+                for verb in each.verbs
+            ]
+        },
     }
 
 
@@ -1304,6 +1327,34 @@ class ProjectsPromises(Part):
             "offered", {"directory": "/srv/elsewhere"}, Machine()
         )
         assert isinstance(stranger, Refused)
+
+    @lup.promise
+    async def a_room_is_offered_the_verbs_its_project_declares(
+        self, by: Testing
+    ) -> None:
+        """A session's room asking what it may call is offered the verbs its project's modules declare, and those modules, so `lup <verb>` typed there reaches the command offered under it, as `lup check` does, and help names each module."""
+        started = await by.started(
+            lup.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        plan = plan_of(Planned(module="notes", part="Notes", verbs=["pin"]))
+        await placed(started, "harmon", plan, ["notes.Notes"])
+        made = await started.serve("directory", {"container": "room"}, Machine())
+        assert isinstance(made, Accepted)
+        room: str = json.loads(made.answer())["path"]
+        seating: JsonValue = {
+            "repository": "harmon",
+            "session": by.any(str),
+            "container": "room",
+            "directory": room,
+        }
+        await started.serve("seated", seating, Machine())
+        offered = await started.serve("offered", {"directory": room}, Machine())
+        assert isinstance(offered, Accepted)
+        offer = json.loads(offered.answer())["plan"]
+        assert "pin" in [each["kind"]["name"] for each in offer["looks"]["verbs"]]
+        assert "notes" in [each["name"] for each in offer["modules"]]
 
     @lup.promise
     async def a_restart_cuts_no_call(self, by: Testing) -> None:

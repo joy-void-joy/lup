@@ -113,6 +113,39 @@ class Looks(Model):
                 raise ProjectError(message, about=[each.module])
         return looks
 
+    def beside(self, other: Looks) -> Looks:
+        """Return these looks with each kind `other` declares whose name none of these takes, after them: what one project's caller is offered beside the machine's own, two declarations resolved apart.
+
+        A name both take is these looks' alone, since the command line types
+        one command per verb and draws one style per tone; a letter, which only
+        the page reads, may be taken twice.
+
+        >>> project = Looks(
+        ...     verbs=[Owned(module="core", kind=Verb(name="done", says="Do it."))]
+        ... )
+        >>> machine = Looks(
+        ...     verbs=[
+        ...         Owned(module="core", kind=Verb(name="done", says="Done.")),
+        ...         Owned(module="sessions", kind=Verb(name="interrupt", says="Stop.")),
+        ...     ]
+        ... )
+        >>> [(each.module, each.kind.says) for each in project.beside(machine).verbs]
+        [('core', 'Do it.'), ('sessions', 'Stop.')]
+        """
+
+        def added[K: Tone | FoldKind | MarkKind | Verb](
+            own: list[Owned[K]], theirs: list[Owned[K]]
+        ) -> list[Owned[K]]:
+            taken = [each.kind.name for each in own]
+            return [*own, *(each for each in theirs if each.kind.name not in taken)]
+
+        return Looks(
+            tones=added(self.tones, other.tones),
+            folds=added(self.folds, other.folds),
+            marks=added(self.marks, other.marks),
+            verbs=added(self.verbs, other.verbs),
+        )
+
     def named[K: Tone | FoldKind | MarkKind | Verb](
         self, owned: list[Owned[K]], module: str
     ) -> list[str]:
