@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pydantic import Field
 
-from lup.types import Settings
+from lup.core.types import Settings
 
 
 class GateSettings(Settings):
@@ -12,5 +12,5 @@ class GateSettings(Settings):
 
     xdg_config_home: Path = Field(default_factory=lambda: Path.home() / ".config")
     """The operator's configuration directory, where the machine's layer of the
-    declaration is (`lup.declaration.layout.MachineLayout`), which a pass is
+    declaration is (`lup.core.declaration.layout.MachineLayout`), which a pass is
     keyed on."""

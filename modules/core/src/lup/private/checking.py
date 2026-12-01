@@ -2,8 +2,8 @@
 
 from pydantic import Field
 
-from lup.publishing.events import Line
-from lup.types import Model
+from lup.core.publishing.events import Line
+from lup.core.types import Model
 
 
 class Text(Model):

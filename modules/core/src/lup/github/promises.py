@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 import lup
 from lup import Agent, Codebase, Model, Part
-from lup.testing import (
+from lup.core.testing import (
     Accepted,
     Answering,
     RealGit,
@@ -28,7 +28,7 @@ from lup.testing import (
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from lup.testing import Started
+    from lup.core.testing import Started
 
 GIT = RealGit()
 OWN = "joy-void-joy/harmon"
@@ -42,7 +42,7 @@ SSH = Scripted(
 GUARDED = """
 import lup
 from lup import Modules, Part, Parts, Project, RefusedError
-from lup.publishing.events import Publishing
+from lup.core.publishing.events import Publishing
 
 
 class Guard(Part):

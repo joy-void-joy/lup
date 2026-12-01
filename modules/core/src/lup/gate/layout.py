@@ -8,7 +8,7 @@ run said is read where the branch is reviewed.
 
 from pathlib import Path
 
-from lup.types import Model
+from lup.core.types import Model
 
 
 class GateLayout(Model):

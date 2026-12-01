@@ -15,6 +15,11 @@ from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter, ValidationError
 
+from lup.core.shell.blocks import lines
+from lup.core.store.database import Database
+from lup.core.store.errors import StoreError
+from lup.core.store.records import Edge, Node, named
+from lup.core.types import Model
 from lup.inbox.parts import (
     ItemPart,
     Quoted,
@@ -76,13 +81,8 @@ from lup.inbox.said import (
     Telling,
     ToldItem,
 )
-from lup.shell.blocks import lines
-from lup.store.database import Database
-from lup.store.errors import StoreError
-from lup.store.records import Edge, Node, named
-from lup.types import Model
-lazy from lup.doors.parties import Agent
-lazy from lup.shell.draft import Commenting
+lazy from lup.core.doors.parties import Agent
+lazy from lup.core.shell.draft import Commenting
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

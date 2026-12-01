@@ -11,10 +11,10 @@ from typing import Annotated, ClassVar, Literal
 
 from annotated_types import Ge, Lt
 
-from lup.doors.parties import Agent
-from lup.shell.blocks import Offer, Viewing
-from lup.store.records import Edge, Kinds, Name, Node
-from lup.types import Model
+from lup.core.doors.parties import Agent
+from lup.core.shell.blocks import Offer, Viewing
+from lup.core.store.records import Edge, Kinds, Name, Node
+from lup.core.types import Model
 
 NO_AGENT = "no-agent"
 """The pile where what an ended agent held reads as being, each concern saying who left it."""

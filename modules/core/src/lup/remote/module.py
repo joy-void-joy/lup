@@ -3,9 +3,9 @@
 from fnmatch import fnmatchcase
 from typing import ClassVar, Literal, get_args
 
-from lup.declaration.grammar import Named
-from lup.declaration.module import Module
-from lup.doors.parts import Parts
+from lup.core.declaration.grammar import Named
+from lup.core.declaration.module import Module
+from lup.core.doors.parts import Parts
 from lup.remote.promises import RemotePromises
 from lup.remote.remotes import Remotes
 

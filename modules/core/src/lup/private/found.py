@@ -20,7 +20,7 @@ from functools import reduce
 from itertools import accumulate
 from typing import TYPE_CHECKING, Literal
 
-from lup.types import Model
+from lup.core.types import Model
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

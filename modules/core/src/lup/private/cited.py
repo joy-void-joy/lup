@@ -11,8 +11,8 @@ address's does (`name@1505.example`); nor where the number runs on into a word
 from markdown_it import MarkdownIt
 from markdown_it.rules_inline import StateInline
 
+from lup.core.types import Model
 from lup.private.found import Found, Held
-from lup.types import Model
 
 
 class Placed(Model):

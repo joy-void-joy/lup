@@ -1,17 +1,17 @@
 """What a session's room is given for its git to push and fetch through `remote`: its git configuration, sending each of the repository's remotes through `git-remote-lup`, and that helper, on its `PATH`.
 
 The machine writes both among the session's own files, which the room mounts
-read-only (`lup/rooms/README.md`), as a room starts.
+read-only (`lup/machine/rooms/README.md`), as a room starts.
 """
 
 import asyncio
 import shlex
 from pathlib import Path
 
-from lup.doors.parts import Program
-from lup.programs.git.answers import nul_separated
-from lup.programs.git.running import Git, unconfigured
-from lup.programs.git.stores import Store
+from lup.core.doors.parts import Program
+from lup.core.programs.git.answers import nul_separated
+from lup.core.programs.git.running import Git, unconfigured
+from lup.core.programs.git.stores import Store
 
 
 async def configured(store: Store, file: Path, through: Program | None = None) -> None:
@@ -50,7 +50,7 @@ def launcher(python: Path) -> str:
 
     >>> print(launcher(Path("/srv/lup/bin/python")), end="")
     #!/bin/sh
-    exec /srv/lup/bin/python -I -m lup.environment.remote "$@"
+    exec /srv/lup/bin/python -I -m lup.remote.environment "$@"
     """
-    command = shlex.join([str(python), "-I", "-m", "lup.environment.remote"])
+    command = shlex.join([str(python), "-I", "-m", "lup.remote.environment"])
     return f'#!/bin/sh\nexec {command} "$@"\n'

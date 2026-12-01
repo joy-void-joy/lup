@@ -28,7 +28,7 @@ from lup import (
     Operator,
     Part,
 )
-from lup.testing import (
+from lup.core.testing import (
     Accepted,
     Acting,
     Answering,
@@ -42,13 +42,13 @@ from lup.testing import (
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-    from lup.testing import Started
+    from lup.core.testing import Started
 
 PROJECT = "harmon"
 """The project the promises land on, as it's registered with lup."""
 HOME = """
 from lup import Gate, Modules, Project, Step, Steps
-from lup.hosting.module import Hosting
+from lup.machine.module import Hosting
 
 project = Project(
     modules=Modules.default()

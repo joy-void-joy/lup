@@ -11,13 +11,13 @@ import { Asserted, File, keepsText } from './file';
 const reach = 3;
 
 // What a promise starts, which hears each run of a program it stands in for, and one
-// run as it heard it (`lup.testing`).
-const started = 'lup.testing.harness.Started';
-const programRun = 'lup.testing.harness.ProgramRun';
+// run as it heard it (`lup.core.testing`).
+const started = 'lup.core.testing.harness.Started';
+const programRun = 'lup.core.testing.harness.ProgramRun';
 
-// What a call through a door answers, and why one is refused (`lup.doors`).
-const answers = ['lup.doors.door.Accepted', 'lup.doors.door.Refused'];
-const rejection = 'lup.doors.door.Rejection';
+// What a call through a door answers, and why one is refused (`lup.core.doors`).
+const answers = ['lup.core.doors.door.Accepted', 'lup.core.doors.door.Refused'];
+const rejection = 'lup.core.doors.door.Rejection';
 
 // Calls answering what they're given, or a copy of it: `json.loads(answer)`,
 // `sorted(names)`.

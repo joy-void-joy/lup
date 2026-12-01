@@ -17,10 +17,16 @@ from typing import TYPE_CHECKING
 from pydantic import Field
 
 import lup
-from lup.doors.door import RefusedError
-from lup.doors.events import Stopping
-from lup.doors.parties import Agent, Codebase, Machine, Operator
-from lup.doors.parts import Data, Declared, Part
+from lup.core.doors.door import RefusedError
+from lup.core.doors.events import Stopping
+from lup.core.doors.parties import Agent, Codebase, Machine, Operator
+from lup.core.doors.parts import Data, Declared, Part
+from lup.core.shell.blocks import Blocks
+from lup.core.shell.draft import Commented, Commenting
+from lup.core.shell.kinds import Offerings
+from lup.core.store.database import Database
+from lup.core.store.errors import StoreError
+from lup.core.store.records import Edge, Kinds, Node, Recorded
 from lup.inbox import conversion, views
 from lup.inbox.conversion import Converted
 from lup.inbox.inbox import Inbox, InboxError, first_line
@@ -86,12 +92,6 @@ from lup.inbox.said import (
     WithdrawSaid,
 )
 from lup.inbox.views import OfferedOn, Shows
-from lup.shell.blocks import Blocks
-from lup.shell.draft import Commented, Commenting
-from lup.shell.kinds import Offerings
-from lup.store.database import Database
-from lup.store.errors import StoreError
-from lup.store.records import Edge, Kinds, Node, Recorded
 
 if TYPE_CHECKING:
     from collections.abc import Generator

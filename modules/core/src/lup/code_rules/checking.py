@@ -19,7 +19,7 @@ from lup.code_rules.reports import (
     RuleInfo,
     Span,
 )
-from lup.types import Model
+from lup.core.types import Model
 
 
 class Kept(Model):
