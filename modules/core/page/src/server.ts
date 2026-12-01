@@ -29,10 +29,15 @@ export function remembered(fragment: string, storage: Storage): string {
     return storage.getItem(kept) ?? "";
 }
 
-/** Say why the server closed the page's socket, with the code it closed it with: what the operator does next. */
-export function closed(code: number): string {
+/**
+ * Say why the server closed the page's socket, with the code it closed it with: what the operator does next. A token
+ * the dashboard refuses, one from before the machine made another, is forgotten from `storage`, so the page doesn't say
+ * it again.
+ */
+export function closed(code: number, storage: Storage): string {
     if (code === untokened) {
-        return "This tab holds no token the dashboard takes. Open the dashboard with `lup` in your terminal: it hands the page its token, which every tab on this address then shares.";
+        storage.removeItem(kept);
+        return "This tab holds no token the dashboard takes: open the address `lup` says in your terminal, the token after its `#`, and every tab on that address shares it from then on. An address is the host and port as typed: 127.0.0.1 and localhost are two.";
     }
     return "The dashboard's server closed this page's socket: reload once the machine serves it again.";
 }
@@ -52,18 +57,18 @@ export class Server implements Source {
     #next = 1;
     #open = false;
 
-    /** Open the socket at `url`, say `token`, hand what it's told to `opened` and `refused`, and why it's closed to `lost`. */
+    /** Open the socket at `url`, say `token`, hand what it's told to `opened` and `refused`, and the code it's closed with to `lost`. */
     constructor(
         url: string,
         token: string,
         opened: (told: Opened) => void,
         refused: (told: Unanswered) => void,
-        lost: (why: string) => void,
+        lost: (code: number) => void,
     ) {
         this.#socket = new WebSocket(url);
         this.#socket.addEventListener("close", (event: CloseEvent) => {
             this.#open = false;
-            lost(closed(event.code));
+            lost(event.code);
         });
         this.#socket.addEventListener("open", () => {
             this.#socket.send(JSON.stringify({ kind: "hello", token } satisfies Sent));
