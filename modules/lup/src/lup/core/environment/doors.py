@@ -45,7 +45,7 @@ from lup.core.doors.events import Event, Heeded, Starting, Stopping
 from lup.core.doors.on import OnDoor
 from lup.core.doors.parties import Agent, Codebase, Machine, Operator, Party, said
 from lup.core.doors.parts import Declared, Given, Part, Parts, Runs, SshAgent
-from lup.core.doors.service import ACTING, CARRYING, WITHIN, Carrier, ServiceDoor
+from lup.core.doors.service import CARRYING, DOORWAY, WITHIN, Carrier, ServiceDoor
 from lup.core.doors.tool import ToolDoor, ToolSpec
 from lup.core.shell.view import ViewDoor
 from lup.core.store import layout
@@ -424,6 +424,10 @@ CALLER = ContextVar[Party | None]("caller", default=None)
 """Whose code runs here, where it's a module's: the party a service it calls is
 called by."""
 
+ACTING = ContextVar[type[Part] | None]("acting", default=None)
+"""The part whose method runs here, where one does: whose header says which
+parts' services its code may call (`Part.calls`)."""
+
 
 class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     """What a project's modules serve, each class made once and running: its doors called, and the services its code calls carried to their class.
@@ -548,9 +552,11 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
         carrying = CARRYING.set(self)
         calling = CALLER.set(self.speaking(by))
         acting = ACTING.set(part)
+        through = DOORWAY.set(False)
         try:
             yield
         finally:
+            DOORWAY.reset(through)
             ACTING.reset(acting)
             CALLER.reset(calling)
             CARRYING.reset(carrying)
@@ -711,7 +717,7 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             )
             raise RefusedError(message, about=[name])
         acting = ACTING.get()
-        if acting is not None and not acting.reaches(method):
+        if acting is not None and not DOORWAY.get() and not acting.reaches(method):
             message = (
                 f"`{acting.__name__}` calls `{name}`, of a part its header doesn't "
                 f"say it calls: name that part in `{acting.__name__}`'s `calls=[…]`"

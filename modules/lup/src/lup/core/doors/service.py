@@ -54,8 +54,6 @@ from lup.core.types import Model
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator
 
-    from lup.core.doors.parts import Part
-
 
 class UncarriedError(LupError):
     """A service was called where nothing carries its call: outside lup, where no class of it runs."""
@@ -85,20 +83,20 @@ WITHIN = ContextVar[str | None]("within", default=None)
 """The project whose part a service call made here goes to, as `within`
 names it; none where the call names none."""
 
-ACTING = ContextVar["type[Part] | None"]("acting", default=None)
-"""The part whose method runs here, where one does: whose header says which
-parts' services its code may call (`Part.calls`); none outside a part's
-method, and inside a door of lup's calling a part for it (`doorway`)."""
+DOORWAY = ContextVar[bool]("doorway", default=False)
+"""Whether a service call made here is a door of lup's calling a part for
+whichever part's code called the door (`doorway`), rather than that part's
+code's own call, which its header names (`Part.calls`)."""
 
 
 @contextmanager
 def doorway() -> Generator[None]:
     """Make each service call inside one a door of lup's makes for whichever part's code called the door, as `lup.store` calls the store's part: no part's header (`calls=[…]`) is asked of it, since the part called the door, not the part behind it."""
-    acting = ACTING.set(None)
+    through = DOORWAY.set(True)
     try:
         yield
     finally:
-        ACTING.reset(acting)
+        DOORWAY.reset(through)
 
 
 @contextmanager
