@@ -356,7 +356,11 @@ def item_blocks(
     )
     first = next(iter(item.words().strip().splitlines()), "") if nested else ""
     # How long it's waited on the operator, where it waits; else how long ago it came.
-    ticking = Ticking(since=item.at, said="waiting {}" if waits else "{} ago")
+    ticking = (
+        Ticking(since=item.at, before="waiting ")
+        if waits
+        else Ticking(since=item.at, after=" ago")
+    )
     return [
         Fold(
             id=f"item-{item.number}",

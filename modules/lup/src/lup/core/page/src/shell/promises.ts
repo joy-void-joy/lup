@@ -563,7 +563,7 @@ scenario("A span that ticks says, when it's drawn, the time since its moment in 
     const seconds = by.any(fc.integer({ min: 0, max: 30 * 86400 }));
     const first = by.any(fc.constantFrom(null, "just in"));
     const [size, unit] = ([[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]] as const).find(([each]) => seconds >= each) ?? [1, "s"];
-    const said = ticked({ since: new Date(since).toISOString(), said: "waiting {}", first }, since + seconds * 1000);
+    const said = ticked({ since: new Date(since).toISOString(), before: "waiting ", after: "", first }, since + seconds * 1000);
     expect(said).toBe(seconds < 60 && first !== null ? first : `waiting ${Math.floor(seconds / size)}${unit}`);
 });
 
