@@ -8,8 +8,8 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { expect, test } from "vitest";
 
-import type { Block, Blocks, Fold, Line, Markdown, Offer, Viewing } from "../generated/read";
-import { every, foldKind, nodeAt, offsetOf, section, textOf, type Node } from "../document/tree";
+import type { Block, Blocks, Diff, Fold, Line, Markdown, Offer, Viewing } from "../generated/read";
+import { every, foldKind, nodeAt, offsetOf, ownLines, section, textOf, type Node } from "../document/tree";
 import { blocks, fold } from "../testing/blocks";
 import { press } from "../testing/keys";
 import { Memory, looks } from "../testing/memory";
@@ -411,8 +411,9 @@ scenario("Moving in the outline takes the document to that fold, and the documen
         expect(opened.foldAt()?.key).toBe(chosen.block.id);
         await press(opened, ["G"]);
         const marked = nodeAt(outline.document.root, outline.view.state.selection.main.head);
+        // The innermost fold holding the cursor that the outline shows: a note, or a file.
         let around = opened.foldAt();
-        while (around !== null && !(around.block?.block === "fold" && around.block.kind === "note")) {
+        while (around !== null && opened.kinds.folds.get(foldKind(around) ?? "")?.outlined !== true) {
             around = around.parent;
         }
         expect(marked.block?.id).toBe(around?.key ?? marked.block?.id);
@@ -1292,7 +1293,7 @@ scenario("Once Space is pressed the line of keys lists each key that may follow 
 });
 
 /** A file's change, of path `path`, from `before` to `after`, closed under its header. */
-function diffOf(path: string, before: string, after: string): Block {
+function diffOf(path: string, before: string, after: string): Diff {
     return {
         block: "diff",
         id: path,
@@ -1308,8 +1309,9 @@ function diffOf(path: string, before: string, after: string): Block {
         after: { kind: "text", text: after },
         says: [],
         marks: [],
+        context: 3,
         open: false,
-    } as Block;
+    };
 }
 
 scenario("A file's added and removed lines are drawn as such, and ]f and ]c go to the next file and the next change, ]c opening the file", async (by) => {
@@ -1330,6 +1332,47 @@ scenario("A file's added and removed lines are drawn as such, and ]f and ]c go t
         expect(drawn).toEqual(["-old", "+new"]);
         await press(opened, ["]", "c"]);
         expect(nodeAt(opened.document.root, opened.view.state.selection.main.head).key).toBe("root/b.py");
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("A change's unchanged lines farther than its context from what changed fold away closed, as unchanged lines; one opened, a comment written under a line in it quotes the file's line, and stays under it as the change moves", async (by) => {
+    const changed = by.any(fc.integer({ min: 8, max: 12 }));
+    const lines = Array.from({ length: 20 }, (_, at) => `l${at + 1}`);
+    const text = (each: readonly string[]): string => each.map((line) => `${line}\n`).join("");
+    const file: Diff = { ...diffOf("a.py", text(lines), text(lines.map((line, at) => (at + 1 === changed ? "changed" : line)))), open: true };
+    const { shell: opened, memory, parent } = shellOn([file]);
+    try {
+        const runs = (): Node[] => every(opened.document.root).filter((node) => node.kind === "lines");
+        // Three lines either side of the line removed and the one put in its place show; the rest fold.
+        expect(runs().map((node) => [node.head[0], node.head.length, opened.isOpen(node)])).toEqual([
+            ["l1", changed - 4, false],
+            [`l${changed + 4}`, 17 - changed, false],
+        ]);
+        const first = runs()[0];
+        expect(first === undefined ? [] : opened.state().closed).toContain(first?.key);
+        opened.go(offsetOf(first ?? opened.document.root));
+        await press(opened, ["z", "a"]);
+        expect(first === undefined ? false : opened.isOpen(first)).toBe(true);
+        const block = opened.document.node("root/a.py") ?? opened.document.root;
+        // The file's own lines count its header first, then each of its rows: l3 is its fourth.
+        opened.go(ownLines(block)[3]?.from ?? 0);
+        await press(opened, ["o", "w", "h", "y", "<Esc>"]);
+        expect(memory.draft.comments.map((each) => [each.on.block, each.on.line, each.on.lines])).toEqual([["a.py", 3, ["l3"]]]);
+        const under = (): string | undefined => {
+            const node = every(opened.document.root).find((each) => each.kind === "comment");
+            const start = node === undefined ? 0 : offsetOf(node);
+            return opened.view.state.doc.sliceString(0, Math.max(start - 1, 0)).split("\n").at(-1);
+        };
+        expect(under()).toBe("l3");
+        // The change moves next to it: l3 shows among the lines around it, its comment under it.
+        memory.set(root, answer([{ ...file, after: { kind: "text", text: text(lines.map((line, at) => (at === 1 ? "moved" : line))) } }]));
+        await press(opened, []);
+        expect(runs().every((node) => !node.head.includes("l3"))).toBe(true);
+        expect(under()).toBe("l3");
+        expect(memory.draft.comments.map((each) => each.words)).toEqual(["why"]);
     } finally {
         opened.destroy();
         parent.remove();
