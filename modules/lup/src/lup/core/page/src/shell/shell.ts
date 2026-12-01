@@ -597,6 +597,24 @@ class Stands extends WidgetType {
     }
 }
 
+/** What a block says aside, after its first line, set back: what names it beyond what its line says, as its text form says it there. */
+class Aside extends WidgetType {
+    constructor(readonly text: string) {
+        super();
+    }
+
+    override eq(other: Aside): boolean {
+        return other.text === this.text;
+    }
+
+    override toDOM(): HTMLElement {
+        const said = document.createElement("span");
+        said.className = "lup-aside";
+        said.textContent = `  ${this.text}`;
+        return said;
+    }
+}
+
 /** The shell an editor shows, for the keymap's commands to find it by its editor. */
 export const shells = Facet.define<Shell, Shell | null>({ combine: (values) => values[0] ?? null });
 
@@ -707,6 +725,10 @@ const drawing = ViewPlugin.fromClass(
                     if (standing !== null) {
                         ranges.push(Decoration.widget({ widget: new Stands(standing), side: -1 }).range(line.from));
                     }
+                    const aside = start === line.from ? (node.block?.aside ?? []).map((span) => span.text).filter((text) => text !== "") : [];
+                    if (aside.length > 0) {
+                        ranges.push(Decoration.widget({ widget: new Aside(aside.join(" · ")), side: 1 }).range(line.to));
+                    }
                     const spans =
                         node.block?.block === "line" ? node.block.spans : heading && node.block?.block === "fold" ? node.block.summary : [];
                     let at = line.from;
@@ -765,6 +787,7 @@ export const look = EditorView.theme(
             boxShadow: "inset 4px 0 0 var(--lup-fold)",
         },
         ".lup-bold": { fontWeight: "700" },
+        ".lup-aside": { color: "var(--lup-muted)", fontWeight: "400", fontStyle: "normal" },
         ".lup-dim": { opacity: "0.7" },
         // Code, as the second lup highlighted it: keywords purple, strings cyan, numbers orange, types light blue,
         // definitions in the link's blue, comments muted and slanted, what's wrong red.
