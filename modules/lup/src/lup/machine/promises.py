@@ -1235,7 +1235,7 @@ class ApprovalsPromises(Part):
     async def asked_in_the_inbox_it_waits_until_approved_or_kept(
         self, by: Testing
     ) -> None:
-        """A commit asked about in its project's inbox waits on the operator there, lup's own item, its review a diff of each file changed between the two commits written out, until they approve it, which records the approval, or keep what runs, which records none; either answers it."""
+        """A commit asked about in its project's inbox waits on the operator there, lup's own item, asked once however often it's asked, its review a diff of each file changed between the two commits written out, until they approve it, which records the approval, or keep what runs, which records none; either answers it."""
         was, now = by.any(Files), by.any(Files)
         approving = by.any(bool)
         before, after = Committed.of(was), Committed.of(now)
@@ -1248,7 +1248,11 @@ class ApprovalsPromises(Part):
         operator = lup.Operator()
         approve = {"repository": "harmon", "commit": before.commit}
         await started.run("machine", "approve", approve, operator)
-        questioned = {"project": "harmon", "common": "/srv/harmon.git", "tip": after.commit}
+        questioned = {
+            "project": "harmon",
+            "common": "/srv/harmon.git",
+            "tip": after.commit,
+        }
         asked = await started.run("machine", "ask", questioned, operator)
         assert isinstance(asked, Accepted), asked
         item: int = json.loads(asked.answer())["item"]
@@ -1260,6 +1264,9 @@ class ApprovalsPromises(Part):
             return Inboxed.model_validate_json(standing.answer()).waiting
 
         assert item in await waiting()
+        again = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(again, Accepted), again
+        assert json.loads(again.answer())["item"] == item
         waits = {**questioned, "before": before.commit, "item": item}
         review = await started.view("machine", "review", waits, operator)
         assert isinstance(review, Accepted), review

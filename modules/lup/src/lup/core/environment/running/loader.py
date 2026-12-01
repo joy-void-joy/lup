@@ -6,9 +6,12 @@ machine's parts run from the home repository the machine's layer names
 (`Core.home`), at the commit the operator approved; with none named, from the
 installed `lup` itself, installing being the approval. Where the home
 repository's running branch moved since the commit approved, the operator is
-asked at the terminal, as adlib asked: a summary of what changed first, read
-from each object's own bytes, then whether to show the whole diff, then whether
-to approve, each no by default. Declined, the commit approved before runs.
+asked at the terminal: a summary of what changed, read from each object's own
+bytes, never the diff, then whether to approve it, keep what runs, the
+default, or review it in the dashboard. Kept, the commit approved before runs;
+sent to the dashboard, or with no terminal to ask at, it runs too, and the
+question waits in the home repository's inbox once the machine's up, its
+review there (`Approvals.ask`).
 
 To ask, the loader starts `Trees` and `Approvals` in its own process, from the
 installed `lup`'s code, never the home repository's, which is what's asked
@@ -26,10 +29,11 @@ import signal
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 import platformdirs
 import typer
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, BaseModel, JsonValue, TypeAdapter
 from tenacity import (
     AsyncRetrying,
     RetryCallState,
@@ -39,6 +43,8 @@ from tenacity import (
 )
 
 import lup.machine.installed
+from lup.core.command_line.asking import Asker, Questioning
+from lup.core.command_line.asking import Question as Prompt
 from lup.core.command_line.printing import Saying
 from lup.core.declaration.grammar import applied, set_fields
 from lup.core.declaration.layout import MachineLayout, Pyproject, RepositoryLayout
@@ -49,17 +55,26 @@ from lup.core.environment.declaration import load, resolve
 from lup.core.environment.running.calling import Calling
 from lup.core.environment.running.moving import Moving
 from lup.core.environment.running.programs import Local
+from lup.core.environment.shell.hosted import opened
+from lup.core.environment.shell.layout import DashboardPlaces
 from lup.core.errors import LupError
 from lup.core.module import Core
 from lup.core.programs import awaited, detached
 from lup.core.programs.git import Git
 from lup.core.running.wire import Answered, CommandCalled, Declined, Host, ServiceCalled
+from lup.core.shell.blocks import Blocks
 from lup.core.types import Model, MutableModel
-from lup.machine.approvals import Approved, Question
+from lup.machine.approvals import (
+    ApprovalAsked,
+    Approved,
+    Question,
+    Questioned,
+    Waiting,
+)
 from lup.machine.carrying import Carrying
 from lup.machine.module import Hosting
 from lup.machine.projects import Opening, Registration
-from lup.machine.trees import Diffed, Exported
+from lup.machine.trees import Exported
 lazy from lup.core.environment.doors import Running, Serves
 lazy from lup.core.programs import Apart
 
@@ -146,10 +161,11 @@ class Tailing(MutableModel):
 
 
 class Hosted(Model):
-    """A machine to start: the commit of the home repository it runs, none for the installed `lup`, and how it's hosted."""
+    """A machine to start: the commit of the home repository it runs, none for the installed `lup`, how it's hosted, and a commit of it waiting on the operator's approval, to ask in its inbox once it's up."""
 
     commit: str | None = None
     host: Host
+    pending: Pending | None = None
 
 
 class Repository(Model):
@@ -207,25 +223,71 @@ def home_of(machine: MachineLayout) -> Path | None:
     return None if core is None else core.home
 
 
-def asked(question: Question, diff: Diffed | None) -> bool:
-    """Ask the operator at the terminal whether to approve the commit `question` is about: a summary first, what a part holding something runs and the dependencies called out, the whole diff where they ask for it; no by default."""
-    before = question.before or "nothing yet"
-    typer.echo(
-        f"lup's machine runs {question.project} at the commit you approved: {before}."
+type Answer = Literal["yes", "keep", "dashboard"]
+"""How the operator answers whether a commit runs: approve it, keep what runs,
+or review it in the dashboard, where it waits on them."""
+
+ANSWERS = TypeAdapter[Answer](Answer)
+
+
+def summary(question: Question) -> str:
+    """Return what the terminal says of a commit asked about, before asking: what it moved from and to, how many files changed, what a part holding something runs and the dependencies called out; never the diff, which the dashboard shows.
+
+    >>> print(summary(Question(project="lup", before=None, tip="1" * 40, dependencies=True)))
+    lup moved: nothing yet → 111111111111, 0 files changed
+      every part's dependencies changed
+    """
+    before = "nothing yet" if question.before is None else f"{question.before:.12}"
+    holding = ", ".join(str(each.path) for each in question.holding)
+    moved = (
+        f"{question.project} moved: {before} → {question.tip:.12}, "
+        f"{len(question.changes)} files changed"
     )
-    typer.echo(
-        f"Its running branch is at {question.tip}, "
-        f"{len(question.changes)} files changed since."
+    return "\n".join(
+        [
+            moved,
+            *([f"  where a part holding something runs: {holding}"] if holding else []),
+            *(["  every part's dependencies changed"] if question.dependencies else []),
+        ]
     )
-    if question.holding:
-        typer.echo("Changed where a part holding something runs:")
-        typer.echo("".join(f"  {each.how} {each.path}\n" for each in question.holding))
-    if question.dependencies:
-        typer.echo("Every part's dependencies changed.")
-    typer.echo("".join(f"  {each.how} {each.path}\n" for each in question.changes))
-    if diff is not None and typer.confirm("Show the whole diff?", default=False):
-        typer.echo(diff.text)
-    return typer.confirm(f"Approve {question.tip} to run?", default=False)
+
+
+async def answer(question: Question, asker: Asker) -> Answer:
+    """Ask the operator at the terminal whether the commit `question` is about runs: its summary said first, then approve it, keep what runs, the default, or review it in the dashboard, where something approved before runs meanwhile."""
+    typer.echo(summary(question))
+    kept = "nothing" if question.before is None else f"{question.before:.12}"
+    answered = await asker.asked(
+        Prompt(
+            kind="pick",
+            question=f"Approve {question.tip:.12} to run?",
+            choices={
+                "yes": "approve it, and run it",
+                "keep": f"{kept} runs on" if question.before else "run nothing of it",
+                **(
+                    {}
+                    if question.before is None
+                    else {"dashboard": "review it in the dashboard, where it waits"}
+                ),
+            },
+            default="keep",
+        )
+    )
+    return ANSWERS.validate_python(answered)
+
+
+class Pending(Model):
+    """A commit of the home repository waiting on the operator's approval, to ask in its inbox once the machine's up, and whether to open the dashboard on it."""
+
+    asked: Questioned
+    shown: bool = False
+    """Whether the operator asked to review it in the dashboard, which opens."""
+
+
+class Decided(Model):
+    """What runs of a repository, as the operator decided it or wasn't there to: the commit, and the approval waiting on them, where one does."""
+
+    commit: str | None
+    pending: Pending | None = None
 
 
 class Loader(Model):
@@ -272,7 +334,30 @@ class Loader(Model):
             hosted = self.installed() if home is None else await self.approved(home)
         finally:
             moving.undone()
-        return await self.started(hosted)
+        socket = await self.started(hosted)
+        if hosted.pending is not None:
+            self.saying.step(await self.pended(socket, hosted.pending))
+        return socket
+
+    async def pended(self, socket: Path, pending: Pending) -> str:
+        """Ask the operator's approval of `pending`'s commit in its project's inbox, through the machine at `socket`, opening the dashboard where they asked to review it there, and say what came of it."""
+        reply = await Calling(socket=socket).answered(
+            CommandCalled(
+                module="machine",
+                command="ask",
+                given=pending.asked.model_dump(mode="json"),
+            )
+        )
+        match reply:
+            case Answered(output=output):
+                asked = ApprovalAsked.model_validate(output)
+            case Declined(rejection=rejection):
+                return f"{pending.asked.project}'s approval couldn't wait in the dashboard: {rejection.reason}"
+        said = f"{asked.project}'s {asked.tip:.12} waits on your approval in the dashboard, @{asked.item}"
+        if not pending.shown:
+            return said
+        shown = opened(DashboardPlaces.of(self.places.state, self.places.runtime))
+        return said if shown is None else f"{said}: {shown}"
 
     def installed(self) -> Hosted:
         """Return the installed `lup`'s own machine parts, hosted from the declaration it ships."""
@@ -295,7 +380,14 @@ class Loader(Model):
         repository = await Repository.at(home)
         running = await self.asking()
         try:
-            commit = await self.answered(running, repository)
+            decided = await self.answered(running, repository)
+            commit = decided.commit
+            if commit is None:
+                message = (
+                    f"nothing of {repository.name} is approved to run: approve a "
+                    "commit of it at a terminal, where `lup` asks"
+                )
+                raise LoaderError(message)
             exported = await running.serve(
                 "exported",
                 {
@@ -320,23 +412,29 @@ class Loader(Model):
                 state=self.places.state,
                 runtime=self.places.runtime,
             ),
+            pending=decided.pending,
         )
 
     async def reviewed(self, socket: Path, layout: RepositoryLayout) -> str | None:
-        """Ask the operator, where the project whose worktree `lup` runs in moved since the commit they approved, whether to approve its tip, and open it again at that commit where they do: the question at start, for a project as for the home repository; say what happened, none where nothing needed asking.
+        """Ask the operator, where the project whose worktree `lup` runs in moved since the commit they approved, whether its tip runs: the question at start, for a project as for the home repository; say what happened, none where nothing needed asking.
 
-        A project registered is read at the git directory registered for it
-        (`registered`), and where the worktree's git leads elsewhere, as a
-        `.git` file or a `commondir` a room rewrote would lead it, nothing is
-        asked, and that's said. One that isn't registered yet is read where the
-        worktree's git leads, as `lup init` registers one, and opening it
-        registers it. Asks nothing where `lup` can't ask here, or the worktree
-        holds no declaration: its project isn't one lup runs. Nor where the
-        machine running keeps what its parts keep under names they had before
-        (`unmoved`): asking would read what's approved where nothing is yet,
-        and start keeping it there.
+        The question waits in the project's inbox from the moment it's asked
+        (`Approvals.ask`), opening on its review, and the terminal asks it too
+        where it can: approving runs it, the project opened again at it;
+        keeping runs what was approved before; either answers the item, and
+        reviewing it opens the dashboard on it, where it waits. With no
+        terminal to ask at, it waits there alone. A project registered is read
+        at the git directory registered for it (`registered`), and where the
+        worktree's git leads elsewhere, as a `.git` file or a `commondir` a
+        room rewrote would lead it, nothing is asked, and that's said. One
+        that isn't registered yet is read where the worktree's git leads, as
+        `lup init` registers one, and asking registers it. Asks nothing where
+        the worktree holds no declaration: its project isn't one lup runs. Nor
+        where the machine running keeps what its parts keep under names they
+        had before (`unmoved`): asking would read what's approved where nothing
+        is yet, and start keeping it there.
         """
-        if not self.interactive or not layout.declaration.is_file():
+        if not layout.declaration.is_file():
             return None
         if Moving(state=self.places.state).unmoved():
             return (
@@ -353,40 +451,101 @@ class Loader(Model):
             approval = await running.serve(
                 "approval", {"project": repository.name}, Machine()
             )
-            before = (
-                Approved.model_validate(approval.output).commit
-                if isinstance(approval, Accepted)
-                else None
-            )
-            if before == repository.tip:
-                return None
-            try:
-                commit = await self.answered(running, repository)
-            except LoaderError as unapproved:
-                return str(unapproved)
         finally:
             await running.stopped()
-        if commit == before:
-            return f"{repository.name} runs {commit}, as you approved before"
+        before = (
+            Approved.model_validate(approval.output).commit
+            if isinstance(approval, Accepted)
+            else None
+        )
+        if before == repository.tip:
+            return None
+        calling = Calling(socket=socket)
         opening = Opening(
             repository=repository.name,
             common=repository.common,
             declaration=layout.declaration.relative_to(layout.root),
         )
-        reply = await Calling(socket=socket).answered(
+        try:
+            await self.commanded(calling, "register", opening)
+            asked = ApprovalAsked.model_validate(
+                await self.commanded(
+                    calling,
+                    "ask",
+                    Questioned(
+                        project=repository.name,
+                        common=repository.common,
+                        tip=repository.tip,
+                    ),
+                )
+            )
+        except LoaderError as unasked:
+            return str(unasked)
+        waits = f"{repository.name}'s {asked.tip:.12} waits on your approval in the dashboard, @{asked.item}"
+        if not self.interactive:
+            return waits
+        self.saying.finished()
+        answered = await answer(asked.question, Questioning())
+        waiting = Waiting(
+            project=repository.name,
+            common=repository.common,
+            before=asked.question.before,
+            tip=asked.tip,
+            item=asked.item,
+        )
+        try:
+            match answered:
+                case "yes":
+                    return await self.said(calling, "yes", waiting)
+                case "keep":
+                    return await self.said(calling, "keep_running", waiting)
+                case "dashboard":
+                    shown = opened(
+                        DashboardPlaces.of(self.places.state, self.places.runtime)
+                    )
+                    return waits if shown is None else f"{waits}: {shown}"
+        except LoaderError as unanswered:
+            return str(unanswered)
+
+    async def commanded(
+        self, calling: Calling, command: str, given: BaseModel
+    ) -> JsonValue:
+        """Run the machine's command `command` through `calling`, as the operator, given `given`, and return what it answered.
+
+        Raise `LoaderError` where it's refused.
+        """
+        reply = await calling.answered(
             CommandCalled(
                 module="machine",
-                command="open",
-                given=opening.model_dump(mode="json"),
+                command=command,
+                given=given.model_dump(mode="json"),
             )
         )
         match reply:
-            case Answered(output=str() as said):
-                return said
-            case Answered():
-                return f"{repository.name} opened at {commit}"
+            case Answered(output=output):
+                return output
             case Declined(rejection=rejection):
-                return f"{repository.name} is approved at {commit}, and didn't open: {rejection.reason}"
+                raise LoaderError(rejection.reason)
+
+    async def said(self, calling: Calling, command: str, given: BaseModel) -> str:
+        """Run the machine's command `command` through `calling`, as `commanded` does, and return the line said of what it did.
+
+        Raise `LoaderError` where it's refused.
+        """
+        reply = await calling.answered(
+            CommandCalled(
+                module="machine",
+                command=command,
+                given=given.model_dump(mode="json"),
+            )
+        )
+        match reply:
+            case Answered(shown=Blocks() as shown):
+                return shown.text()
+            case Answered():
+                return f"{command} answered nothing to say"
+            case Declined(rejection=rejection):
+                raise LoaderError(rejection.reason)
 
     async def registered(self, socket: Path, layout: RepositoryLayout) -> Path:
         """Return the common git directory of the project whose worktree is `layout`: the one the machine registered under its name, else the one its git leads to, where nothing is registered under it.
@@ -421,10 +580,11 @@ class Loader(Model):
             raise LoaderError(message)
         return registration.opening.common
 
-    async def answered(self, running: Running, repository: Repository) -> str:
-        """Return the commit of `repository` approved to run: the one approved last, or its tip where the operator, asked here, approves it.
+    async def answered(self, running: Running, repository: Repository) -> Decided:
+        """Return what runs of `repository`, the home repository: the commit approved last, or its tip where the operator, asked here, approves it; and, where its tip waits on them, as they asked to review it in the dashboard or weren't here to be asked, the approval to ask in its inbox once the machine's up.
 
-        Raise `LoaderError` where none is approved.
+        Raise `LoaderError` where its approval can't be read, or what to ask
+        can't be.
         """
         approval = await running.serve(
             "approval", {"project": repository.name}, Machine()
@@ -432,49 +592,38 @@ class Loader(Model):
         if not isinstance(approval, Accepted):
             raise LoaderError(approval.rejection.reason)
         commit = Approved.model_validate(approval.output).commit
-        if commit != repository.tip and self.interactive:
-            question = await running.serve(
-                "question",
-                {
-                    "project": repository.name,
-                    "common": str(repository.common),
-                    "tip": repository.tip,
-                },
-                Machine(),
-            )
-            diffed = await running.serve(
-                "diffed",
-                {
-                    "repository": repository.name,
-                    "common": str(repository.common),
-                    "before": commit,
-                    "after": repository.tip,
-                },
-                Machine(),
-            )
-            if not isinstance(question, Accepted):
-                raise LoaderError(question.rejection.reason)
-            diff = (
-                Diffed.model_validate(diffed.output)
-                if isinstance(diffed, Accepted)
-                else None
-            )
-            self.saying.finished()
-            if asked(Question.model_validate(question.output), diff):
+        if commit == repository.tip:
+            return Decided(commit=commit)
+        asked = Questioned(
+            project=repository.name, common=repository.common, tip=repository.tip
+        )
+        if not self.interactive:
+            return Decided(commit=commit, pending=Pending(asked=asked))
+        question = await running.serve(
+            "question",
+            {
+                "project": repository.name,
+                "common": str(repository.common),
+                "tip": repository.tip,
+            },
+            Machine(),
+        )
+        if not isinstance(question, Accepted):
+            raise LoaderError(question.rejection.reason)
+        self.saying.finished()
+        match await answer(Question.model_validate(question.output), Questioning()):
+            case "yes":
                 await running.run(
                     "machine",
                     "approve",
                     {"repository": repository.name, "commit": repository.tip},
                     Operator(),
                 )
-                commit = repository.tip
-        if commit is None:
-            message = (
-                f"nothing of {repository.name} is approved to run: approve a commit "
-                "of it at a terminal, where `lup` asks"
-            )
-            raise LoaderError(message)
-        return commit
+                return Decided(commit=repository.tip)
+            case "keep":
+                return Decided(commit=commit)
+            case "dashboard":
+                return Decided(commit=commit, pending=Pending(asked=asked, shown=True))
 
     async def asking(self) -> Running:
         """Start `Trees` and `Approvals` in this process, from the installed `lup`'s code, over the machine's own data, to ask with."""

@@ -184,6 +184,13 @@ class ApprovalWaits(Item):
         )
 
 
+class Waited(Model):
+    """The commit of a project whose approval waits in its inbox, and the item asking."""
+
+    tip: Commit
+    item: int
+
+
 class Questioned(Model):
     """A commit of a project to ask the operator's approval of in the inbox: the project, its common git directory, and the commit."""
 
@@ -232,8 +239,8 @@ class CommitKept(Done):
 def said_of(question: Question) -> str:
     """Return what an approval's item says of what's asked: how many files changed, and those a part holding something runs and the dependencies, called out.
 
-    >>> said_of(Question(project="lup", before=None, tip="0" * 40, dependencies=True))
-    'lup at 000000000000, approved before: nothing. 0 files changed; every part's dependencies changed.'
+    >>> print(said_of(Question(project="lup", before=None, tip="0" * 40, dependencies=True)))
+    lup at 000000000000, approved before: nothing. 0 files changed; every part's dependencies changed.
     """
     before = "nothing" if question.before is None else f"{question.before:.12}"
     holding = ", ".join(str(each.path) for each in question.holding)
@@ -263,6 +270,29 @@ class Approvals(Part, machine=True, shared=True):
         if not file.exists():
             return []
         return APPROVALS.validate_json(file.read_bytes())
+
+    def waited(self, project: str) -> Waited | None:
+        """Return the commit of `project` whose approval waits in its inbox, with its item; none where none waits."""
+        file = self.records.path / "waiting" / f"{project}.json"
+        return Waited.model_validate_json(file.read_bytes()) if file.exists() else None
+
+    def waits_with(self, project: str, waited: Waited | None) -> None:
+        """Keep `waited` as the commit of `project` whose approval waits in its inbox; none where none does any more."""
+        file = self.records.path / "waiting" / f"{project}.json"
+        if waited is None:
+            file.unlink(missing_ok=True)
+            return
+        file.parent.mkdir(exist_ok=True)
+        file.write_text(waited.model_dump_json())
+
+    async def answered(self, waiting: Waiting, text: str) -> None:
+        """Answer the item asking for `waiting`'s approval in `text`, and keep that none waits for its project, where it was that one."""
+        await Inboxes.settle(
+            Settling(repository=waiting.project, item=waiting.item, text=text)
+        )
+        found = self.waited(waiting.project)
+        if found is not None and found.item == waiting.item:
+            self.waits_with(waiting.project, None)
 
     def kept_with(self, approving: Approving, approval: Approval) -> None:
         """Keep `approval` of `approving`'s project after those before it."""
@@ -304,7 +334,9 @@ class Approvals(Part, machine=True, shared=True):
         approved = await self.approval(Asking(project=questioning.project), Machine())
         return await self.compared(questioning, approved.commit)
 
-    async def compared(self, questioning: Questioning, before: Commit | None) -> Question:
+    async def compared(
+        self, questioning: Questioning, before: Commit | None
+    ) -> Question:
         """Say what changed in `questioning`'s project from `before` to its tip, as its question asks it.
 
         Raise `TreeError` where an object can't be read or isn't what its id
@@ -334,9 +366,11 @@ class Approvals(Part, machine=True, shared=True):
     async def ask(self, questioned: Questioned, by: Operator) -> ApprovalAsked:
         """Ask for your approval of a project's commit in its inbox.
 
-        As `lup` does where it can't ask at your terminal, or you answer `d`
-        there: an item of lup's own, waiting on you, opening on its review,
-        and offering to approve it or keep what runs.
+        As `lup` does as it asks at your terminal, or where it can't: an item
+        of lup's own, waiting on you, opening on its review, and offering to
+        approve it or keep what runs. Asked again of the same commit, it's the
+        same item; of a later one, the earlier is answered, saying the later
+        waits.
         """
         del by
         question = await self.question(
@@ -347,6 +381,14 @@ class Approvals(Part, machine=True, shared=True):
             ),
             Machine(),
         )
+        found = self.waited(questioned.project)
+        if found is not None and found.tip == questioned.tip:
+            return ApprovalAsked(
+                project=questioned.project,
+                tip=questioned.tip,
+                item=found.item,
+                question=question,
+            )
         asked = Asked(
             project=questioned.project,
             common=questioned.common,
@@ -360,6 +402,17 @@ class Approvals(Part, machine=True, shared=True):
                 repository=questioned.project,
                 text=said_of(question),
             )
+        )
+        if found is not None:
+            await Inboxes.settle(
+                Settling(
+                    repository=questioned.project,
+                    item=found.item,
+                    text=f"a later commit waits on your approval, @{posted.number}",
+                )
+            )
+        self.waits_with(
+            questioned.project, Waited(tip=questioned.tip, item=posted.number)
         )
         return ApprovalAsked(
             project=questioned.project,
@@ -378,7 +431,9 @@ class Approvals(Part, machine=True, shared=True):
         """
         del by
         question = await self.compared(
-            Questioning(project=waiting.project, common=waiting.common, tip=waiting.tip),
+            Questioning(
+                project=waiting.project, common=waiting.common, tip=waiting.tip
+            ),
             waiting.before,
         )
         after = await Trees.exported(
@@ -398,7 +453,9 @@ class Approvals(Part, machine=True, shared=True):
             )
         )
 
-        def side(written: Exported | None, path: PurePosixPath) -> FileText | FileBytes | None:
+        def side(
+            written: Exported | None, path: PurePosixPath
+        ) -> FileText | FileBytes | None:
             """Return the file at `path` as written out in `written`, none where it isn't there."""
             if written is None:
                 return None
@@ -413,7 +470,12 @@ class Approvals(Part, machine=True, shared=True):
 
         called_out = [
             *(
-                [Line.of("holding", f"where a part holding something runs: {', '.join(str(each.path) for each in question.holding)}")]
+                [
+                    Line.of(
+                        "holding",
+                        f"where a part holding something runs: {', '.join(str(each.path) for each in question.holding)}",
+                    )
+                ]
                 if question.holding
                 else []
             ),
@@ -450,13 +512,7 @@ class Approvals(Part, machine=True, shared=True):
         del by
         approving = Approving(commit=waiting.tip, repository=waiting.project)
         self.kept_with(approving, Approval(commit=waiting.tip, how="asked"))
-        await Inboxes.settle(
-            Settling(
-                repository=waiting.project,
-                item=waiting.item,
-                text=f"approved {waiting.tip:.12}",
-            )
-        )
+        await self.answered(waiting, f"approved {waiting.tip:.12}")
         try:
             opening = await Projects.registered(Asking(project=waiting.project))
         except RefusedError:
@@ -474,13 +530,7 @@ class Approvals(Part, machine=True, shared=True):
         project's running branch moves.
         """
         del by
-        await Inboxes.settle(
-            Settling(
-                repository=waiting.project,
-                item=waiting.item,
-                text=f"kept what runs, not {waiting.tip:.12}",
-            )
-        )
+        await self.answered(waiting, f"kept what runs, not {waiting.tip:.12}")
         return CommitKept(commit=waiting.tip, repository=waiting.project)
 
     def home(self) -> Path | None:
