@@ -1,4 +1,4 @@
-"""`Held`: the machine's part holding every session lup starts, from its start to its end, and `Sessions`, the module of the parts a session needs on the machine.
+"""`Sessions`: the machine's part holding every session lup starts, from its start to its end, one of the machine's own (`Hosting`), beside `Rooms`.
 
 A session is kept for good once started: its project, its runtime, the id each
 gives it, its worktree, its name. While it runs, a holder of its own holds its
@@ -53,9 +53,9 @@ from lup.sessions.events import (
     TurnStarted,
 )
 from lup.sessions.held import Holds, Order, Standing
-from lup.sessions.promises import SessionsPromises
 from lup.sessions.said import Hooked
 from lup.types import Model
+lazy from lup.hosting.module import Hosting
 
 
 class Stretch(Model):
@@ -118,8 +118,11 @@ SESSIONS = TypeAdapter(dict[str, Session])
 
 
 class NewSession(Model):
-    """A session to start: in which project, on which runtime, called what, where, and the first words it's told."""
+    """A session to start: the first words it's told, in which project, on which runtime, called what, and where."""
 
+    said: lup.Words
+    """The first words it's told, its first turn: what's typed after `lup
+    spawn`."""
     repository: Repository
     """The project, as lup names it: one running (`lup machine open`)."""
     runtime: str = "claude"
@@ -134,8 +137,6 @@ class NewSession(Model):
     """The branch a new worktree starts from."""
     model: str | None = None
     effort: str | None = None
-    said: str = ""
-    """The first words it's told, its first turn; nothing to start it idle."""
 
 
 class Called(Model):
@@ -205,10 +206,10 @@ def tag(item: ToldItem) -> str:
     )
 
 
-class Held(Part, machine=True, shared=True):
+class Sessions(Part, machine=True, shared=True):
     """The machine's part holding every session lup starts: starting each, telling it what's for it, waking it, interrupting it, ending it, and starting it again."""
 
-    module: Sessions
+    module: Hosting
     holder: lup.Program = lup.Program(
         name=sys.executable,
         optional=True,
@@ -255,11 +256,13 @@ class Held(Part, machine=True, shared=True):
             raise RefusedError(message)
         return found[-1]
 
-    @lup.command
-    async def start(self, starting: NewSession, by: Operator) -> SessionBegun:
-        """Start a session in a room of its own, held by lup.
+    @lup.command(verb="spawn", says="start a session here", alone=True)
+    async def spawn(self, starting: NewSession, by: Operator) -> SessionBegun:
+        """Start a session in this project, in a room of its own.
 
-        It says what the session's called. Refused where the project isn't running, the runtime isn't one lup
+        It's held by lup. `lup spawn "first words"` in a worktree starts one on
+        that worktree's project, told those words, and says what it's called.
+        Refused where the project isn't running, the runtime isn't one lup
         holds, the limit on sessions running is reached, or its room doesn't
         start.
         """
@@ -305,11 +308,11 @@ class Held(Part, machine=True, shared=True):
     def limited(self, repository: str) -> None:
         """Refuse a session past the limits on sessions running: on the machine, and of one repository."""
         running = [self.kept()[each] for each in self.running if each in self.kept()]
-        if len(running) >= self.module.most:
+        if len(running) >= self.module.most_sessions:
             message = f"{len(running)} sessions run already, the most lup runs at once"
             raise RefusedError(message)
         own = [each for each in running if each.repository == repository]
-        if len(own) >= self.module.most_per_repository:
+        if len(own) >= self.module.most_sessions_per_repository:
             message = f"{len(own)} sessions of {repository} run already, the most lup runs of one"
             raise RefusedError(message)
 
@@ -368,8 +371,8 @@ class Held(Part, machine=True, shared=True):
                 packages=located.opened.plan.packages,
                 declaration=located.opening.declaration,
                 serving=[each.named() for each in located.opened.plan.rooms()],
-                kept=Kept(data=self.module.kept)
-                if self.module.kept is not None
+                kept=Kept(data=self.module.rooms_keep)
+                if self.module.rooms_keep is not None
                 else Kept(),
             )
         )
@@ -538,7 +541,7 @@ class Held(Part, machine=True, shared=True):
         """Return what waits for `agent`, told them once: each item whole, or, where they're more than a hook tells at once, each named, for `inbox` to read whole."""
         told = await Inboxes.told(Ending(repository=session.repository, agent=agent))
         whole = "\n\n".join(said(each) for each in told.items)
-        if len(whole) <= self.module.telling:
+        if len(whole) <= self.module.told_beside_a_hook:
             return whole
         return "\n".join(
             f"{tag(each)}{len(each.text)} characters, read whole with `inbox` and number {each.number}</item>"
@@ -587,7 +590,7 @@ class Held(Part, machine=True, shared=True):
                 await self.gone(each)
                 continue
             idle = timedelta(seconds=asyncio.get_running_loop().time() - run.heard)
-            if not standing.busy and standing.up and idle > self.module.idle:
+            if not standing.busy and standing.up and idle > self.module.session_idle:
                 await self.ended(each)
         repositories = list(dict.fromkeys(each.repository for each in kept.values()))
         for repository in repositories:
@@ -650,32 +653,3 @@ class Held(Part, machine=True, shared=True):
         self.running = {
             each: kept for each, kept in self.running.items() if each != session.session
         }
-
-
-class Sessions(lup.Module):
-    """Sessions lup starts and holds, each in a room of its own.
-
-    On Claude Code or Codex: the machine's parts holding them and making their
-    rooms.
-    """
-
-    name = "sessions"
-    parts: lup.Parts = lup.Parts.of(Held, Rooms, SessionsPromises)
-    idle: timedelta = timedelta(hours=1)
-    """How long a session may stay idle before its process and room are
-    stopped: about as long as the runtime's prompt cache lasts, so starting it
-    again costs little."""
-    most: int = 32
-    """The most sessions running at once on the machine, against a loop of
-    spawns rather than as a budget."""
-    most_per_repository: int = 16
-    """The most sessions of one repository running at once."""
-    kept: Path | None = None
-    """Where rooms keep what they share across sessions, each project's
-    history and each account's logins: lup's data (`~/.local/share/lup`),
-    shared with the second lup, where none is set."""
-    telling: int = 9_000
-    """The most characters of items a hook tells an agent whole: past it, each
-    is named for `inbox` to read whole. Claude Code takes 10,000 characters of
-    a hook's context, and Codex writes what's past about 10,000 bytes to a
-    file."""

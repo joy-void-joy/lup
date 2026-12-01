@@ -46,17 +46,16 @@ from lup.testing import (
 
 
 def home(kept: Path, *settings: str) -> str:
-    """Return the home repository's declaration, as lup's own declares it, its rooms keeping what they share across sessions in `kept`, the sessions' module given `settings` beside it, each a field as a declaration writes it."""
-    given = ", ".join([f"kept=Path({str(kept)!r})", *settings])
+    """Return the home repository's declaration, as lup's own declares it, its rooms keeping what they share across sessions in `kept`, the machine given `settings` beside it, each a field as a declaration writes it."""
+    given = ", ".join([f"rooms_keep=Path({str(kept)!r})", *settings])
     return f"""
 from datetime import timedelta
 from pathlib import Path
 
 from lup import Modules, Project
 from lup.hosting.module import Hosting
-from lup.sessions.part import Sessions
 
-project = Project(modules=Modules.default().add(Hosting(), Sessions({given})))
+project = Project(modules=Modules.default().add(Hosting({given})))
 """
 
 
@@ -264,15 +263,17 @@ class Curl(Model, Responding):
 
 
 class Holding(Model):
-    """What a holder is started with, of which the promises read the socket it listens on for the room's first program."""
+    """What a holder is started with, of which the promises read the socket it listens on for the room's first program, and the worktree its session works in."""
 
     room: Path
+    worktree: Path
 
 
 class Ordered(Model):
-    """An order a holder is told, of which the promises read its kind."""
+    """An order a holder is told, of which the promises read its kind and the words a turn starts on."""
 
     order: str
+    text: str = ""
 
 
 def ordered(run: ProgramRun, kind: str) -> bool:
@@ -405,9 +406,10 @@ class Machined(Model, arbitrary_types_allowed=True):
     async def session(self, name: str, runtime: str = "claude") -> Accepted | Refused:
         """Start a session called `name` on `runtime`, in a worktree of its own, as the operator does, and say what came of it."""
         return await self.started.run(
-            "sessions",
-            "start",
+            "machine",
+            "spawn",
             {
+                "said": "",
                 "repository": REPOSITORY,
                 "runtime": runtime,
                 "name": name,
@@ -509,7 +511,7 @@ def placed(place: Path) -> Path:
 async def machine_started(
     by: Testing, settings: list[str], kept: Path, podman: Podman, holder: Holder
 ) -> Started:
-    """Start the machine's parts as the machine's own, the sessions' module given `settings`, its rooms keeping what they share in `kept`, never where the operator's are, podman stood in for by `podman` and each session's holder by `holder`."""
+    """Start the machine's parts as the machine's own, the machine given `settings`, its rooms keeping what they share in `kept`, never where the operator's are, podman stood in for by `podman` and each session's holder by `holder`."""
     return await by.started(
         lup.testing.Repository(declaration=home(kept, *settings)),
         programs={
@@ -525,7 +527,7 @@ async def machine_started(
 
 @asynccontextmanager
 async def machined(by: Testing, *settings: str) -> AsyncGenerator[Machined]:
-    """Start the machine's parts as the machine's own, the sessions' module given `settings`, and open the project the operator approved a commit of, in a directory of the promise's own, removed once the parts have stopped."""
+    """Start the machine's parts as the machine's own, the machine given `settings`, and open the project the operator approved a commit of, in a directory of the promise's own, removed once the parts have stopped."""
     with tempfile.TemporaryDirectory(prefix="lup-sessions-") as directory:
         place = await asyncio.to_thread(Path(directory).resolve)
         common = await asyncio.to_thread(placed, place)
@@ -692,7 +694,7 @@ class SessionsPromises(Part):
 
     @lup.promise
     async def the_installed_lup_starts_sessions(self, by: Testing) -> None:
-        """Whoever only installs lup, naming no home repository, starts sessions as the operator does: the machine's parts the installed `lup` runs, from the declaration it ships, offer the operator `lup sessions start`."""
+        """Whoever only installs lup, naming no home repository, starts sessions as the operator does: the machine's parts the installed `lup` runs, from the declaration it ships, offer the operator `lup spawn`."""
         shipped = Path(lup.hosting.__file__).with_name("installed.py")
         declaration = await asyncio.to_thread(shipped.read_text)
         started = await by.started(
@@ -700,9 +702,32 @@ class SessionsPromises(Part):
             programs={"podman": Podman(), "git": Store(), "uv": UV, "curl": Curl()},
             machine=True,
         )
-        typed = await started.typed(["sessions", "--help"], Operator())
+        typed = await started.typed(["--help"], Operator())
         assert typed.listed is not None
-        assert "start" in typed.listed
+        assert "spawn" in typed.listed
+
+    @lup.promise
+    async def spawn_starts_a_session_where_its_typed(self, by: Testing) -> None:
+        """`lup spawn "first words"`, typed in a worktree of a project running, starts a session on that project, its first turn those words."""
+        named, words = by.any(Named).name, by.any(Words).text
+        async with machined(by) as machine:
+            where = lup.testing.TypedIn(
+                directory=machine.common / "tree" / "dev",
+                repository=REPOSITORY,
+                common=machine.common,
+            )
+            worktree = machine.common / "tree" / named
+            typed = await machine.started.typed(
+                ["spawn", "--name", named, "--worktree", str(worktree), "--", words],
+                Operator(),
+                typed_in=where,
+            )
+            assert typed.status == 0, typed
+            await machine.holder.told("turn")
+            [holds] = machine.holder.holds
+            assert holds.worktree == worktree
+            [turn] = [each for each in machine.holder.orders if each.order == "turn"]
+            assert turn.text == words
 
     @lup.promise
     async def a_room_holds_the_machines_own_lup_whole(self, by: Testing) -> None:
@@ -804,7 +829,7 @@ class SessionsPromises(Part):
             room = f"lup-{REPOSITORY}-{session}"
             [sockets] = mounted(machine.room(session), Inside().sockets)
             ended = await machine.started.run(
-                "sessions", "end", {"name": named}, Operator()
+                "machine", "end", {"name": named}, Operator()
             )
             assert isinstance(ended, Accepted), ended
             runs = machine.started.heard.runs
@@ -830,10 +855,10 @@ class SessionsPromises(Part):
 
         async def end(machine: Machined) -> Accepted | Refused:
             return await machine.started.run(
-                "sessions", "end", {"name": named}, Operator()
+                "machine", "end", {"name": named}, Operator()
             )
 
-        async with machined(by, "idle=timedelta(minutes=30)") as machine:
+        async with machined(by, "session_idle=timedelta(minutes=30)") as machine:
             session = await machine.begun(named)
             await machine.hooked(session, "SessionStart", {"source": "startup"})
             if idled:
@@ -853,15 +878,15 @@ class SessionsPromises(Part):
     async def past_the_most_sessions_running_a_start_is_refused(
         self, by: Testing
     ) -> None:
-        """Past `Sessions.most` sessions running, a start is refused before its holder or room starts; one ended makes room for another."""
+        """Past `Hosting.most_sessions` sessions running, a start is refused before its holder or room starts; one ended makes room for another."""
         most, ending = by.any(Most).most, by.any(bool)
-        async with machined(by, f"most={most}") as machine:
+        async with machined(by, f"most_sessions={most}") as machine:
             names = [f"reader-{each}" for each in range(most)]
             for name in names:
                 await machine.begun(name)
             if ending:
                 ended = await machine.started.run(
-                    "sessions", "end", {"name": names[0]}, Operator()
+                    "machine", "end", {"name": names[0]}, Operator()
                 )
                 assert isinstance(ended, Accepted), ended
 
@@ -894,9 +919,9 @@ class SessionsPromises(Part):
 
     @lup.promise
     async def a_session_idle_past_its_time_is_ended(self, by: Testing) -> None:
-        """A session idle past `Sessions.idle` is ended by the sweep: its holder told to end, then its room stopped."""
+        """A session idle past `Hosting.session_idle` is ended by the sweep: its holder told to end, then its room stopped."""
         named = by.any(Named).name
-        async with machined(by, "idle=timedelta(0)") as machine:
+        async with machined(by, "session_idle=timedelta(0)") as machine:
             session = await machine.begun(named)
             room = f"lup-{REPOSITORY}-{session}"
             await machine.podman.stopped(room)
