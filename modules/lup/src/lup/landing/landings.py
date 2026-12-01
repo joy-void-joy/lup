@@ -475,7 +475,7 @@ class Landings(
     Part,
     machine=True,
     shared=True,
-    calls=[Approvals, Inboxes, Projects, Remotes],
+    calls=[Approvals, Inboxes, Projects, Remotes, Rooms],
 ):
     """The machine's part keeping each project's landings and what's on trial, computing what it runs, and accepting a branch onto its integration branch."""
 
