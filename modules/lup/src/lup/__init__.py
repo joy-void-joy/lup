@@ -21,8 +21,8 @@ view answers, and the kinds a module declares for them (`Tones`, `Folds`,
 `Marks`, and `Verbs`, what its commands are offered under); and the records a module keeps in the store (`Node`, `Edge`, listed
 in its `Recorded`); the guidance door (`lup.guidance`), a module's section of
 what a session is told at its start; and the steps a module declares the gate
-runs (`Step`, listed in its `Steps`), with the gate itself, `Gate`, and landing
-a branch, `Landing`; and the templates `lup new` and `lup init` offer
+runs (`Step`, listed in its `Steps`), with the gate itself, `Gate`, landing
+a branch, `Landing`, and the review of agents' writes, `Review`; and the templates `lup new` and `lup init` offer
 (`Template`, listed in the core's `Templates`). The core's environment side
 (`lup.core.environment`) isn't among it, and nothing here imports it.
 
@@ -140,6 +140,7 @@ lazy from lup.core import programs, store
 lazy from lup.core.module import Core
 lazy from lup.gate.module import Gate
 lazy from lup.landing.module import Landing
+lazy from lup.review.module import Review
 lazy from lup.transcripts.module import Transcripts
 
 __all__ = [
@@ -217,6 +218,7 @@ __all__ = [
     "Referred",
     "RefusedError",
     "Repository",
+    "Review",
     "Role",
     "Runtime",
     "RuntimeDefaults",

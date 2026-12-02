@@ -1,0 +1,54 @@
+"""What the review keeps in the store: each agent's writes, call by call, as their room's part saw them land."""
+
+from lup.core.store.records import Node
+from lup.core.types import Model
+
+
+class FileWrite(Model):
+    """One file a call changed: its path from the worktree's root, and its blob before and after, as git names its content."""
+
+    path: str
+    before: str | None = None
+    """Its blob before the call; none where the file wasn't there."""
+    after: str | None = None
+    """Its blob after the call; none where the call removed it."""
+
+
+class Writes(Node):
+    """A session's writes in one worktree: each version one of its calls, as it left the worktree, with the files it changed since the version before.
+
+    Its first version is the worktree as the session found it, so what was
+    there before isn't counted as anyone's of it; so is a version taken as the
+    session starts again, its files changed meanwhile by none of its calls.
+    Every file git would commit is snapshotted, a command's writes as well as a
+    file tool's, but those git ignores; each version's `tree` is the worktree's
+    files as `git add --all` would commit them, kept as git objects in the
+    repository's store, and `changed` what differs from the version before,
+    scratch left out. Which conversation made the call is `agent`, the
+    session's own or a subagent's, since they share the worktree. When each
+    version was kept is the store's own `at`.
+    """
+
+    kind: str = "review:writes"
+    session: str
+    """lup's id for the session whose calls these are."""
+    agent: str | None = None
+    """lup's id for the conversation whose call this version is, the session's
+    own or a subagent's; none where it's the worktree as the session found it."""
+    worktree: str
+    """The worktree's root, as the session's room mounts it."""
+    branch: str | None = None
+    """The branch checked out there as the call finished; none where `HEAD` is
+    detached."""
+    head: str | None = None
+    """The commit `HEAD` named as the call finished; none before the first."""
+    tree: str
+    """The worktree's files as the call left them, as a tree in the
+    repository's store."""
+    call: str | None = None
+    """The runtime's id for the call; none for the worktree as the session
+    found it."""
+    tool: str | None = None
+    """The tool called, by the runtime's name for it."""
+    changed: list[FileWrite] = []
+    """Each file that differs from the version before, in path order."""
