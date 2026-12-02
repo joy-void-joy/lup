@@ -12,7 +12,7 @@
 
 import type { Extension } from "@codemirror/state";
 
-import type { Layout, Looks, OwnedLayout, Pane, Viewing } from "../generated/read";
+import type { Elsewhere, Layout, Looks, OwnedLayout, Pane, Viewing } from "../generated/read";
 import { nodeAt, viewKey, type Node } from "../document/tree";
 import { Panes } from "./panes";
 import { Shell, type Source, type Tabbing } from "./shell";
@@ -204,34 +204,48 @@ export class Laid {
     }
 }
 
-/** A layout a project's modules declare, where the dashboard shows it: its module, and its address. */
+/** A layout a project's modules declare, where the dashboard shows it: its project, its module, and its address. */
 export interface Tab {
+    /** The project whose layout it is, by its repository's name; none for the dashboard's home repository's. */
+    readonly repository: string | null;
     readonly owned: OwnedLayout;
     /** Its address on the dashboard: `/` for lup's own, else after its repository's name (`/lup-next/papers`). */
     readonly address: string;
 }
 
-/** Return the tabs of `looks`' layouts, lup's own first, at `/`, each other at its address after `repository`'s name. */
-export function tabsOf(looks: Looks, repository: string | null): Tab[] {
-    const own = looks.layouts.filter((each) => each.module === "core");
-    const others = looks.layouts.filter((each) => each.module !== "core");
-    return [...own, ...others].map((owned, at) => ({
-        owned,
-        address: at === 0 || repository === null ? "/" : `/${encodeURIComponent(repository)}/${encodeURIComponent(owned.kind.name)}`,
-    }));
+/**
+ * Return the tabs of the home repository's layouts, `looks`', lup's own first, at `/`, each other at its address
+ * after `repository`'s name; then those of each project `elsewhere`, its own lup layout first, each at its address.
+ */
+export function tabsOf(looks: Looks, repository: string | null, elsewhere: readonly Elsewhere[] = []): Tab[] {
+    const ordered = (layouts: readonly OwnedLayout[]) => [...layouts.filter((each) => each.module === "core"), ...layouts.filter((each) => each.module !== "core")];
+    const at = (project: string, owned: OwnedLayout) => `/${encodeURIComponent(project)}/${encodeURIComponent(owned.kind.name)}`;
+    return [
+        ...ordered(looks.layouts).map((owned, index) => ({ repository: null, owned, address: index === 0 || repository === null ? "/" : at(repository, owned) })),
+        ...elsewhere.flatMap((project) => ordered(project.layouts).map((owned) => ({ repository: project.repository, owned, address: at(project.repository, owned) }))),
+    ];
 }
 
-/** The dashboard: a tab line along its top, one tab for each layout, and the layout of the tab shown under it. */
+/** Makes the layout of a tab, in `parent`, `tabs` its dashboard's: at once, or once its project's socket says its kinds. */
+export type Making = (parent: HTMLElement, tab: Tab, tabs: Tabbing) => Laid | Promise<Laid>;
+
+/** A tab's body: what holds its layout, and the layout once it's drawn. */
+interface Body {
+    readonly element: HTMLElement;
+    laid: Laid | null;
+}
+
+/** The dashboard: a tab line along its top, one tab for each layout of each project it serves, and the layout of the tab shown under it. */
 export class Dashboard implements Tabbing {
     readonly element: HTMLElement;
     readonly #tabs: readonly Tab[];
     readonly #line: HTMLElement;
-    readonly #drawn = new Map<string, Laid>();
-    readonly #make: (parent: HTMLElement, layout: Layout, tabs: Tabbing) => Laid;
+    readonly #bodies = new Map<string, Body>();
+    readonly #make: Making;
     #shown = 0;
 
     /** Draw `tabs` in `parent`, showing the one at `address`, else the first, each layout drawn as `make` draws it the first time it shows. */
-    constructor(parent: HTMLElement, tabs: readonly Tab[], address: string, make: (parent: HTMLElement, layout: Layout, tabs: Tabbing) => Laid) {
+    constructor(parent: HTMLElement, tabs: readonly Tab[], address: string, make: Making) {
         this.#tabs = tabs;
         this.#make = make;
         this.#line = made("div", "lup-tabs");
@@ -240,15 +254,15 @@ export class Dashboard implements Tabbing {
         this.show(Math.max(0, tabs.findIndex((each) => each.address === address)));
     }
 
-    /** Return the layout drawn under the tab shown; none where there's no tab. */
+    /** Return the layout drawn under the tab shown; none where there's no tab, or it isn't drawn yet. */
     shown(): Laid | null {
         const tab = this.#tabs[this.#shown];
-        return tab === undefined ? null : (this.#drawn.get(tab.address) ?? null);
+        return tab === undefined ? null : (this.#bodies.get(tab.address)?.laid ?? null);
     }
 
     /** Return every layout drawn so far, shown or not. */
     drawn(): Laid[] {
-        return [...this.#drawn.values()];
+        return [...this.#bodies.values()].flatMap((body) => (body.laid === null ? [] : [body.laid]));
     }
 
     next(): void {
@@ -266,19 +280,36 @@ export class Dashboard implements Tabbing {
             return;
         }
         this.#shown = at;
-        for (const laid of this.#drawn.values()) {
-            laid.element.hidden = true;
+        for (const body of this.#bodies.values()) {
+            body.element.hidden = true;
         }
-        let laid = this.#drawn.get(tab.address);
-        if (laid === undefined) {
-            laid = this.#make(this.element, tab.owned.kind, this);
-            this.#drawn.set(tab.address, laid);
+        let body = this.#bodies.get(tab.address);
+        if (body === undefined) {
+            const element = made("div", "lup-tab-body");
+            this.element.append(element);
+            const drawing: Body = { element, laid: null };
+            body = drawing;
+            this.#bodies.set(tab.address, drawing);
+            const making = this.#make(element, tab, this);
+            if (making instanceof Laid) {
+                drawing.laid = making;
+            } else {
+                element.append(made("div", "lup-following-none"));
+                element.firstElementChild?.append(`opening ${tab.repository ?? "the project"}…`);
+                void making.then((laid) => {
+                    element.firstElementChild?.remove();
+                    drawing.laid = laid;
+                    if (this.#tabs[this.#shown] === tab) {
+                        laid.focus();
+                    }
+                });
+            }
         }
-        laid.element.hidden = false;
+        body.element.hidden = false;
         this.#line.replaceChildren(
             ...this.#tabs.map((each, index) => {
                 const item = made("a", index === at ? "lup-tab lup-tab-shown" : "lup-tab");
-                item.textContent = each.owned.kind.name;
+                item.textContent = each.repository === null ? each.owned.kind.name : `${each.repository} · ${each.owned.kind.name}`;
                 item.setAttribute("href", each.address);
                 item.addEventListener("click", (event) => {
                     event.preventDefault();
@@ -290,12 +321,12 @@ export class Dashboard implements Tabbing {
         if (location.pathname !== tab.address) {
             history.pushState(null, "", tab.address);
         }
-        laid.focus();
+        body.laid?.focus();
     }
 
     /** Stop reading every view, and leave the page. */
     destroy(): void {
-        for (const laid of this.#drawn.values()) {
+        for (const laid of this.drawn()) {
             laid.destroy();
         }
         this.element.remove();

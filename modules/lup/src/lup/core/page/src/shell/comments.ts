@@ -584,6 +584,8 @@ export class Comments {
         const id = crypto.randomUUID();
         const quote: Quote = {
             viewing: section.viewing,
+            // Its project, which the source writing it says (`Server.write`).
+            repository: null,
             block: block.block.id,
             version: block.block.version,
             lines: on.whole ? [] : ownHead(block).slice(on.first, on.last + 1),

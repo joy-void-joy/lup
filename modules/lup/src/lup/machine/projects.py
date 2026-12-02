@@ -175,6 +175,12 @@ class Statusing(Model):
     """Asking what the machine runs, giving nothing."""
 
 
+class Listed(Model):
+    """The projects the machine runs, by their repositories' names, in the order they were opened."""
+
+    repositories: list[str] = []
+
+
 class Registered(Done):
     """A project registered with the operator's lup."""
 
@@ -719,6 +725,12 @@ class Projects(
         self.machinewides = Shared()
         if refusals:
             raise ContainerError("; ".join(refusals))
+
+    @lup.service
+    async def projects_open(self, asking: Statusing, by: Machine) -> Listed:
+        """Return the projects the machine runs, by their repositories: what its dashboard serves beside the home repository's, a tab each."""
+        del asking, by
+        return Listed(repositories=list(self.projects))
 
     @lup.view
     async def status(self, asking: Statusing, by: Operator) -> Blocks:
