@@ -116,7 +116,6 @@ class RoomsKept(Model):
                     ".", dir_fd=top, follow_symlinks=False
                 )
                 for found in [
-                    # lup: ignore("os-file-ops", why="each file read through its directory's descriptor, never following a link, since a room writes the tree; pathlib reads by path")
                     os.stat(each, dir_fd=descriptor, follow_symlinks=False)
                     for each in files
                 ]

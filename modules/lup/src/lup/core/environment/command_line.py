@@ -462,7 +462,11 @@ async def begun(
     places = Places.found()
     if calling is None:
         if shutil.which("podman") is None:
-            refuse(name, "podman isn't here, so no machine of lup's runs to start a session", sys.stderr)
+            refuse(
+                name,
+                "podman isn't here, so no machine of lup's runs to start a session",
+                sys.stderr,
+            )
             return 1
         loader = Loader(
             places=places,

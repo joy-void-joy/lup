@@ -55,8 +55,8 @@ from lup.inbox.said import Naming as Named2
 from lup.machine.carrying import Carrying, Hearing, Leaving, Naming, SessionRoom
 from lup.machine.containers import Named
 from lup.machine.projects import Locating, Projects, Telling
-from lup.machine.rooms.layout import Kept
 from lup.machine.rooms.caches import CacheEmptied
+from lup.machine.rooms.layout import Kept
 from lup.machine.rooms.part import CacheNamed, Hidden, RoomFor, Rooms, WorktreeFor
 from lup.machine.sessions.held import Holds, Order, Standing
 from lup.machine.sessions.said import Hooked
@@ -453,7 +453,9 @@ class Sessions(
 
     def numbered(self, repository: str, room: str) -> str:
         """Return a name for a session of `repository` in `room` that none it started has: the room's, then the first number free (`project-1`)."""
-        taken = [each.name for each in self.kept().values() if each.repository == repository]
+        taken = [
+            each.name for each in self.kept().values() if each.repository == repository
+        ]
         return next(
             name
             for number in itertools.count(1)
