@@ -52,3 +52,24 @@ class Writes(Node):
     """The tool called, by the runtime's name for it."""
     changed: list[FileWrite] = []
     """Each file that differs from the version before, in path order."""
+
+
+class Mark(Node):
+    """How far the operator has reviewed a file on a branch: each version the version they marked reviewed, and its text.
+
+    One node for each file of each branch, every version kept, the latest
+    standing. A file's review starts from its latest mark: what changed since
+    shows, and a file standing at the version marked is settled. The text is
+    kept here, not only as the blob git names, since a version never
+    committed is a loose object `git gc` may prune.
+    """
+
+    kind: str = "review:mark"
+    branch: str
+    path: str
+    """The file's path from the worktree's root."""
+    blob: str | None = None
+    """The version marked, as git names its content; none where the operator
+    marked the file's removal."""
+    text: str | None = None
+    """Its text, where it's text; none where it's removed or binary."""
