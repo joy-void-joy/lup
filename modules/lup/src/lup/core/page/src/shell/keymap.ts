@@ -260,12 +260,12 @@ export const commands: Readonly<Record<string, Command>> = {
             }
         },
     },
-    /** Enter pane mode, to move between the outline, the document and the window: Space w w, or Esc twice. */
+    /** Enter pane mode, to move between the page's panes: Space w w, or Esc twice. */
     "panes": {
-        says: "move between the outline, the document and the window, in pane mode",
+        says: "move between the page's panes, in pane mode",
         short: "pane mode",
         run: (shell) => {
-            (shell.owner ?? shell).panes?.enter();
+            (shell.owner ?? shell).panes?.enter(shell);
         },
     },
     "pane-left": {
@@ -305,6 +305,32 @@ export const commands: Readonly<Record<string, Command>> = {
         },
     },
     /** Hide the outline beside the document, or show it again: `\`. */
+    /** Go to the dashboard's next tab, its next layout: `gt`, as vim's goes to its next tab page. */
+    "tab-next": {
+        says: "go to the next tab, the dashboard's next layout",
+        short: "next tab",
+        run: (shell) => {
+            const tabs = (shell.owner ?? shell).tabs;
+            if (tabs === null) {
+                shell.say("the page has no tabs");
+                return;
+            }
+            tabs.next();
+        },
+    },
+    /** Go to the dashboard's previous tab: `gT`. */
+    "tab-previous": {
+        says: "go to the previous tab, the dashboard's previous layout",
+        short: "previous tab",
+        run: (shell) => {
+            const tabs = (shell.owner ?? shell).tabs;
+            if (tabs === null) {
+                shell.say("the page has no tabs");
+                return;
+            }
+            tabs.previous();
+        },
+    },
     "overview": {
         says: "hide the outline beside the document, or show it again",
         run: (shell) => {
@@ -766,6 +792,8 @@ export const vimBindings: readonly Bind[] = [
     { keys: "]a", command: "waiting-next", modes: ["normal"] },
     { keys: "[a", command: "waiting-previous", modes: ["normal"] },
     { keys: "gd", command: "go", modes: ["normal"] },
+    { keys: "gt", command: "tab-next", modes: ["normal"] },
+    { keys: "gT", command: "tab-previous", modes: ["normal"] },
     { keys: "]f", command: "file-next", modes: ["normal"] },
     { keys: "[f", command: "file-previous", modes: ["normal"] },
     { keys: "]c", command: "change-next", modes: ["normal"] },

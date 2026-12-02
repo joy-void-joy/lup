@@ -17,7 +17,7 @@ export function line(id: string): fc.Arbitrary<Line> {
         reaches: null,
         sighted: null, standing: null,
         aside: [],
-        home: null,
+        home: null, beside: null,
         spans: [{ text, tone: "plain", ticking: null, gauge: null, refers: null }],
     }));
 }
@@ -37,7 +37,7 @@ export function markdown(id: string): fc.Arbitrary<Markdown> {
         reaches: null,
         sighted: null, standing: null,
         aside: [],
-        home: null,
+        home: null, beside: null,
         text: lines.join("\n"),
         tone: "plain",
         anchors: [],
@@ -56,7 +56,7 @@ export function fold(id: string, depth: number, kinds: readonly string[] = ["not
         reaches: null,
         sighted: null, standing: null,
         aside: [],
-        home: null,
+        home: null, beside: null,
         kind,
         summary: [{ text: summary, tone: "plain", ticking: null, gauge: null, refers: null }],
         open: null,

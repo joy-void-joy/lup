@@ -86,11 +86,15 @@ type Sent = Annotated[
 
 
 class Opened(Model):
-    """What the page is told once its token is read: the document's root view, and the kinds a project's modules declare."""
+    """What the page is told once its token is read: the document's root view, the kinds and layouts a project's modules declare, and the project's repository, which a layout's address names."""
 
     kind: Literal["opened"] = "opened"
     root: Viewing | None
     looks: Looks
+    repository: str | None = None
+    """The project's repository, by its name: a layout's address on the
+    dashboard is its name after the repository's (`/lup-next/papers`); none
+    where the dashboard serves no repository's, as a promise's."""
 
 
 class Answered(Model):

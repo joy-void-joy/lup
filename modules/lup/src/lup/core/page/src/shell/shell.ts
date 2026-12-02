@@ -56,8 +56,16 @@ export interface Placing {
     readonly owner?: Shell | null;
     /** Where the document's outline goes, beside it; none for no outline. */
     readonly aside?: HTMLElement | null;
-    /** What holds the page's panes, whose keys pane mode hears first; none for no pane mode. */
+    /** What holds the page's panes, whose keys pane mode hears first, the outline beside the document; none for no pane mode, or for the layout's own (`panes`). */
     readonly page?: HTMLElement | null;
+    /** Pane mode across a layout's panes, which every pane of it shares (`layout.ts`); none for the page's own around this shell, where it has one. */
+    readonly panes?: Panes | null;
+    /** Whether the line of keys is the page's, every pane of a layout drawing in it while the keys are in it, rather than this shell's alone. */
+    readonly sharesKeys?: boolean;
+    /** The dashboard's tabs, one for each layout, which `gt` and `gT` go between; none where it has none. */
+    readonly tabs?: Tabbing | null;
+    /** Told each time the cursor moves or what the document shows changes, as a pane following this one reads what's beside the cursor. */
+    readonly moved?: (shell: Shell) => void;
     /** The header over the document, saying where its cursor is; none for no header. */
     readonly header?: HTMLElement | null;
     /** The line of keys under the document, saying what the keys do where the cursor of the pane the keys are in is; none for no line of keys. */
@@ -70,6 +78,14 @@ export interface Placing {
     readonly dwell?: number;
 }
 
+
+/** The dashboard's tabs, one for each layout, which `gt` and `gT` go between. */
+export interface Tabbing {
+    /** Go to the next tab, from the last to the first. */
+    next(): void;
+    /** Go to the previous tab, from the first to the last. */
+    previous(): void;
+}
 
 /** The shell's state, as its laws read it: a value of its own, which later events don't change. */
 export interface ShellState {
@@ -108,14 +124,18 @@ export class Shell {
     readonly window: Window | null;
     /** The document's outline, beside it; none where the page has none. */
     readonly outline: Outline | null;
-    /** Pane mode, moving between the outline, the document and the window; none where the page has none. */
+    /** Pane mode, moving between the page's panes; none where the page has none. */
     readonly panes: Panes | null;
+    /** The dashboard's tabs, which `gt` and `gT` go between; none where it has none. */
+    readonly tabs: Tabbing | null;
     /** The ids of the blocks marked, each fold summary of one drawn so: in the outline, the folds the document shows. */
     marked: ReadonlySet<string> = new Set();
     /** The ids of the parts of the draft a send is taking, which say so on their line until the send ends. */
     sending: ReadonlySet<string> = new Set();
     readonly #header: HTMLElement | null;
     readonly #keys: HTMLElement | null;
+    /** Whether the line of keys is the page's, drawn by whichever pane the keys are in. */
+    readonly #sharesKeys: boolean;
     /** Whether the shell is made: its editor's first updates come while it's being made, before there's a frame to say them in. */
     #made = false;
     /** The review of what the draft sends where, as the core last told it. */
@@ -141,6 +161,8 @@ export class Shell {
         this.sightings = this.owner === null ? new Sightings(this, placing.dwell ?? 1500) : null;
         this.#header = placing.header ?? null;
         this.#keys = placing.keys ?? null;
+        this.#sharesKeys = placing.sharesKeys === true;
+        this.tabs = placing.tabs ?? null;
         const extensions = placing.extensions ?? [];
         this.window =
             this.owner === null
@@ -198,6 +220,9 @@ export class Shell {
                         if (update.selectionSet) {
                             shell.outline?.followed();
                         }
+                        if (update.selectionSet || update.docChanged) {
+                            placing.moved?.(shell);
+                        }
                         if (update.viewportChanged || update.docChanged) {
                             shell.outline?.viewed();
                         }
@@ -240,7 +265,11 @@ export class Shell {
             (this.owner ?? this).reframe();
         });
         const page = placing.page ?? null;
-        this.panes = this.owner === null && page !== null ? new Panes(this, page) : null;
+        this.panes =
+            this.owner !== null
+                ? null
+                : (placing.panes ??
+                  (page === null ? null : new Panes(page, () => [this.outline === null ? [] : [this.outline.shell], [this]].filter((column) => column.length > 0))));
         if (this.window !== null) {
             const window = this.window;
             this.#stopReviews = source.reviews((review) => {
@@ -450,10 +479,13 @@ export class Shell {
         if (!this.#made || (this.#header === null && this.#keys === null)) {
             return;
         }
-        const panes = [this.window?.shell() ?? null, this.outline?.shell ?? null].filter((each): each is Shell => each !== null);
-        const keyed = panes.find((each) => each.view.hasFocus) ?? this;
+        const panes = [this, this.window?.shell() ?? null, this.outline?.shell ?? null].filter((each): each is Shell => each !== null);
+        const keyed = panes.find((each) => each.view.hasFocus) ?? null;
         framed(this, this.#header, null);
-        framed(keyed, null, this.#keys);
+        // A layout's line of keys says what they do in the pane they're in, so only that pane draws it.
+        if (keyed !== null || !this.#sharesKeys) {
+            framed(keyed ?? this, null, this.#keys);
+        }
     }
 
     /** Return the review of what the draft sends where, as the core last told it. */

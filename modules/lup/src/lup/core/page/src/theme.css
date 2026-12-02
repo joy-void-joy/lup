@@ -49,12 +49,70 @@ body {
     padding: 0 1ch;
 }
 
-/* The page's panes, as the second lup's windows were: each framed in the border colour, a title over it, the one the
-   keys are in outlined in the focus colour. The outline beside the document; over the document the header of where its
-   cursor is, under it the line of keys; the window under the document, inside its editor. */
+/* The dashboard: a tab line along its top, one tab for each layout, the tab shown bright, and under it that tab's
+   layout, every other kept and hidden. */
+.lup-dashboard {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.lup-tabs {
+    display: flex;
+    gap: 0 2ch;
+    padding: 0 1ch;
+    border-bottom: 1px solid var(--lup-border);
+    white-space: nowrap;
+    overflow: hidden;
+    min-height: calc(var(--lup-lh) + 1px);
+}
+
+.lup-tab {
+    color: var(--lup-muted);
+    text-decoration: none;
+}
+
+.lup-tab-shown {
+    color: var(--lup-fg);
+    font-weight: 700;
+}
+
+/* A layout's panes, as the second lup's windows were: columns side by side, each its share of the page or a width of
+   its own, each column's panes stacked; each pane framed in the border colour, the one the keys are in outlined in the
+   focus colour; over a pane showing a view the header of where its cursor is, over an outline its title; the window
+   under a pane, inside its editor; under every pane, one line of keys. */
+.lup-laid {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.lup-laid[hidden] {
+    display: none;
+}
+
 .lup-page {
     display: flex;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
+}
+
+.lup-column {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 100%;
+    border-right: 1px solid var(--lup-border);
+}
+
+.lup-column:last-child {
+    border-right: none;
+}
+
+/* A column whose every pane is hidden, as the outline's once `\` hides it, takes no room. */
+.lup-column:not(:has(> .lup-pane:not([hidden]))) {
+    display: none;
 }
 
 .lup-pane {
@@ -62,7 +120,10 @@ body {
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-right: 1px solid var(--lup-border);
+}
+
+.lup-pane + .lup-pane {
+    border-top: 1px solid var(--lup-border);
 }
 
 .lup-pane:focus-within {
@@ -70,19 +131,15 @@ body {
     outline-offset: -2px;
 }
 
-.lup-outline-pane {
-    flex: 0 0 34ch;
-    max-width: 40%;
-}
-
 /* A pane hidden, as `\` hides the outline. */
 .lup-pane[hidden] {
     display: none;
 }
 
-.lup-document-pane {
-    flex: 1;
-    border-right: none;
+/* A pane following another before the cursor there is on anything showing something beside it. */
+.lup-following-none {
+    padding: 0 1ch;
+    color: var(--lup-muted);
 }
 
 .lup-pane-title,
