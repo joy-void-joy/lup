@@ -87,7 +87,9 @@ class Lifecycle(Part):
         """Stop lup's machine, and every container it runs.
 
         `lup stop` with nothing cited: it asks the machine to end, and waits
-        until it has, its parts stopping each project's containers.
+        until it has, its parts stopping each project's containers. Where the
+        machine answers but no process of it is recorded, it refuses rather
+        than guess which to stop.
         """
         del nothing, by
         elsewhere("stop")

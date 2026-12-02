@@ -22,7 +22,7 @@ Each module's doc is in its directory:
 - `modules/lup/src/lup/machine/rooms/README.md`: a session's room, what it holds and what it hides.
 - `modules/lup/src/lup/core/command_line/README.md`: the command line, `lup <module> <name>`, the answerer its calls go through, and a project's own command.
 - `modules/lup/src/lup/core/setup/README.md`: setting a repository up for lup, `lup init` and `lup new`, and what they write.
-- `modules/lup/src/lup/core/lifecycle/README.md`: lup's machine started, stopped, restarted and read: `lup start`, `lup stop`, `lup restart` and `lup status`.
+- `lup docs lifecycle`: lup's machine started, stopped, restarted and read: `lup start`, `lup stop`, `lup restart` and `lup status`.
 - `modules/lup/src/lup/core/store/README.md`: the store, the records modules keep their state as, and the database keeping them.
 - `modules/lup/src/lup/inbox/README.md`: the inbox, parties, concerns and piles, what's said between them, and where each stands.
 - `lup docs transcripts`: transcripts, every session's record read where the runtimes keep it, indexed with what the operator said through lup, and searched.
