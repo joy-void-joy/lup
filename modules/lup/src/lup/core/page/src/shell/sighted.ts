@@ -4,7 +4,7 @@
 // the server then runs what it offers (`Seen`). Each block is said seen once for what it shows, so one that changes
 // can be seen again.
 
-import { foldKind, nodeAt, offsetOf, viewKey, type Node } from "../document/tree";
+import { nodeAt, offsetOf, viewKey } from "../document/tree";
 import type { Viewing } from "../generated/read";
 import { sectionOf } from "./comments";
 import type { Shell } from "./shell";
@@ -105,7 +105,7 @@ export class Sightings {
                     offsetOf(node) === line.from &&
                     section?.viewing !== undefined &&
                     section.viewing !== null &&
-                    this.#open(node)
+                    this.#shell.shows(node)
                 ) {
                     const key = `${viewKey(section.viewing)}\n${node.block.id}\n${node.block.version ?? ""}`;
                     shown.set(key, { viewing: section.viewing, block: node.block.id, since: 0 });
@@ -114,15 +114,5 @@ export class Sightings {
             }
         }
         return shown;
-    }
-
-    /** Say whether no closed fold hides `node`. */
-    #open(node: Node): boolean {
-        for (let at = node.parent; at !== null; at = at.parent) {
-            if (foldKind(at) !== null && !this.#shell.isOpen(at)) {
-                return false;
-            }
-        }
-        return true;
     }
 }

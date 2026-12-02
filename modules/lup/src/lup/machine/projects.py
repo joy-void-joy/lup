@@ -41,6 +41,7 @@ from lup.core.errors import LupError
 from lup.core.running.plan import Name, PartPlan, Plan
 from lup.core.running.wire import Planning, Rendering, Start, read
 from lup.core.shell.blocks import Blocks, Fold, Line, Span
+from lup.core.store import layout
 from lup.core.told.guidance import Guidance
 from lup.core.types import Model
 from lup.machine.approvals import Approvals, Asking
@@ -249,7 +250,12 @@ class Base(Model):
         return f"FROM {self.image}\nRUN " + " \\\n    && ".join(steps) + "\n"
 
 
-class Projects(Part, machine=True, shared=True):
+class Projects(
+    Part,
+    machine=True,
+    shared=True,
+    calls=[Approvals, Carrying, Containers, Logins, Secrets, Trees],
+):
     """The machine's part running each project: planning its declaration in a container, and starting the containers its plan says."""
 
     places: Data
@@ -363,10 +369,11 @@ class Projects(Part, machine=True, shared=True):
 
     @lup.service
     async def machinewide(self, sharing: Sharing, by: Machine) -> Shared:
-        """Start each part one for the whole machine that doesn't hold the machine in a container of its own, from the machine's own code, holding only what it declares, in place of those started before: as the machine's parts start.
+        """Start each part one for the whole machine that doesn't hold the machine in a container of its own, from the machine's own code, holding only what it declares, in place of those started before: as the machine's parts start. Every part holding the store's database runs in one, the store's, which they share.
 
         A part holding a secret nothing's kept for the home repository waits,
-        not started. Raise `RefusedError` where a container doesn't start.
+        not started, with every part sharing its container. Raise
+        `RefusedError` where a container doesn't start.
         """
         del by
         for name in self.machinewides.containers:
@@ -394,12 +401,32 @@ class Projects(Part, machine=True, shared=True):
             )
             for each in parts
         }
-        waiting = [name for name, values in held.items() if values.missing]
+        missing = [name for name, values in held.items() if values.missing]
+        store = [each for each in parts if each.holds.store]
+        groups = [
+            *([store] if store else []),
+            *([each] for each in parts if not each.holds.store),
+        ]
+        waiting = [
+            each.named()
+            for group in groups
+            if any(member.named() in missing for member in group)
+            for each in group
+        ]
         self.generation += 1
         placements = [
-            await self.shared_at(sharing, each, interpreters, held[each.named()].values)
-            for each in parts
-            if each.named() not in waiting
+            await self.shared_at(
+                sharing,
+                group,
+                interpreters,
+                {
+                    name: value
+                    for each in group
+                    for name, value in held[each.named()].values.items()
+                },
+            )
+            for group in groups
+            if not any(each.named() in waiting for each in group)
         ]
         failed = {
             name: why
@@ -453,18 +480,23 @@ class Projects(Part, machine=True, shared=True):
     async def shared_at(
         self,
         sharing: Sharing,
-        part: PartPlan,
+        parts: list[PartPlan],
         interpreters: Path,
         secrets: dict[str, str],
     ) -> Placement:
-        """Start the container of the part one for the whole machine `part`, from the machine's own environment, read-only, its data the directory it kept on the machine, and return where it runs."""
-        name = f"lup-machine-{part.module}-{part.part}-{self.generation}"
+        """Start the container of `parts`, one for the whole machine, from the machine's own environment, read-only, their data the directories they kept on the machine, and return where they run: one part, or every part holding the store's database, in the store's container."""
+        named = (
+            "store"
+            if any(each.holds.store for each in parts)
+            else "-".join(f"{each.module}-{each.part}" for each in parts)
+        )
+        name = f"lup-machine-{named}-{self.generation}"
         directory = await Carrying.directory(Naming(container=name))
         start = Start(
             root=sharing.root,
             declaration=sharing.declaration,
             repository=sharing.repository,
-            parts=[part.named()],
+            parts=[each.named() for each in parts],
             listening=Path("/run/lup/listening.sock"),
             calling=Path("/run/lup/calling.sock"),
             secrets=None if not secrets else Path("/run/lup/secrets"),
@@ -478,15 +510,16 @@ class Projects(Part, machine=True, shared=True):
                 file = kept / each
                 file.touch(mode=0o600)
                 file.write_text(value)
-        await Containers.built(self.image(sharing.repository, part.packages))
-        spec = self.shared_spec(sharing, part, name, interpreters, directory.path)
+        packages = list(dict.fromkeys(name for each in parts for name in each.packages))
+        await Containers.built(self.image(sharing.repository, packages))
+        spec = self.shared_spec(sharing, parts, name, interpreters, directory.path)
         spec = spec.model_copy(
             update={"env": {**spec.env, "LUP_ASKED": start.model_dump_json()}}
         )
         await Containers.started(spec)
         return Placement(
             repository=sharing.repository,
-            parts=[part.named()],
+            parts=[each.named() for each in parts],
             container=name,
             directory=directory.path,
         )
@@ -494,12 +527,12 @@ class Projects(Part, machine=True, shared=True):
     def shared_spec(
         self,
         sharing: Sharing,
-        part: PartPlan,
+        parts: list[PartPlan],
         name: str,
         interpreters: Path,
         sockets: Path,
     ) -> Spec:
-        """Return the container named `name` of the part one for the whole machine `part`: the machine's tree, environment and interpreters read-only at their own paths, its data the directory it kept on the machine, its sockets in memory.
+        """Return the container named `name` of `parts`, one for the whole machine: the machine's tree, environment and interpreters read-only at their own paths, the data each kept on the machine, and the store's directory where one holds its database, its sockets in memory.
 
         Its Python runs isolated (`-I`), from `/`, so no tree it starts in,
         the installed `lup`'s `lup/machine/` among them, is searched for
@@ -509,8 +542,12 @@ class Projects(Part, machine=True, shared=True):
         source tree an editable install points at among them, so `lup` is
         whole there.
         """
-        data = sharing.data / part.named()
-        data.mkdir(parents=True, exist_ok=True)
+        kept = [sharing.data / each.named() for each in parts]
+        if any(each.holds.store for each in parts):
+            kept.append(sharing.data / layout.DIRECTORY)
+        for each in kept:
+            each.mkdir(parents=True, exist_ok=True)
+        packages = list(dict.fromkeys(name for each in parts for name in each.packages))
         imported = [
             Bind(source=each.resolve(), target=each)
             for each in dict.fromkeys(sharing.paths)
@@ -518,7 +555,7 @@ class Projects(Part, machine=True, shared=True):
         ]
         return Spec(
             name=name,
-            image=self.image(sharing.repository, part.packages),
+            image=self.image(sharing.repository, packages),
             command=[
                 str(sharing.environment / "bin" / "python"),
                 "-I",
@@ -531,7 +568,10 @@ class Projects(Part, machine=True, shared=True):
                 Bind(source=sharing.environment.resolve(), target=sharing.environment),
                 Bind(source=interpreters.resolve(), target=interpreters),
                 *imported,
-                Bind(source=data.resolve(), target=data, read_only=False),
+                *(
+                    Bind(source=each.resolve(), target=each, read_only=False)
+                    for each in kept
+                ),
                 Bind(source=sockets, target=Path("/run/lup"), read_only=False),
             ],
             output=self.output(name),

@@ -310,8 +310,8 @@ class Carrying(Part, machine=True, shared=True):
         """Say where a service call the machine's own parts make goes, for a part that doesn't run on the machine: the container of a part one for the whole machine, as the home repository's plan says; else the container of the project the call names (`lup.within`) running the part serving it.
 
         Raise `RefusedError` where the part runs one per project and the call
-        names none, the project named runs no part serving it, or that part
-        isn't running.
+        names none, the project named runs no part serving it, that part runs
+        in each session's own room, or it isn't running.
         """
         del by
         machinewide = self.hosted.serving("service", aiming.service)
@@ -338,6 +338,12 @@ class Carrying(Part, machine=True, shared=True):
         serving = None if plan is None else plan.serving("service", aiming.service)
         if serving is None:
             message = f"{aiming.project} runs no part serving `{aiming.service}`"
+            raise RefusedError(message)
+        if serving.holds.room:
+            message = (
+                f"`{aiming.service}` is `{serving.named()}`'s, which runs in each "
+                "session's own room, for its agent alone: the machine never calls it"
+            )
             raise RefusedError(message)
         placement = next(
             (
@@ -480,12 +486,16 @@ class Carrying(Part, machine=True, shared=True):
         part one for the whole machine that doesn't hold it, in its own
         container; or else by the machine's own parts, which refuse what none
         of them serves: never by another project's part, and a part a plan
-        says is the machine's is only ever the machine's own. Raise
+        says is the machine's is only ever the machine's own. A part run in
+        each session's own room is reached from that room alone, the call
+        going back to the room it came from with its conversation kept, so
+        what the room's code calls in turn is by the same agent. Raise
         `RefusedError` where the directory is no container's, no session's
         room nor the operator's, where a conversation is named from anywhere
         but a room, where the call is to a command answered where `lup` is
-        typed (`here`), or where the project's part answering the call isn't
-        running.
+        typed (`here`), where it's to a part run in each session's room and
+        comes from anywhere but a room, or where the project's part answering
+        the call isn't running.
         """
         del by
         vouched = self.vouched(
@@ -509,6 +519,17 @@ class Carrying(Part, machine=True, shared=True):
             raise RefusedError(message)
         if serving is None or serving.holds.machine or serving.holds.shared:
             return self.machines(way, call)
+        if serving.holds.room:
+            room = self.seat(arrival.directory)
+            if room is None:
+                message = (
+                    f"{way.said()} is `{serving.named()}`'s, which runs in each "
+                    "session's own room, from its worktree, for its agent alone: "
+                    "it's reached from that room, never from here"
+                )
+                raise RefusedError(message)
+            kept = call.model_copy(update={"conversation": arrival.call.conversation})
+            return Route(to=room.directory / "listening.sock", call=kept)
         placement = next(
             (
                 each
@@ -566,7 +587,9 @@ class Carrying(Part, machine=True, shared=True):
         """Say what a caller asking on a socket may call: who they are, from the directory it came in on, and their project's plan, the machine's own parts' beside it.
 
         A project's parts that the machine runs are the machine's, offered
-        once, as the machine's. The modules and the looks of both are
+        once, as the machine's; a part run in each session's own room is
+        offered to a room alone, the one place it's reached from. The modules
+        and the looks of both are
         offered, the project's first, so a verb either declares reaches the
         command offered under it, and help names each module. Raise
         `RefusedError` where the directory is no container's, no session's
@@ -576,8 +599,19 @@ class Carrying(Part, machine=True, shared=True):
         vouched = self.vouched(visiting.directory, visiting.repository)
         repository = vouched.repository
         own = Plan() if repository is None else self.plans.get(repository, Plan())
+        roomed = self.seat(visiting.directory) is not None
         parts = [
-            each for each in own.parts if not (each.holds.machine or each.holds.shared)
+            each
+            for each in own.parts
+            if not (each.holds.machine or each.holds.shared)
+            and (roomed or not each.holds.room)
+        ]
+        unreached = [
+            way.name
+            for each in own.parts
+            if each.holds.room and not roomed
+            for way in each.doorways
+            if way.door == "tool"
         ]
         named = [each.name for each in own.modules]
         return Offer(
@@ -588,10 +622,17 @@ class Carrying(Part, machine=True, shared=True):
                     *(each for each in self.hosted.modules if each.name not in named),
                 ],
                 parts=[*parts, *self.hosted.parts],
-                tools=[*own.tools, *self.hosted.tools],
+                tools=[
+                    *(each for each in own.tools if each.name not in unreached),
+                    *self.hosted.tools,
+                ],
                 looks=own.looks.beside(self.hosted.looks),
             ),
         )
+
+    def seat(self, directory: Path) -> SessionRoom | None:
+        """Return the session's room whose directory of sockets is `directory`; none where it's no running room's."""
+        return next((each for each in self.rooms if each.directory == directory), None)
 
     def vouched(
         self, directory: Path, named: str | None, conversation: str | None = None
@@ -603,7 +644,7 @@ class Carrying(Part, machine=True, shared=True):
         where the directory is no container's, no session's room nor the
         operator's, or where a caller that isn't a room names a conversation.
         """
-        room = next((each for each in self.rooms if each.directory == directory), None)
+        room = self.seat(directory)
         if room is not None:
             return Vouched(
                 by=Agent.of(room.session, conversation), repository=room.repository

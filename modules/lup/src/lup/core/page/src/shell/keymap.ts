@@ -7,7 +7,7 @@
 
 import { Vim, getCM } from "@replit/codemirror-vim";
 
-import type { FoldKind, Verb } from "../generated/read";
+import type { FoldKind, Referred, Verb } from "../generated/read";
 import { counted, every, foldKind, nodeAt, offsetOf, ownLines, type Node } from "../document/tree";
 import { bindIndenting } from "./markdown";
 import { looksOf, matters } from "./rows";
@@ -388,6 +388,20 @@ export const commands: Readonly<Record<string, Command>> = {
             changed(shell, false);
         },
     },
+    /** Go to what's cited under the cursor, else to where the block it's in lives, one level up: `gd`. */
+    "go": {
+        says: "go to what's cited under the cursor, else to where what it's on lives",
+        short: "go there",
+        run: (shell) => {
+            const owner = shell.owner ?? shell;
+            const referred = citedAt(owner) ?? homeAt(owner);
+            if (referred === null) {
+                owner.say("nothing here cites anything, nor lives anywhere else");
+                return;
+            }
+            followed(owner, referred);
+        },
+    },
     /** Go to the next comment after the cursor, opening what folds over it: `]n`. */
     "comment-next": {
         says: "go to the next comment",
@@ -580,19 +594,10 @@ function jumped(shell: Shell, forward: boolean): void {
  */
 function went(shell: Shell, forward: boolean, wanted: (node: Node) => boolean, called: string, opening: boolean): void {
     const head = shell.view.state.selection.main.head;
-    const hiding = (node: Node): Node | null => {
-        let outermost: Node | null = null;
-        for (let at = node.parent; at !== null; at = at.parent) {
-            if (foldKind(at) !== null && !shell.isOpen(at)) {
-                outermost = at;
-            }
-        }
-        return outermost;
-    };
     const starts = every(shell.document.root)
         .filter(wanted)
         .map((node) => {
-            const hidden = opening ? null : hiding(node);
+            const hidden = opening ? null : shell.hiding(node);
             return { node, at: offsetOf(hidden ?? node), hidden };
         });
     const found = forward ? starts.find((each) => each.at > head) : starts.filter((each) => each.at < head).at(-1);
@@ -650,6 +655,81 @@ function changed(shell: Shell, forward: boolean): void {
     shell.go(found.at);
 }
 
+/**
+ * Return what's cited where `shell`'s cursor is: what the innermost block holding it says its text cites (`refers`),
+ * where the cursor's on what it's said as; else a span referring to a view the cursor's on; none where it's on neither.
+ */
+function citedAt(shell: Shell): Referred | null {
+    const head = shell.view.state.selection.main.head;
+    const line = shell.view.state.doc.lineAt(head);
+    const column = head - line.from;
+    for (let node: Node | null = nodeAt(shell.document.root, head); node !== null; node = node.parent) {
+        const block = node.block;
+        if (block?.block === "markdown") {
+            for (const refer of block.refers) {
+                for (let at = line.text.indexOf(refer.said); at !== -1; at = line.text.indexOf(refer.said, at + 1)) {
+                    const after = line.text[at + refer.said.length] ?? "";
+                    // A citation runs on no further: `@12` isn't `@123`'s.
+                    if (column >= at && column < at + refer.said.length && !/[\w-]/.test(after)) {
+                        return refer;
+                    }
+                }
+            }
+        }
+        const spans = block?.block === "line" ? block.spans : block?.block === "fold" && offsetOf(node) === line.from ? block.summary : [];
+        let start = 0;
+        for (const span of spans) {
+            if (span.refers !== null && column >= start && column < start + span.text.length) {
+                return { said: span.text, viewing: span.refers, block: null };
+            }
+            start += span.text.length;
+        }
+        if (block !== null) {
+            return null;
+        }
+    }
+    return null;
+}
+
+/** Return where the innermost block holding `shell`'s cursor that says so lives (`home`); none where none does. */
+function homeAt(shell: Shell): Referred | null {
+    for (let node: Node | null = nodeAt(shell.document.root, shell.view.state.selection.main.head); node !== null; node = node.parent) {
+        if (node.block?.home != null) {
+            return node.block.home;
+        }
+    }
+    return null;
+}
+
+/**
+ * Go where `referred` is: to its block where the document shows it, opening the folds over it, vim's jump list keeping
+ * where the cursor was for Ctrl+O; else open its view in the window.
+ */
+function followed(shell: Shell, referred: Referred): void {
+    const head = shell.view.state.selection.main.head;
+    const found = referred.block === null ? undefined : every(shell.document.root).find((node) => node.block?.id === referred.block && node.lines > 0);
+    if (found === undefined) {
+        shell.window?.view(referred.viewing, referred.said === "" ? referred.viewing.view : referred.said);
+        return;
+    }
+    const over: string[] = [];
+    for (let at = found.parent; at !== null; at = at.parent) {
+        if (foldKind(at) !== null && !shell.isOpen(at)) {
+            over.push(at.key);
+        }
+    }
+    if (over.length > 0) {
+        shell.fold(over, true);
+    }
+    const cm = getCM(shell.view);
+    const to = offsetOf(found);
+    if (cm !== null) {
+        Vim.getVimGlobalState_().jumpList.add(cm as Parameters<typeof Vim.handleKey>[0], cm.posFromIndex(head), cm.posFromIndex(to));
+    }
+    shell.go(to);
+    shell.say(referred.said === "" ? null : `at ${referred.said}`);
+}
+
 /** Return the levels of the folds open, or closed, in the shell's document. */
 function levels(shell: Shell, open: boolean): number[] {
     return every(shell.document.root).flatMap((node) => {
@@ -685,6 +765,7 @@ export const vimBindings: readonly Bind[] = [
     { keys: "[[", command: "item-previous", modes: ["normal"] },
     { keys: "]a", command: "waiting-next", modes: ["normal"] },
     { keys: "[a", command: "waiting-previous", modes: ["normal"] },
+    { keys: "gd", command: "go", modes: ["normal"] },
     { keys: "]f", command: "file-next", modes: ["normal"] },
     { keys: "[f", command: "file-previous", modes: ["normal"] },
     { keys: "]c", command: "change-next", modes: ["normal"] },

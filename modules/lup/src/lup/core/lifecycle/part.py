@@ -64,7 +64,7 @@ def elsewhere(command: str) -> NoReturn:
     raise RefusedError(message, about=[command])
 
 
-class Lifecycle(Part):
+class Lifecycle(Part, project=True):
     """lup's machine started, stopped, restarted and read, by `lup` where it's typed."""
 
     @lup.command
