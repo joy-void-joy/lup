@@ -845,6 +845,38 @@ class InboxPromises(Part):
         assert isinstance(refused, Refused)
 
     @lup.promise
+    async def the_project_sides_agents_stand_apart_from_the_dev_sides(
+        self, by: Testing
+    ) -> None:
+        """The list of every party sets the agents of the project side's rooms apart, in one closed fold after the dev side's; given a side, the list and what waits show that side's alone, a session in no room being the dev side's."""
+        started = await by.started(project())
+        coder, run = Agent.of("coder-id"), Agent.of("run-id")
+        for agent, name, room in [(coder, "coder", "dev"), (run, "run", "runs")]:
+            await started.serve(
+                "agent_named",
+                Naming(repository="harness", agent=agent, name=name, room=room),
+                Machine(),
+            )
+        for agent, asking in [(coder, "from the code?"), (run, "from the run?")]:
+            await said(started, "ask", AskSaid(question=asking, wait=False), agent)
+        every = await viewed(started, "parties", PartiesOf(repository="harness"))
+        [apart] = [each for each in folds(every) if each.id == "project-side"]
+        assert apart.kind == "cleared"
+        assert isinstance(apart.content, list)
+        assert [each.summary[0].text for each in folds(Blocks.of(*apart.content))] == [
+            "@run"
+        ]
+        assert "@coder" in [each.summary[0].text for each in folds(every)]
+        runs = PartiesOf(repository="harness", side="project")
+        assert [
+            each.summary[0].text
+            for each in folds(await viewed(started, "parties", runs))
+        ] == ["@run"]
+        waits = (await viewed(started, "waiting", runs)).text()
+        assert "from the run?" in waits
+        assert "from the code?" not in waits
+
+    @lup.promise
     async def a_reply_clears_what_it_answers_unless_kept(self, by: Testing) -> None:
         """A comment the operator writes on an item, in the dashboard, marks it cleared too, the mark going with the comment at the send; kept back in the review, the comment goes and the item stays, the mark leaving the draft with its reply."""
         started = await by.started(project())

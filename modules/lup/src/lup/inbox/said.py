@@ -625,6 +625,11 @@ class PartiesOf(Model):
     """The agents to show alone, by lup's id for each (`lup.Agent.id`), which
     stays put as they're renamed: each laid out as the list of every party
     lays it out, what's under them in it. None for every party."""
+    side: Literal["dev", "project"] | None = None
+    """Only the parties of one side: the agents whose sessions run in a room of
+    that side (`lup.core.declaration.rooms`), a session in no room the dev
+    side's, and on the dev side the piles too. None for both, the project
+    side's agents set aside in one fold of their own after the dev side's."""
 
 
 class PartyOf(Model):

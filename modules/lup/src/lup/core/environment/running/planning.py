@@ -8,24 +8,31 @@ to the project's root (`lup/core/running/README.md`, *The plan*).
 
 import inspect
 import sys
+from functools import partial
 from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel, ValidationError
+
+from lup.core.command_line.asking import MODULES, Among, offering
+from lup.core.declaration.errors import ProjectError
+from lup.core.declaration.grammar import Selection
 from lup.core.doors.command import CommandDoor
 from lup.core.doors.door import is_model
 from lup.core.doors.on import OnDoor
 from lup.core.doors.service import ServiceDoor
 from lup.core.doors.tool import ToolDoor
-from lup.core.environment.declaration import Resolved, load, resolve
+from lup.core.environment.declaration import Resolved, default, load, resolve
 from lup.core.module import Core
 from lup.core.running.packages import Packages
-from lup.core.running.plan import Doorway, ModulePlan, PartPlan, Plan
+from lup.core.running.plan import CORE, Doorway, ModulePlan, PartPlan, Plan
 from lup.core.running.secret_files import SecretFiles
 from lup.core.shell.view import ViewDoor
-from lup.core.types import schema_of
+from lup.core.types import JsonObject, Model, schema_of
 
 if TYPE_CHECKING:
+    from lup.core.declaration.module import Module
     from lup.core.environment.doors import Entry, Serves
 
 
@@ -58,7 +65,7 @@ def plan_of(resolved: Resolved, loaded: list[str], root: Path | None = None) -> 
             for each in resolved.modules
         ],
         parts=[
-            part_plan(each, served.get(each.named(), []), root)
+            part_plan(each, served.get(each.named(), []), root, resolved.modules)
             for each in resolved.doors.served
         ],
         tools=resolved.doors.tools(),
@@ -92,14 +99,18 @@ def source_of(part: type, root: Path | None) -> str | None:
     return path.relative_to(base).as_posix() if path.is_relative_to(base) else None
 
 
-def part_plan(serves: Serves, entries: list[Entry], root: Path | None) -> PartPlan:
-    """Return one part's plan, its methods being `entries`: what it holds, the file it's defined in, each method it serves behind a door a party calls, each event its methods run at, and the packages its programs are in."""
+def part_plan(
+    serves: Serves, entries: list[Entry], root: Path | None, modules: list[Module]
+) -> PartPlan:
+    """Return one part's plan, its methods being `entries`, in a project of `modules`: what it holds, the file it's defined in, each method it serves behind a door a party calls, each event its methods run at, and the packages its programs are in."""
     return PartPlan(
         module=serves.module.name,
         part=serves.part.__name__,
         holds=serves.part.holds(),
         source=source_of(serves.part, root),
-        doorways=[way for entry in entries if (way := doorway(entry)) is not None],
+        doorways=[
+            way for entry in entries if (way := doorway(entry, modules)) is not None
+        ],
         hears=list(
             dict.fromkeys(
                 entry.method.door.event.__name__
@@ -117,8 +128,54 @@ def part_plan(serves: Serves, entries: list[Entry], root: Path | None) -> PartPl
     )
 
 
-def doorway(entry: Entry) -> Doorway | None:
-    """Return how calls to the method behind `entry` are routed; none behind a door no party calls, a hook's or a promise's."""
+class Listed(Model):
+    """An entry a module's field lists, as a question offers it: its name, and what it is."""
+
+    name: str
+    description: str = ""
+
+
+def offered_by(module: Module, modules: list[Module], among: str) -> Among:
+    """Return the words a question of a command of `module`, in a project of `modules`, offers where it names `among` (`Asked.among`): the project's modules it may go without, those lup selects by default ticked, for `modules`; else the entries of `module`'s field named so, each by its name and description.
+
+    Raise `ProjectError` where `among` names no field of `module` listing
+    entries that each say a name.
+    """
+    if among == MODULES:
+        cores = [each for each in modules if each.name == CORE]
+        always = [CORE, *(need.name for each in cores for need in each.requires)]
+        defaults = [each.name for each in default()]
+        optional = [each for each in modules if each.name not in always]
+        return Among(
+            choices={each.name: each.summary() for each in optional},
+            ticked=[each.name for each in optional if each.name in defaults],
+        )
+    field = type(module).model_fields.get(among)
+    kind = None if field is None else field.annotation
+    if not (isinstance(kind, type) and issubclass(kind, Selection)):
+        message = (
+            f"a question of `{module.name}` offers the words of `{among}`, which "
+            f"isn't a field of `{module.name}` listing entries"
+        )
+        raise ProjectError(message, about=[module.name])
+    # lup: ignore("reportUnknownArgumentType", why="a field's selection, read by its name at run time, lists entries of a type only the field knows; each is read by its attributes into `Listed`")
+    entries: list[BaseModel] = module.held(kind)
+    try:
+        listed = [Listed.model_validate(each, from_attributes=True) for each in entries]
+    except ValidationError as unnamed:
+        message = (
+            f"a question of `{module.name}` offers the entries of `{among}`, which "
+            f"don't each say a name: {unnamed}"
+        )
+        raise ProjectError(message, about=[module.name]) from unnamed
+    return Among(choices={each.name: each.description for each in listed})
+
+
+def doorway(entry: Entry, modules: list[Module]) -> Doorway | None:
+    """Return how calls to the method behind `entry` are routed, in a project of `modules`, the words each question of what it takes offers filled in (`offered_by`); none behind a door no party calls, a hook's or a promise's.
+
+    Raise `ProjectError` where a question names words nothing offers.
+    """
     here = False
     verb: str | None = None
     alone = False
@@ -144,11 +201,22 @@ def doorway(entry: Entry) -> Doorway | None:
         name=entry.name,
         parties=[each.__name__ for each in entry.method.parties()],
         description=taken.description,
-        input_schema=schema_of(model) if is_model(model) else {},
+        input_schema=worded(schema_of(model), entry.serves.module, modules)
+        if is_model(model)
+        else {},
         here=here,
         verb=verb,
         alone=alone,
     )
+
+
+def worded(schema: JsonObject, module: Module, modules: list[Module]) -> JsonObject:
+    """Return `schema`, what a command of `module` takes, each question in it given the words it names (`offered_by`).
+
+    Raise `ProjectError` where a question names words nothing offers.
+    """
+    filled = offering(schema, partial(offered_by, module, modules))
+    return filled if isinstance(filled, dict) else schema
 
 
 def files(root: Path) -> list[str]:

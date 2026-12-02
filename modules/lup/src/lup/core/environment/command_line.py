@@ -300,7 +300,7 @@ def main() -> None:
     `lup init` and `lup new` come first: they're lup's own program acting on
     the operator's machine, writing their files and running their git and uv,
     never a project's code, so they're answered here, as the operator, over
-    lup's default modules alone, before any declaration is read, then register
+    every module lup ships, before any declaration is read, then register
     the repository with the machine (`SettingUp`, `lup/core/setup/README.md`). So
     do `lup start`, `lup stop`, `lup restart` and `lup status` at the
     operator's own terminal, which act on the machine itself (`Lifecycling`,
@@ -310,7 +310,10 @@ def main() -> None:
     words = sys.argv[1:]
     if setting_up(words):
         lups = SettingUp(
-            by=Operator(), resolved=resolve(Project()), repository="lup", runs=Local()
+            by=Operator(),
+            resolved=resolve(Project(modules=Modules.all())),
+            repository="lup",
+            runs=Local(),
         )
         ran(lups, "lup", words, CORE, TypedIn(directory=Path.cwd()))
     calling = LupSettings().lup_calling

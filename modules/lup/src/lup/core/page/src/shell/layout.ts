@@ -214,11 +214,17 @@ export interface Tab {
 }
 
 /**
- * Return the tabs of the home repository's layouts, `looks`', lup's own first, at `/`, each other at its address
- * after `repository`'s name; then those of each project `elsewhere`, its own lup layout first, each at its address.
+ * Return the tabs of the home repository's layouts, `looks`', lup's own first, at `/`, then its dev side's and its
+ * project side's, each other at its address after `repository`'s name; then those of each project `elsewhere`, in the
+ * same order, each at its address.
  */
 export function tabsOf(looks: Looks, repository: string | null, elsewhere: readonly Elsewhere[] = []): Tab[] {
-    const ordered = (layouts: readonly OwnedLayout[]) => [...layouts.filter((each) => each.module === "core"), ...layouts.filter((each) => each.module !== "core")];
+    // lup's own first, then the dev side's, then the project side's, each in the order declared.
+    const ordered = (layouts: readonly OwnedLayout[]) => [
+        ...layouts.filter((each) => each.module === "core"),
+        ...layouts.filter((each) => each.module !== "core" && each.kind.side === "dev"),
+        ...layouts.filter((each) => each.module !== "core" && each.kind.side === "project"),
+    ];
     const at = (project: string, owned: OwnedLayout) => `/${encodeURIComponent(project)}/${encodeURIComponent(owned.kind.name)}`;
     return [
         ...ordered(looks.layouts).map((owned, index) => ({ repository: null, owned, address: index === 0 || repository === null ? "/" : at(repository, owned) })),
@@ -308,7 +314,7 @@ export class Dashboard implements Tabbing {
         body.element.hidden = false;
         this.#line.replaceChildren(
             ...this.#tabs.map((each, index) => {
-                const item = made("a", index === at ? "lup-tab lup-tab-shown" : "lup-tab");
+                const item = made("a", `lup-tab lup-tab-${each.owned.kind.side}${index === at ? " lup-tab-shown" : ""}`);
                 item.textContent = each.repository === null ? each.owned.kind.name : `${each.repository} · ${each.owned.kind.name}`;
                 item.setAttribute("href", each.address);
                 item.addEventListener("click", (event) => {
