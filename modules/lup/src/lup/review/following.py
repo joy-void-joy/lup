@@ -69,7 +69,7 @@ class Following(Part, project=True):
                             Span(
                                 text="",
                                 tone="muted",
-                                ticking=Ticking(since=version.at, said="{} ago"),
+                                ticking=Ticking(since=version.at, after=" ago"),
                             ),
                         ],
                     ),
