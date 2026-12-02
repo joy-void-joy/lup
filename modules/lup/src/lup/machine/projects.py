@@ -38,7 +38,7 @@ from lup.core.doors.events import Stopping
 from lup.core.doors.parties import Agent, Machine, Operator
 from lup.core.doors.parts import Data, Part, Program, Runtime, SshAgent
 from lup.core.errors import LupError
-from lup.core.running.plan import Name, PartPlan, Plan
+from lup.core.running.plan import DEV, Name, PartPlan, Plan
 from lup.core.running.wire import Planning, Rendering, Start, read
 from lup.core.shell.blocks import Blocks, Fold, Line, Span
 from lup.core.store import layout
@@ -135,10 +135,13 @@ class Located(Model):
 
 
 class Telling(Model):
-    """A session of a project, whose guidance at its start is asked for: the project, and the session's own agent."""
+    """A session of a project, whose guidance at its start is asked for: the project, the session's own agent, and the room it's in."""
 
     repository: str
     agent: Agent
+    room: str = DEV
+    """The project's room the session is in, whose modules' sections alone
+    it's told."""
 
 
 class Sharing(Model):
@@ -174,6 +177,12 @@ class Shared(Model):
 
 class Statusing(Model):
     """Asking what the machine runs, giving nothing."""
+
+
+class Listed(Model):
+    """The projects the machine runs, by their repositories' names, in the order they were opened."""
+
+    repositories: list[str] = []
 
 
 class Registered(Done):
@@ -596,7 +605,7 @@ class Projects(
 
     @lup.service
     async def guided(self, telling: Telling, by: Machine) -> Guidance:
-        """Render what a session of a project running is told at its start, its declaration at the commit it runs loaded in a container, run to its end, which prints it.
+        """Render what a session of a project running is told at its start, in the room it's in, its declaration at the commit it runs loaded in a container, run to its end, which prints it.
 
         Raise `RefusedError` where it isn't running, or its guidance doesn't
         render.
@@ -616,6 +625,7 @@ class Projects(
             root=source.root,
             declaration=located.opening.declaration,
             agent=telling.agent,
+            room=telling.room,
         )
         name = f"lup-told-{telling.repository}"
         finished = await Containers.ran(
@@ -732,6 +742,12 @@ class Projects(
         self.machinewides = Shared()
         if refusals:
             raise ContainerError("; ".join(refusals))
+
+    @lup.service
+    async def projects_open(self, asking: Statusing, by: Machine) -> Listed:
+        """Return the projects the machine runs, by their repositories: what its dashboard serves beside the home repository's, a tab each."""
+        del asking, by
+        return Listed(repositories=list(self.projects))
 
     @lup.view
     async def status(self, asking: Statusing, by: Operator) -> Blocks:

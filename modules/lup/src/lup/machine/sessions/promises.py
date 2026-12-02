@@ -163,6 +163,11 @@ class Podman(MutableModel, Responding, arbitrary_types_allowed=True):
                 f"--name=lup-told-{REPOSITORY}" in arguments
             ):
                 return Answering(output=GUIDANCE.model_dump_json())
+            case ["run", "--interactive", *_] if any(
+                each.startswith(f"--name=lup-{REPOSITORY}-worktree-")
+                for each in arguments
+            ):
+                return Answering()
             case ["run", "--detach", *_]:
                 return Answering()
             case ["stop", *_, name]:
@@ -330,16 +335,48 @@ class Holder(MutableModel, Responding, arbitrary_types_allowed=True):
 
 
 class Listed(Model):
-    """A session as the machine lists it, of which the promises read lup's id for it and its name."""
+    """A session as the machine lists it, of which the promises read lup's id for it, its name and its room."""
 
     session: str
     name: str
+    room: str
 
 
 class Listing(Model):
     """Every session the machine lists."""
 
     sessions: list[Listed] = []
+
+
+class CacheListed(Model):
+    """A cache as `lup machine caches` lists it, of which the promises read its name and what it holds."""
+
+    name: str
+    bytes: int
+
+
+class CachesListed(Model):
+    """What `lup machine caches` lists, of which the promises read each cache a module declares."""
+
+    caches: list[CacheListed] = []
+
+
+class Tooled(Model):
+    """A tool as an offer lists it, of which the promises read its name."""
+
+    name: str
+
+
+class Tooling(Model):
+    """A plan as an offer carries it, of which the promises read its tools."""
+
+    tools: list[Tooled] = []
+
+
+class Offered(Model):
+    """What a caller may call, of which the promises read the tools offered."""
+
+    plan: Tooling
 
 
 class Vouched(Model):
@@ -417,29 +454,89 @@ class Machined(Model, arbitrary_types_allowed=True):
     common: Path
     """The project's common git directory on the machine."""
 
-    async def session(self, name: str, runtime: str = "claude") -> Accepted | Refused:
-        """Start a session called `name` on `runtime`, in a worktree of its own, as the operator does, and say what came of it."""
+    async def session(
+        self,
+        name: str,
+        runtime: str = "claude",
+        *,
+        room: str | None = None,
+        made: bool = False,
+        start: str | None = None,
+    ) -> Accepted | Refused:
+        """Start a session called `name` on `runtime`, in a worktree of its own, made for it where `made`, as the operator does, in the project's room `room` where one's named, and say what came of it."""
         return await self.started.run(
             "machine",
-            "spawn",
+            "launch",
             {
                 "repository": REPOSITORY,
                 "runtime": runtime,
                 "name": name,
-                "worktree": str(self.common / "tree" / name),
+                **({} if made else {"worktree": str(self.common / "tree" / name)}),
+                **({} if room is None else {"room": room}),
+                **({} if start is None else {"start": start}),
             },
             Operator(),
         )
 
-    async def begun(self, name: str, runtime: str = "claude") -> str:
-        """Start a session called `name` on `runtime`, which must start, and return lup's id for it."""
-        started = await self.session(name, runtime)
+    async def begun(
+        self, name: str, runtime: str = "claude", *, room: str | None = None
+    ) -> str:
+        """Start a session called `name` on `runtime`, in the project's room `room` where one's named, which must start, and return lup's id for it."""
+        started = await self.session(name, runtime, room=room)
         assert isinstance(started, Accepted), started
+        return await self.known(name)
+
+    async def known(self, name: str) -> str:
+        """Return lup's id for the session called `name`, which lup must know."""
+        [session] = [
+            each.session for each in (await self.listed()) if each.name == name
+        ]
+        return session
+
+    async def listed(self) -> list[Listed]:
+        """Return every session lup knows, as it lists them."""
         known = await self.started.serve("known", {}, Machine())
         assert isinstance(known, Accepted), known
-        listing = Listing.model_validate_json(known.answer())
-        [session] = [each.session for each in listing.sessions if each.name == name]
-        return session
+        return Listing.model_validate_json(known.answer()).sessions
+
+    def directory(self, session: str) -> Path:
+        """Return the directory of sockets on the machine of the room of the session lup knows as `session`, which must have started once."""
+        [sockets] = mounted(self.room(session), Inside().sockets)
+        return source_of(sockets)
+
+    async def called(self, session: str, tool: str) -> Accepted | Refused:
+        """Carry a call to the tool named `tool` come in from the room of the session lup knows as `session`, as the machine does, and say where it goes."""
+        call: JsonValue = {
+            "format": 1,
+            "kind": "tool",
+            "tool": tool,
+            "given": {},
+            "by": {"party": "operator"},
+        }
+        return await self.started.serve(
+            "routed",
+            {"directory": str(self.directory(session)), "call": call},
+            Machine(),
+        )
+
+    async def sizes(self) -> list[CacheListed]:
+        """Return each cache the project's rooms keep, with what it holds, as `lup machine caches` lists them."""
+        listed = await self.started.run(
+            "machine", "caches", {"repository": REPOSITORY}, Operator()
+        )
+        assert isinstance(listed, Accepted), listed
+        return CachesListed.model_validate_json(listed.answer()).caches
+
+    async def offered(self, session: str) -> list[str]:
+        """Return the tools the room of the session lup knows as `session` is offered, by name."""
+        offered = await self.started.serve(
+            "offered", {"directory": str(self.directory(session))}, Machine()
+        )
+        assert isinstance(offered, Accepted), offered
+        return [
+            each.name
+            for each in Offered.model_validate_json(offered.answer()).plan.tools
+        ]
 
     def room(self, session: str) -> list[str]:
         """Return podman's arguments starting the room of the session lup knows as `session`, which must have started once."""
@@ -734,8 +831,9 @@ class Counted(Model):
 
 
 class Begun(Model):
-    """A session's start as it answers, of which the promises read what its room hides, and how many it says under its line."""
+    """A session's start as it answers, of which the promises read its agent, what its room hides, and how many it says under its line."""
 
+    agent: Agent | None = None
     hid: Counted | None = None
     hidden: list[Said] = []
 
@@ -782,6 +880,13 @@ class Called(Model):
             "tool_use_id": "toolu_1",
             **({} if self.conversation is None else {"agent_id": self.conversation}),
         }
+
+
+class Committer(Model):
+    """Who the operator's git names as committing in a repository: each of `user.name` and `user.email`, or neither set."""
+
+    name: Literal["Ada Lovelace", "op", "Ågot Ørn"] | None
+    email: Literal["ada@example.com", "op@localhost"] | None
 
 
 class Words(Model):
@@ -973,6 +1078,58 @@ class SessionsPromises(Part):
         assert writable
         assert not Path(environments).is_relative_to(machine.common)
         assert Path(python).is_absolute()
+
+    @lup.scenario
+    async def a_room_types_lup(self, by: Testing) -> None:
+        """A session's room has `lup` on its `PATH`, read-only beside its own `uv`, as the operator types it: the lup of the project the working directory is in, run through the room's own `uv`, which places its environment, so a command running where it's typed (`lup check`) runs over the worktree's code; and the machine's own, isolated, where the image's uv finds no project there."""
+        async with machined(by) as machine:
+            session = await machine.begun(by.any(Named).name)
+            command = machine.room(session)
+        variables = [each.removeprefix("--env=") for each in command]
+        [path] = [
+            each.removeprefix("PATH=") for each in variables if each.startswith("PATH=")
+        ]
+        searched = [Path(each) for each in os.get_exec_path({"PATH": path})]
+        own = next(each for each in searched if (each / "lup").is_file())
+        assert (own / "uv").is_file()
+        assert any(
+            "ro=true" in each and own.is_relative_to(source_of(each))
+            for each in mounts(command)
+            if "type=bind" in each
+        )
+        lines = [shlex.split(each) for each in (own / "lup").read_text().splitlines()]
+        [probe] = [each for each in lines if each and each[0] == "if"]
+        assert probe[1:4] == ["/usr/bin/uv", "workspace", "dir"]
+        [project, machines] = [each for each in lines if each and each[0] == "exec"]
+        assert project[1:] == [str(own / "uv"), "run", "lup", "$@"]
+        python, isolated, module, name, rest = machines[1:]
+        assert Path(python).is_absolute()
+        assert (isolated, module, rest) == ("-I", "-m", "$@")
+        assert name == "lup.core.environment.command_line"
+
+    @lup.scenario
+    async def a_room_commits_as_the_operator(self, by: Testing) -> None:
+        """A session's room commits as the operator: its git configuration names who their own git names in the repository, `user.name` and `user.email` each, so a commit there needs nothing set first; one their git leaves unset, the room's leaves unset too."""
+        who = by.any(Committer)
+        async with machined(by, real=GIT) as machine:
+            config = str(machine.common / "config")
+            for key, value in [("user.name", who.name), ("user.email", who.email)]:
+                if value is not None:
+                    GIT.git("config", "--file", config, key, value, cwd=machine.common)
+            session = await machine.begun(by.any(Named).name)
+            variables = [each.removeprefix("--env=") for each in machine.room(session)]
+            [configuration] = [
+                each.removeprefix("GIT_CONFIG_GLOBAL=")
+                for each in variables
+                if each.startswith("GIT_CONFIG_GLOBAL=")
+            ]
+            for key, value in [("user.name", who.name), ("user.email", who.email)]:
+                asked = ["config", "get", "--file", configuration, key]
+                if value is None:
+                    unset = GIT.ran(asked, None, {}, machine.common)
+                    assert unset.status == 1, unset
+                else:
+                    assert GIT.git(*asked, cwd=machine.common) == value
 
     @lup.scenario
     async def a_room_cant_swap_its_repositorys_git_directory(self, by: Testing) -> None:
@@ -1363,3 +1520,312 @@ class SessionsPromises(Part):
             )
             assert ending
             assert min(ending) < stopping
+
+
+def tool_spec(name: str) -> JsonValue:
+    """Return what a session is told of a tool named `name`, taking nothing."""
+    return {
+        "name": name,
+        "description": f"Do {name}.",
+        "input_schema": {"type": "object", "properties": {}},
+    }
+
+
+def two_sided(caches: list[JsonValue] | None = None) -> JsonValue:
+    """Return a project's plan with two rooms, each holding a module whose part run in the room serves a tool: `dev` holding `tools` (`build`), `project` holding `papers` (`submit`), and the caches `caches`."""
+    parts: list[JsonValue] = [
+        {
+            "module": module,
+            "part": part,
+            "holds": {"room": True},
+            "doorways": [{"door": "tool", "name": tool, "parties": ["Agent"]}],
+        }
+        for module, part, tool in [
+            ("tools", "Building", "build"),
+            ("papers", "Writing", "submit"),
+        ]
+    ]
+    return {
+        "format": 1,
+        "modules": [{"name": "core"}, {"name": "tools"}, {"name": "papers"}],
+        "parts": parts,
+        "tools": [tool_spec("build"), tool_spec("submit")],
+        "files": [],
+        "rooms": [
+            {"name": "dev", "side": "dev", "modules": ["core", "tools"]},
+            {"name": "project", "side": "project", "modules": ["core", "papers"]},
+        ],
+        "caches": caches or [],
+    }
+
+
+class Sided(Model):
+    """A room of the two-sided project's, on its dev side or its project side, with what's served there and what isn't."""
+
+    room: Literal["dev", "project"]
+
+    def mine(self) -> str:
+        """Return the tool its module serves."""
+        return "build" if self.room == "dev" else "submit"
+
+    def other(self) -> str:
+        """Return the tool the other room's module serves."""
+        return "submit" if self.room == "dev" else "build"
+
+    def part(self) -> str:
+        """Return the part of its module run in its sessions' rooms."""
+        return "tools.Building" if self.room == "dev" else "papers.Writing"
+
+
+def elan(variable: str = "ELAN_HOME") -> JsonValue:
+    """Return a cache as a module declares it: a toolchain's home, told in `variable`, its programs on the `PATH`."""
+    return {
+        "name": "elan",
+        "why": "Lean's toolchains",
+        "variable": variable,
+        "programs": "bin",
+    }
+
+
+def told(command: list[str], variable: str) -> str:
+    """Return the value podman's arguments `command` give the container's `variable`, which they must give."""
+    [value] = [
+        each.removeprefix(f"--env={variable}=")
+        for each in command
+        if each.startswith(f"--env={variable}=")
+    ]
+    return value
+
+
+class RoomedSessionsPromises(Part):
+    """What a project can count on of its dev side and its project side: a session in a room gets that room's modules alone, a project-side session uses the commit the project runs, every room holds the project's caches, and a project's code and its agents start sessions in its rooms."""
+
+    @lup.scenario
+    async def a_session_gets_its_rooms_modules_alone(self, by: Testing) -> None:
+        """A session started in a room keeps it, is offered the tools of that room's modules alone, is refused a tool of a module its room doesn't hold, and has the parts of its room's modules alone run in its room."""
+        sided, named = by.any(Sided), by.any(Named).name
+        async with machined(by, plan=two_sided()) as machine:
+            session = await machine.begun(named, room=sided.room)
+            [listed] = [
+                each for each in await machine.listed() if each.session == session
+            ]
+            assert listed.room == sided.room
+            offered = await machine.offered(session)
+            assert sided.mine() in offered
+            assert sided.other() not in offered
+            assert isinstance(await machine.called(session, sided.mine()), Accepted)
+            assert isinstance(await machine.called(session, sided.other()), Refused)
+            command = machine.room(session)
+            [start] = [
+                json.loads(command[at + 1])
+                for at, each in enumerate(command)
+                if each == "--serving"
+            ]
+            assert start["parts"] == [sided.part()]
+
+    @lup.scenario
+    async def a_project_side_session_uses_the_commit_the_project_runs(
+        self, by: Testing
+    ) -> None:
+        """A session in `dev` works on a new branch from `dev`, its room's parts run from its worktree; one on the project side works on a new branch from the commit the project runs, its room's parts run from that commit's tree, mounted read-only."""
+        sided, named = by.any(Sided), by.any(Named).name
+        async with machined(by, plan=two_sided()) as machine:
+            started = await machine.session(named, room=sided.room, made=True)
+            assert isinstance(started, Accepted), started
+            [making] = [
+                each
+                for each in machine.started.ran("podman")
+                if f"--name=lup-{REPOSITORY}-worktree-{named}" in each
+            ]
+            projected = sided.room == "project"
+            assert making[-1] == (COMMIT.id if projected else "refs/heads/dev")
+            command = machine.room(await machine.known(named))
+            [start] = [
+                json.loads(command[at + 1])
+                for at, each in enumerate(command)
+                if each == "--serving"
+            ]
+            assert ("--code" in command) == projected
+            if projected:
+                code = Path(command[command.index("--code") + 1])
+                assert Path(start["root"]) == code
+                [mount] = mounted(command, code)
+                assert "ro=true" in mount
+            else:
+                assert Path(start["root"]) == machine.common / "tree" / named
+
+    @lup.scenario
+    async def a_session_starts_only_where_its_room_says(self, by: Testing) -> None:
+        """A session named in a room the project doesn't declare, or on the project side and given a branch to start from, is refused, and nothing starts."""
+        named = by.any(Named).name
+        async with machined(by, plan=two_sided()) as machine:
+            nowhere = await machine.session(named, room="nowhere", made=True)
+            branched = await machine.session(
+                named, room="project", made=True, start="dev"
+            )
+            assert isinstance(nowhere, Refused)
+            assert isinstance(branched, Refused)
+            assert not machine.holder.holds
+            assert not await machine.listed()
+
+    @lup.scenario
+    async def every_room_holds_the_projects_caches(self, by: Testing) -> None:
+        """Every session's room of a project, in any room, holds each cache its modules declare: one directory the project's rooms share, written to from every room, told in its variable, its programs first on the `PATH`; a cache named in a variable the room sets itself is refused."""
+        named = by.any(Named).name
+        async with machined(by, plan=two_sided([elan()])) as machine:
+            commands = [
+                machine.room(await machine.begun(f"{named}-{room}", room=room))
+                for room in ["dev", "project"]
+            ]
+            homes = list(dict.fromkeys(told(each, "ELAN_HOME") for each in commands))
+            [home] = [Path(each) for each in homes]
+            for command in commands:
+                assert any(
+                    "ro=true" not in each and home.is_relative_to(source_of(each))
+                    for each in mounts(command)
+                    if "type=bind" in each
+                )
+                path = {"PATH": told(command, "PATH")}
+                searched = [Path(each) for each in os.get_exec_path(path)]
+                assert searched.index(home / "bin") < searched.index(Path("/usr/bin"))
+            assert not home.is_relative_to(machine.common)
+        async with machined(by, plan=two_sided([elan("HOME")])) as machine:
+            assert isinstance(await machine.session(named), Refused)
+
+    @lup.scenario
+    async def a_projects_code_starts_a_session_in_its_project_room(
+        self, by: Testing
+    ) -> None:
+        """A project's own code starts a session of its project, in its room `project` unless it names another, told its words as its first turn, and is given the session's agent."""
+        named, words = by.any(Named).name, by.any(Words).text
+        async with machined(by, plan=two_sided()) as machine:
+            served = await machine.started.serve(
+                "spawned",
+                {"name": named, "prompt": words},
+                Codebase(repository=REPOSITORY),
+            )
+            assert isinstance(served, Accepted), served
+            [listed] = await machine.listed()
+            assert listed.room == "project"
+            assert Begun.model_validate_json(served.answer()).agent == Agent.of(
+                listed.session
+            )
+            turns = [
+                each.text for each in machine.holder.orders if each.order == "turn"
+            ]
+            assert turns == [words]
+
+    @lup.scenario
+    async def an_agent_spawns_a_session_and_is_told_its_end(self, by: Testing) -> None:
+        """An agent's `spawn` starts a session in their own room unless they name another, and they're told when it ends."""
+        sided = by.any(Sided)
+        async with machined(by, plan=two_sided()) as machine:
+            parent = await machine.begun("reader", room=sided.room)
+            spawned = await machine.started.call(
+                "spawn", {"name": "writer_2"}, Agent.of(parent)
+            )
+            assert isinstance(spawned, Accepted), spawned
+            [child] = [
+                each for each in await machine.listed() if each.name == "writer_2"
+            ]
+            assert child.room == sided.room
+            before = await machine.inboxed()
+            ended = await machine.started.run(
+                "machine",
+                "stop",
+                {"agent": Agent.of(child.session).model_dump(mode="json")},
+                Operator(),
+            )
+            assert isinstance(ended, Accepted), ended
+            after = await machine.inboxed()
+            assert any(
+                each.party == "@reader"
+                for each in after.told
+                if each not in before.told
+            )
+
+    @lup.scenario
+    async def the_rooms_caches_are_listed_and_emptied(self, by: Testing) -> None:
+        """`lup machine caches` lists each cache a project's rooms filled, with what it holds; `lup machine empty-cache` empties one once no session of the project runs, refusing while one does, and never follows a link a room left in its place or in place of the directory holding the caches: what a link aims at is neither counted nor emptied."""
+        named = by.any(Named).name
+
+        def filled(home: Path) -> None:
+            (home / "bin").mkdir(parents=True, exist_ok=True)
+            (home / "bin" / "lean").write_bytes(b"lean" * 4096)
+
+        def linked(home: Path, outside: Path) -> None:
+            outside.mkdir()
+            (outside / "kept").write_bytes(b"kept" * 4096)
+            home.symlink_to(outside)
+
+        def relinked(home: Path, outside: Path) -> None:
+            home.unlink()
+            home.parent.rmdir()
+            (outside / "elan").mkdir()
+            (outside / "elan" / "kept").write_bytes(b"kept" * 4096)
+            home.parent.symlink_to(outside)
+
+        async with machined(by, plan=two_sided([elan()])) as machine:
+            session = await machine.begun(named)
+            home = Path(told(machine.room(session), "ELAN_HOME"))
+            await asyncio.to_thread(filled, home)
+            assert any(
+                each.name == "elan" and each.bytes >= 4 * 4096
+                for each in await machine.sizes()
+            )
+            emptying = {"repository": REPOSITORY, "name": "elan"}
+            refused = await machine.started.run(
+                "machine", "empty_cache", emptying, Operator()
+            )
+            assert isinstance(refused, Refused)
+            assert await asyncio.to_thread((home / "bin" / "lean").exists)
+            stopped = await machine.started.run(
+                "machine",
+                "stop",
+                {"agent": Agent.of(session).model_dump(mode="json")},
+                Operator(),
+            )
+            assert isinstance(stopped, Accepted), stopped
+            emptied = await machine.started.run(
+                "machine", "empty_cache", emptying, Operator()
+            )
+            assert isinstance(emptied, Accepted), emptied
+            assert not await asyncio.to_thread(home.exists)
+            outside = machine.common.parent / "outside"
+            await asyncio.to_thread(linked, home, outside)
+            assert all(each.name != "elan" for each in await machine.sizes())
+            through = await machine.started.run(
+                "machine", "empty_cache", emptying, Operator()
+            )
+            assert isinstance(through, Refused)
+            assert await asyncio.to_thread((outside / "kept").exists)
+            await asyncio.to_thread(relinked, home, outside)
+            assert all(each.name != "elan" for each in await machine.sizes())
+            above = await machine.started.run(
+                "machine", "empty_cache", emptying, Operator()
+            )
+            assert isinstance(above, Refused)
+            assert await asyncio.to_thread((outside / "elan" / "kept").exists)
+
+    @lup.scenario
+    async def the_project_sides_door_starts_a_session_in_project(
+        self, by: Testing
+    ) -> None:
+        """What the project's own command runs typed alone or with words, `lup machine begin`, starts a session in the room `project`, its first turn the words, called after the room and the first number no session of the project has (`project-1`, then `project-2`)."""
+        words = by.any(Words).text
+        async with machined(by, plan=two_sided()) as machine:
+            for _ in range(2):
+                begun = await machine.started.run(
+                    "machine",
+                    "begin",
+                    {"repository": REPOSITORY, "prompt": words},
+                    Operator(),
+                )
+                assert isinstance(begun, Accepted), begun
+            listed = await machine.listed()
+            assert [each.name for each in listed] == ["project-1", "project-2"]
+            assert all(each.room == "project" for each in listed)
+            turns = [
+                each.text for each in machine.holder.orders if each.order == "turn"
+            ]
+            assert turns == [words, words]

@@ -1,5 +1,6 @@
 """`Following`: the review's views and the operator's marks, read from what the rooms' parts kept and from git's objects, each checked against its id, never from a worktree."""
 
+from pathlib import PurePosixPath
 from typing import ClassVar
 
 import lup
@@ -20,8 +21,9 @@ from lup.core.shell.blocks import (
     Ticking,
 )
 from lup.core.store import door as store
-from lup.core.types import Model
+from lup.core.types import Model, MutableModel
 from lup.review import Marking, WritesOf
+from lup.review.reading import docstring, flagged, package_of
 from lup.review.records import FileWrite, Mark, Writes
 lazy from lup.landing.module import Landing
 lazy from lup.review.module import Review
@@ -73,6 +75,24 @@ class Change(Model):
 
     before: str | None = None
     after: str | None = None
+
+
+class Docstrings(MutableModel):
+    """The docstrings of the Python files a review read, by their blobs, each read once."""
+
+    git: Store
+    read: dict[str, str | None] = {}
+
+    async def of(self, blob: str) -> str | None:
+        """Return the docstring of the Python file `blob` is, by its summary; none where it has none, or isn't text."""
+        if blob not in self.read:
+            [content] = await self.git.verified("blob", [blob])
+            text = shown(content)
+            self.read = {
+                **self.read,
+                blob: docstring(text.text) if isinstance(text, FileText) else None,
+            }
+        return self.read.get(blob)
 
 
 class MarkedReviewed(Done):
@@ -255,6 +275,7 @@ class Following(Part):
             }
         )
         paths = sorted(now.keys() | then.keys())
+        docstrings = Docstrings(git=git)
 
         def seen(path: str) -> str | None:
             mark = marks.of(place.branch, path)
@@ -268,6 +289,7 @@ class Following(Part):
                 marks.of(place.branch, path),
                 Change(before=seen(path), after=now.get(path)),
                 roles,
+                await self.purpose(path, now, docstrings),
             )
             for path in paths
             if seen(path) != now.get(path)
@@ -303,6 +325,22 @@ class Following(Part):
             ),
         ]
 
+    async def purpose(
+        self, path: str, files: dict[str, str], docstrings: Docstrings
+    ) -> list[str]:
+        """Return what the file at `path` is for: the docstring of the package holding it, then its own, each by its summary, among the worktree's `files`, by their blobs."""
+        package = package_of(path, list(files))
+        own = files.get(path) if PurePosixPath(path).suffix in [".py", ".pyi"] else None
+        found = [
+            *(
+                [await docstrings.of(files[package])]
+                if package is not None and package != path and package in files
+                else []
+            ),
+            *([await docstrings.of(own)] if own is not None else []),
+        ]
+        return [each for each in found if each is not None]
+
     async def file(
         self,
         git: Store,
@@ -311,8 +349,9 @@ class Following(Part):
         mark: Mark | None,
         change: Change,
         roles: Roles,
+        purpose: list[str],
     ) -> Diff:
-        """Return a file's change since the version the operator marked, or since the integration branch, folded whole where its role says so, offering to mark it reviewed at the version shown."""
+        """Return a file's change since the version the operator marked, or since the integration branch: its header saying why it's open and what it's for, the lines that matter marked, folded whole where its role says so, offering to mark it reviewed at the version shown."""
 
         async def side(blob: str | None) -> FileText | FileBytes | None:
             if blob is None:
@@ -322,17 +361,20 @@ class Following(Part):
 
         role = roles.of(path)
         folded = role in self.module.folded.given()
-        old = (
+        before = (
             FileText(text=mark.text)
             if mark is not None and mark.text is not None
             else await side(change.before)
         )
+        after = await side(change.after)
+        read = flagged(path, before, after)
         return Diff(
             id=f"file:{place.branch}:{path}",
             path=path,
-            before=old,
-            after=await side(change.after),
-            says=[role] if folded else [],
+            before=before,
+            after=after,
+            says=[*([role] if folded else []), *read.says, *purpose],
+            marks=read.marks,
             open=not folded,
             version=change.after or "removed",
             offers=(

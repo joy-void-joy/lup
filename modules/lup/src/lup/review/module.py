@@ -6,7 +6,7 @@ from lup.core.declaration.grammar import Named
 from lup.core.declaration.module import Module
 from lup.core.doors.parts import Parts
 from lup.core.roles import Role
-from lup.core.shell.kinds import FoldKind, Folds
+from lup.core.shell.kinds import FoldKind, Folds, MarkKind, Marks
 from lup.core.store.records import Recorded
 from lup.review.following import Following
 from lup.review.promises import ReviewPromises
@@ -45,4 +45,7 @@ class Review(Module):
     )
     """The files of a branch standing as the operator marked them, under one
     line saying how many."""
+    marks: Marks = Marks.of(MarkKind(name="flagged", colour="warn", says="flagged"))
+    """A line a change flags: a public name added or removed, an added
+    `ignore`, where the operator's eye goes first."""
     parts: Parts = Parts.of(Recorder, Following, ReviewPromises)

@@ -4,7 +4,7 @@ from fnmatch import fnmatchcase
 from typing import ClassVar, Literal, get_args
 
 from lup.core.declaration.grammar import Named
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.remote.promises import RemotePromises
 from lup.remote.remotes import Remotes
@@ -40,6 +40,8 @@ class Remote(Module):
     """
 
     name = "remote"
+    side: ClassVar[Side] = "dev"
+    """A dev session pushes and fetches its branch; a project-side room that should takes it by name."""
     known: ClassVar[list[str]] = list(get_args(Action.__value__))
     """Every action lup carries out with the operator's credentials, which
     `Actions.all()` starts from."""

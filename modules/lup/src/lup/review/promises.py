@@ -287,3 +287,101 @@ class ReviewPromises(Part):
             "tests/test_reader.py": False,
             "uv.lock": False,
         }
+
+    @lup.scenario
+    async def a_new_file_is_said_new_until_it_is_marked_reviewed(
+        self, by: Testing
+    ) -> None:
+        """A file the branch adds is said new in its header, and once the operator marked it reviewed, never again, whatever's written to it after."""
+        agent = Agent.of("session")
+        with worktree() as root:
+            GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
+            started = await reviewing(by, root)
+            session = Session(agent=agent, root=root)
+            await session.begun(started)
+            await session.called(started, "wrote", {"reader.py": "z = 1\n"})
+            first = (await changes(started, agent)).of("reader.py")
+            await started.run(
+                "review",
+                "reviewed",
+                [Marking(branch="work", path="reader.py", blob=first.version)],
+                Operator(),
+            )
+            await session.called(started, "rewrote", {"reader.py": "z = 2\n"})
+            again = (await changes(started, agent)).of("reader.py")
+        assert "new file" in first.says
+        assert "new file" not in again.says
+
+    @lup.scenario
+    async def a_public_name_added_or_removed_is_flagged_on_its_line(
+        self, by: Testing
+    ) -> None:
+        """A public name a change adds is flagged on its line, and one it removes on the line it had; a private one, or a function nested in another, isn't."""
+        agent = Agent.of("session")
+        with worktree() as root:
+            GIT.committed(root, {"tool.py": "def run(): ...\ndef old(): ...\n"})
+            GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
+            started = await reviewing(by, root)
+            session = Session(agent=agent, root=root)
+            await session.begun(started)
+            await session.called(
+                started,
+                "wrote",
+                {
+                    "tool.py": (
+                        "def run():\n"
+                        "    def inner(): ...\n"
+                        "def fresh(): ...\n"
+                        "def _hidden(): ...\n"
+                    )
+                },
+            )
+            file = (await changes(started, agent)).of("tool.py")
+        flags = sorted(
+            (each.side, each.first) for each in file.marks if each.kind == "flagged"
+        )
+        assert flags == [("after", 3), ("before", 2)]
+
+    @lup.scenario
+    async def an_ignore_added_is_flagged_and_one_moved_is_not(
+        self, by: Testing
+    ) -> None:
+        """An `ignore` a change adds is flagged on its line; one only moved to another line, keeping the same code for the same reason, isn't."""
+        agent = Agent.of("session")
+        kept = 'x = 1  # lup: ignore("regex", why="a")\n'
+        with worktree() as root:
+            GIT.committed(root, {"tool.py": kept})
+            GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
+            started = await reviewing(by, root)
+            session = Session(agent=agent, root=root)
+            await session.begun(started)
+            added = 'z = 2  # lup: ignore("shape", why="b")\n'
+            await session.called(started, "wrote", {"tool.py": f"y = 0\n{kept}{added}"})
+            file = (await changes(started, agent)).of("tool.py")
+        flags = [
+            (each.side, each.first) for each in file.marks if each.kind == "flagged"
+        ]
+        assert flags == [("after", 3)]
+
+    @lup.scenario
+    async def a_file_says_what_its_package_and_itself_are_for(
+        self, by: Testing
+    ) -> None:
+        """A file's header ends on what it's for: the summary of the docstring of the package holding it, then its own."""
+        agent = Agent.of("session")
+        with worktree() as root:
+            GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
+            started = await reviewing(by, root)
+            session = Session(agent=agent, root=root)
+            await session.begun(started)
+            await session.called(
+                started,
+                "wrote",
+                {
+                    "story/__init__.py": '"""Reading a story aloud."""\n',
+                    "story/voices.py": '"""The voices it is read in.\n\nMore."""\n',
+                },
+            )
+            file = (await changes(started, agent)).of("story/voices.py")
+        package = file.says.index("Reading a story aloud.")
+        assert file.says.index("The voices it is read in.") == package + 1

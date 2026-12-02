@@ -24,7 +24,7 @@ from lup.core.doors.parties import Agent, Codebase, Machine, Operator
 from lup.core.doors.parts import SshAgent
 from lup.core.doors.saying import Said
 from lup.core.errors import LupError
-from lup.core.running.plan import Plan
+from lup.core.running.plan import DEV, Plan
 from lup.core.shell.blocks import Blocks
 from lup.core.types import Model
 
@@ -271,6 +271,9 @@ class Rendering(Model):
     """Its declaration, relative to the root."""
     agent: Agent
     """The session's own agent, whom what's rendered is told to."""
+    room: str = DEV
+    """The project's room the session is in, whose modules' sections alone
+    it's told: `dev` where a machine from before rooms asks."""
 
 
 class Start(Model):

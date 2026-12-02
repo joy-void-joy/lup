@@ -265,6 +265,8 @@ export class Marks {
             id,
             on: {
                 viewing: section.viewing,
+                // Its project, which the source writing it says (`Server.mark`).
+                repository: null,
                 block: node.block.id,
                 version: node.block.version,
                 // Its block's first line, which the review names it by: a mark is on its block whole.
@@ -289,7 +291,7 @@ export class Marks {
         if (section?.viewing === undefined || section.viewing === null || node.block === null) {
             return false;
         }
-        const quote = { viewing: section.viewing, block: node.block.id, version: null, lines: [], line: 0, start: 0, end: null, within: [] };
+        const quote = { viewing: section.viewing, repository: null, block: node.block.id, version: null, lines: [], line: 0, start: 0, end: null, within: [] };
         return quotedIn(this.#shell.document.root, quote) === node;
     }
 

@@ -15,7 +15,7 @@ from pydantic import AfterValidator, StringConstraints
 from lup.core.declaration.grammar import Named
 from lup.core.declaration.layout import RepositoryLayout
 from lup.core.setup.layout import SHIPPED
-from lup.core.setup.skeleton import ProjectName, Skeleton, declared
+from lup.core.setup.skeleton import ProjectName, Selected, Skeleton, declared
 from lup.core.types import Model
 
 
@@ -92,11 +92,11 @@ class Laid(Model):
     the project's uv workspace."""
 
     @classmethod
-    def written(cls, own: Skeleton) -> Laid:
-        """Return what a module of the project's own, `own`, lays: its files, and a declaration selecting lup's default modules and it."""
+    def written(cls, own: Skeleton, selected: Selected | None = None) -> Laid:
+        """Return what a module of the project's own, `own`, lays: its files, and a declaration selecting the modules `selected` names, lup's defaults where it's none, and it."""
         return cls(
             files={path: text.encode() for path, text in own.files().items()},
-            declaration=declared(own),
+            declaration=declared(own, selected),
             modules=[own.directory()],
         )
 

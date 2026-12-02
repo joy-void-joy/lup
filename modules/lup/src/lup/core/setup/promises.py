@@ -10,15 +10,18 @@ what it answered and the files it wrote, never its words (`README.md` here,
 import sys
 import tempfile
 import tomllib
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
+
+from pydantic import JsonValue
 
 import lup
 from lup import Model, Modules, Operator, Part, Project, Template, Templates
 from lup.core.testing import (
     Accepted,
     Answering,
+    Answers,
     RealGit,
     Refused,
     Repository,
@@ -48,6 +51,19 @@ class Done(Model):
     dependency: str
     modules: list[Path] = []
     missing: list[Missing] = []
+
+
+class Picking(Model):
+    """The modules picked for a declaration lup writes: a preset, or `custom`, and those named."""
+
+    modules: Literal["lean", "default", "custom"]
+    picked: list[Literal["gate", "landing", "github"]] | None = None
+
+
+class Unpicked(Model):
+    """Modules `lup new` can't select: a preset the core doesn't offer, a module lup doesn't ship, or any for a template bringing its own declaration."""
+
+    wrong: Literal["a preset", "a module", "for a tree"]
 
 
 class Taken(Model):
@@ -383,6 +399,159 @@ class SetupPromises(Part):
                     Repository(declaration=done.declaration.read_text())
                 )
             assert "orchard" in [each.name for each in declared.modules]
+
+    @lup.scenario
+    async def new_asks_its_template_and_modules_among_what_the_core_offers(
+        self, by: Testing
+    ) -> None:
+        """`lup new` typed at a terminal with its words left out asks its name, its template among those the core offers, a layer's among them, then its modules, the core's presets and `custom`, and, `custom` picked, which of the modules lup ships beyond the core's own, those lup selects by default ticked; its declaration selects the core, what it requires and what was picked, and its own module."""
+        custom = by.any(bool)
+        defaults = [each.name for each in (await by.started(Project())).modules]
+        with (
+            tempfile.TemporaryDirectory() as made,
+            tempfile.TemporaryDirectory() as kept,
+        ):
+            kit = grove(Path(kept), b"rows")
+            started = await by.started(offering(kit), programs=standing())
+            answers = Answers(
+                answers={
+                    "What's it called?": "orchard",
+                    "Start from a template?": "empty",
+                    "Which modules?": "custom" if custom else "lean",
+                    "Which ones?": ["gate"],
+                }
+            )
+            typed = await started.typed(
+                ["new", f"--directory={made}"], Operator(), answers=answers
+            )
+            assert typed.status == 0, typed.error
+            asked = answers.asked_questions
+            assert [each.question for each in asked] == [
+                "What's it called?",
+                "Start from a template?",
+                "Which modules?",
+                *(["Which ones?"] if custom else []),
+            ]
+            _, template, modules, *picked = asked
+            assert list(template.choices) == ["empty", "grove"]
+            assert list(modules.choices) == ["lean", "default", "custom"]
+            for ones in picked:
+                assert "core" not in ones.choices
+                assert "inbox" not in ones.choices
+                assert "gate" in ones.choices
+                assert ones.default == [
+                    each for each in ones.choices if each in defaults
+                ]
+            project = Path(made) / "orchard"
+            with importable(project / "modules" / "orchard" / "src"):
+                declared = await by.started(
+                    Repository(declaration=(project / "lup_project.py").read_text())
+                )
+            assert [each.name for each in declared.modules] == [
+                "core",
+                "inbox",
+                *(["gate"] if custom else []),
+                "orchard",
+            ]
+
+    @lup.scenario
+    async def the_modules_picked_are_those_the_declaration_selects(
+        self, by: Testing
+    ) -> None:
+        """`lup init` and `lup new` write a declaration selecting the modules picked: a preset's, lup's defaults for `default`, or, `custom`, those named, lup's defaults where none are; the core and what it requires always among them, in the order lup lists its modules. A module picked without one it requires, or one whose parts its parts call, is refused."""
+        picking = by.any(Picking)
+        initializing = by.any(bool)
+        shipped = (await by.started(Project())).modules
+        defaults = [each.name for each in shipped]
+        expected = (
+            defaults
+            if picking.modules == "default"
+            or (picking.modules == "custom" and picking.picked is None)
+            else [
+                each
+                for each in defaults
+                if each in ["core", "inbox"]
+                or (picking.modules == "custom" and each in (picking.picked or []))
+            ]
+        )
+        named: list[JsonValue] = [*(picking.picked or [])]
+        chosen: dict[str, JsonValue] = {
+            "modules": picking.modules,
+            **({} if picking.picked is None else {"picked": named}),
+        }
+        with repository("orchard") as root:
+            started = await by.started(Project(), programs=standing())
+            if initializing:
+                given: dict[str, JsonValue] = {"directory": str(root), **chosen}
+                answered = await started.run("core", "init", given, Operator())
+            else:
+                given = {"name": "grove", "directory": str(root), **chosen}
+                answered = await started.run("core", "new", given, Operator())
+            serving = [
+                (part, each.name) for each in shipped for part in each.held(lup.Parts)
+            ]
+            lacking = [
+                *(
+                    need.name
+                    for each in shipped
+                    if each.name in expected
+                    for need in each.requires
+                    if need.name not in expected
+                ),
+                *(
+                    module
+                    for each in shipped
+                    if each.name in expected
+                    for part in each.held(lup.Parts)
+                    for called in part.calls
+                    if not (called.machine or called.shared)
+                    for serves, module in serving
+                    if issubclass(serves, called) and module not in expected
+                ),
+            ]
+            if lacking:
+                assert isinstance(answered, Refused)
+                return
+            assert isinstance(answered, Accepted)
+            done = Done.model_validate_json(answered.answer())
+            [*own] = done.modules
+            with importable(own[0] / "src") if own else nullcontext():
+                declared = await by.started(
+                    Repository(declaration=done.declaration.read_text())
+                )
+            assert [each.name for each in declared.modules] == [
+                *expected,
+                *([] if initializing else ["grove"]),
+            ]
+
+    @lup.scenario
+    async def modules_it_cant_select_are_refused_with_nothing_written(
+        self, by: Testing
+    ) -> None:
+        """`lup new` refuses, with nothing run or written, a preset the core doesn't offer, a module lup doesn't ship, and modules picked for a template that brings its own declaration."""
+        wrong = by.any(Unpicked)
+        with (
+            tempfile.TemporaryDirectory() as made,
+            tempfile.TemporaryDirectory() as kept,
+        ):
+            kit = grove(Path(kept), b"rows")
+            started = await by.started(offering(kit), programs=standing())
+            match wrong.wrong:
+                case "a preset":
+                    chosen: dict[str, JsonValue] = {"modules": "heavy"}
+                case "a module":
+                    chosen = {"modules": "custom", "picked": ["nowhere"]}
+                case "for a tree":
+                    chosen = {"template": "grove", "modules": "lean"}
+            given: dict[str, JsonValue] = {
+                "name": "orchard",
+                "directory": made,
+                **chosen,
+            }
+            answered = await started.run("core", "new", given, Operator())
+            assert isinstance(answered, Refused)
+            assert entries(Path(made)) == []
+            assert started.ran("uv") == []
 
     @lup.scenario
     async def the_maths_papers_template_makes_a_project(self, by: Testing) -> None:

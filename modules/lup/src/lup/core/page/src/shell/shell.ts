@@ -353,9 +353,16 @@ export class Shell {
 
     /**
      * Fold or unfold each fold in `nodes` as the operator left it, else as its view or its kind says, in one
-     * transaction; and read what each open fold reads as it opens.
+     * transaction; and read what each open fold that shows reads as it opens, and stop reading what a fold closed, or
+     * hidden under one, or gone from the document read: every read of a view is the server's work, again and again.
      */
     #settle(nodes: readonly Node[]): void {
+        for (const [key, watched] of [...this.#watching]) {
+            if (this.document.node(key) === null) {
+                watched.stop();
+                this.#watching.delete(key);
+            }
+        }
         const effects = [];
         const closed = new Map<string, { from: number; to: number }>();
         foldedRanges(this.view.state).between(0, this.view.state.doc.length, (from, to) => {
@@ -368,8 +375,13 @@ export class Shell {
         for (const { node: each, start } of placed) {
             const range = foldRange(each, start);
             const open = this.isOpen(each);
-            const reads = open ? opening(each) : null;
+            const reads = open && this.shows(each) ? opening(each) : null;
             const watched = this.#watching.get(each.key);
+            if (reads === null && watched !== undefined) {
+                // What it read stays under it as last answered, and is read afresh as it opens again.
+                watched.stop();
+                this.#watching.delete(each.key);
+            }
             // A fold reading another view than it did, or whose answer its view laid out again without, reads afresh.
             if (reads !== null && (watched === undefined || watched.view !== viewKey(reads) || (watched.answered && mountedOf(each) === null))) {
                 watched?.stop();

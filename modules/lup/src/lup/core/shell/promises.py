@@ -151,6 +151,8 @@ class NotesPart(Part, project=True):
     released: asyncio.Event = Field(default_factory=asyncio.Event)
     """Set once the comments it holds may go through, where its module holds
     them (`Notes.holding`)."""
+    reads: int = 0
+    """How many times `counted` has been read."""
 
     @lup.view
     async def pile(self, of: PileOf) -> Blocks:
@@ -174,6 +176,14 @@ class NotesPart(Part, project=True):
                 for number, title in enumerate(self.titles(), start=1)
             ),
             summary=[Span(text=f"{of.pile} · {len(self.titles())} notes")],
+        )
+
+    @lup.view
+    async def counted(self, of: PileOf) -> Blocks:
+        """Show how many times it's been read: each read is new."""
+        self.reads += 1
+        return Blocks.of(
+            Line(id="reads", spans=[Span(text=f"{of.pile} read {self.reads} times")])
         )
 
     @lup.view
@@ -582,6 +592,38 @@ class ShellPromises(Part):
         ]
         assert said == [words]
         await page.leave()
+
+    @lup.scenario
+    async def pages_watching_one_view_share_its_reads(self, by: Testing) -> None:
+        """Pages watching one view share its reads: it's read once for all of them, each told every answer under its own number, a page joining told the last at once; and once one page goes, the others go on being told."""
+        started = await by.started(noted(1))
+        first = await opened(started)
+        second = await opened(started)
+        counting = Viewing(module="notes", view="counted", given={"pile": "p"})
+
+        async def counts(page: Page, watch: int, many: int) -> list[int]:
+            """Return how many reads each of the next `many` answers `page` is told says, each told under `watch`."""
+            found: list[int] = []
+            while len(found) < many:
+                told = await heard(page)
+                assert isinstance(told, Answered), told
+                assert told.watch == watch
+                line = told.blocks.blocks[0]
+                assert isinstance(line, Line)
+                found.append(int(line.spans[0].text.split()[2]))
+            return found
+
+        await first.say(Watch(watch=1, viewing=counting))
+        assert await counts(first, 1, 1) == [1]
+        await second.say(Watch(watch=2, viewing=counting))
+        # Read once for both, each read is told to both: neither misses one, as
+        # each would were it read for each page apart.
+        joined = await counts(second, 2, 3)
+        assert joined == list(range(joined[0], joined[0] + 3))
+        assert await counts(first, 1, joined[-1] - 1) == list(range(2, joined[-1] + 1))
+        await first.leave()
+        assert await counts(second, 2, 2) == [joined[-1] + 1, joined[-1] + 2]
+        await second.leave()
 
     @lup.scenario
     async def what_changes_elsewhere_shows_on_its_own(self, by: Testing) -> None:
