@@ -13,13 +13,13 @@ from itertools import accumulate, groupby
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from lup.core.shell.blocks import lines
 from lup.core.store.database import Database
 from lup.core.store.errors import StoreError
 from lup.core.store.records import Edge, Node, named
-from lup.core.types import Model
+from lup.core.types import Model, MutableModel
 from lup.inbox.parts import (
     ItemPart,
     Quoted,
@@ -133,6 +133,27 @@ class Come(Model):
         return bool(self.items or self.lines)
 
 
+class Worked(MutableModel):
+    """What an inbox worked out over all its items, kept while its records stand as they were: the store's count of writes it was worked out at, and each answer.
+
+    A view asks what waits on the operator and what's new to them once for
+    each item it lays out, each answer a pass over every item of the
+    repository: kept, a view's read makes that pass once.
+    """
+
+    writes: int = -1
+    waiting: list[Item | Concern] | None = None
+    new: list[Item] | None = None
+
+    def current(self, writes: int) -> Worked:
+        """Return itself, forgetting what it kept where the store has taken a write since: its answers worked out at `writes` from then on."""
+        if self.writes != writes:
+            self.writes = writes
+            self.waiting = None
+            self.new = None
+        return self
+
+
 class Inbox(Model, arbitrary_types_allowed=True):
     """The inbox of `repository`, kept in `database`.
 
@@ -149,6 +170,10 @@ class Inbox(Model, arbitrary_types_allowed=True):
     at: datetime | None = None
     """When every act is said to happen, where it's given: a conversion keeps
     when each was said in the second lup; none for the time each happens."""
+    worked: Worked = Field(default_factory=Worked, exclude=True, repr=False)
+    """What it worked out over all its items, kept until the store's next
+    write: an inbox is made for each call, so a view's read works each out
+    once."""
 
     def now(self) -> datetime:
         """Say when an act happens: the time a record of it carries, which says when and never decides an order."""
@@ -1175,7 +1200,30 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def waits_on_operator(self) -> list[Item | Concern]:
-        """Return what waits on the operator, oldest first: each item for them whose kind waits, answered by nobody it was for and not withdrawn; then each concern an agent says is done, not cleared or declined since."""
+        """Return what waits on the operator, oldest first: each item for them whose kind waits, answered by nobody it was for and not withdrawn; then each concern an agent says is done, not cleared or declined since.
+
+        Worked out once while the store takes no write, and afresh after one:
+
+        >>> from lup.inbox.records import KINDS
+        >>> inbox = Inbox(database=Database.opened(":memory:", KINDS), repository="lup")
+        >>> agent = inbox.agent(Agent.of("s1"), "builder")
+        >>> concern = inbox.opened(agent, "the gate hangs", "It hung twice today.", agent)
+        >>> inbox.waits_on_operator()
+        []
+        >>> inbox.done(agent, concern, "it passes now")
+        >>> inbox.waits_on_operator() == [concern]
+        True
+        >>> inbox.cleared(concern)
+        >>> inbox.waits_on_operator()
+        []
+        """
+        worked = self.worked.current(self.database.writes)
+        if worked.waiting is None:
+            worked.waiting = self.worked_waiting()
+        return list(worked.waiting)
+
+    def worked_waiting(self) -> list[Item | Concern]:
+        """Work out what waits on the operator, as `waits_on_operator` says it, from the store's records."""
         operator = self.operator()
         items: list[Item | Concern] = [
             each
@@ -1205,6 +1253,13 @@ class Inbox(Model, arbitrary_types_allowed=True):
 
     def new_to_operator(self) -> list[Item]:
         """Return the news the operator hasn't had on their screen, nor cleared, oldest first: each unseen item but words filed in a concern, which mark the concern instead, lup's word of an agent's end, whose last words they have, and what came of their own act on a module's item."""
+        worked = self.worked.current(self.database.writes)
+        if worked.new is None:
+            worked.new = self.worked_new()
+        return list(worked.new)
+
+    def worked_new(self) -> list[Item]:
+        """Work out the news the operator hasn't had on their screen, as `new_to_operator` says it, from the store's records."""
         return [
             each
             for each in self.database.nodes(self.repository, Item)
