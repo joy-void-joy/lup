@@ -63,6 +63,11 @@ class AgentRecord(PartyRecord):
     """lup's id for the agent, which the doors hand a method as `by: Agent`."""
     session: str
     """lup's id for the session they're in (`lup.Agent.session`)."""
+    room: str | None = None
+    """The project's room their session runs in, by its name, as the machine
+    said it starting the session (`lup.core.declaration.rooms`): none for a
+    subagent, whose session's own agent says it, and for one started before
+    rooms were."""
 
     def caller(self) -> Agent:
         """Return the agent as the doors hand them to a method: `by: Agent`."""

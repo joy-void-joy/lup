@@ -30,7 +30,7 @@ from lup.core.doors.events import Heeded
 from lup.core.doors.parties import Agent, Codebase, Machine, Operator
 from lup.core.doors.parts import Part, Runtime
 from lup.core.errors import LupError
-from lup.core.running.plan import Name, Plan
+from lup.core.running.plan import DEV, Name, Plan
 from lup.core.running.wire import (
     Answered,
     Call,
@@ -70,12 +70,15 @@ class Placement(Model):
 
 
 class SessionRoom(Model):
-    """A session's room, as `Carrying` vouches for what calls from it: the project it works on, the session it's for, and its directory of sockets."""
+    """A session's room, as `Carrying` vouches for what calls from it: the project it works on, the session it's for, the project's room it's in, and its directory of sockets."""
 
     repository: Name
     """The project the session works on, as lup names it."""
     session: str
     """lup's id for the session, whose agent every call from it is by."""
+    room: str = DEV
+    """The project's room the session is in, by its name, whose modules alone
+    hear its events and serve it tools."""
     container: str
     directory: Path
     """Its sockets' directory on the machine, mounted at `/run/lup` in it."""
@@ -88,10 +91,11 @@ class Leaving(Model):
 
 
 class Vouched(Model):
-    """Who a call is by, as the socket it came in on says, and the project it's of: theirs, where the operator names one."""
+    """Who a call is by, as the socket it came in on says, the project it's of (theirs, where the operator names one), and the project's room it came from, where it's a session's."""
 
     by: Caller
     repository: str | None
+    room: str | None = None
 
 
 class Placing(Model):
@@ -379,7 +383,7 @@ class Carrying(Part, machine=True, shared=True):
 
     @lup.service
     async def heard(self, hearing: Hearing, by: Machine) -> Heeded:
-        """Carry a session's event to every part of its project hearing it, in its project's containers and in the session's own room, and return what they answered: their words in that order, and the first refusal.
+        """Carry a session's event to every part of its room's modules hearing it, in its project's containers and in the session's own room, and return what they answered: their words in that order, and the first refusal.
 
         A container that doesn't answer, as a room whose parts haven't
         started yet, is passed over.
@@ -388,16 +392,23 @@ class Carrying(Part, machine=True, shared=True):
         plan = self.plans.get(hearing.repository)
         if plan is None or self.forwards is None:
             return Heeded()
-        hearers = [each for each in plan.parts if hearing.event in each.hears]
+        room = next(
+            (each for each in self.rooms if each.session == hearing.session), None
+        )
+        furnished = plan.room(DEV if room is None else room.room)
+        hearers = [
+            each
+            for each in plan.parts
+            if hearing.event in each.hears
+            and furnished is not None
+            and each.module in furnished.modules
+        ]
         sockets = [
             each.listening()
             for each in self.placements
             if each.repository == hearing.repository
             and any(part.named() in each.parts for part in hearers)
         ]
-        room = next(
-            (each for each in self.rooms if each.session == hearing.session), None
-        )
         if room is not None and any(part.holds.room for part in hearers):
             sockets = [*sockets, room.directory / "listening.sock"]
         call = EventCalled(
@@ -517,6 +528,17 @@ class Carrying(Part, machine=True, shared=True):
                 "worktree's declaration, never carried to where the project runs"
             )
             raise RefusedError(message)
+        if (
+            serving is not None
+            and plan is not None
+            and vouched.room is not None
+            and not plan.reaches(vouched.room, serving, way.door)
+        ):
+            message = (
+                f"{way.said()} is `{serving.module}`'s, a module the room "
+                f"`{vouched.room}` doesn't hold"
+            )
+            raise RefusedError(message, about=[serving.module])
         if serving is None or serving.holds.machine or serving.holds.shared:
             return self.machines(way, call)
         if serving.holds.room:
@@ -614,6 +636,14 @@ class Carrying(Part, machine=True, shared=True):
             if way.door == "tool"
         ]
         named = [each.name for each in own.modules]
+        furnished = None if vouched.room is None else own.room(vouched.room)
+        tools = (
+            own.tools
+            if vouched.room is None
+            else []
+            if furnished is None
+            else own.told_in(furnished)
+        )
         return Offer(
             by=vouched.by,
             plan=Plan(
@@ -623,7 +653,7 @@ class Carrying(Part, machine=True, shared=True):
                 ],
                 parts=[*parts, *self.hosted.parts],
                 tools=[
-                    *(each for each in own.tools if each.name not in unreached),
+                    *(each for each in tools if each.name not in unreached),
                     *self.hosted.tools,
                 ],
                 looks=own.looks.beside(self.hosted.looks),
@@ -647,7 +677,9 @@ class Carrying(Part, machine=True, shared=True):
         room = self.seat(directory)
         if room is not None:
             return Vouched(
-                by=Agent.of(room.session, conversation), repository=room.repository
+                by=Agent.of(room.session, conversation),
+                repository=room.repository,
+                room=room.room,
             )
         if conversation is not None:
             message = (

@@ -5,9 +5,13 @@ from typing import ClassVar
 
 from lup.core import roles as path_roles
 from lup.core.command_line.promises import CommandLinePromises
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
-from lup.core.declaration.promises import DeclarationPromises, ProfilesPromises
+from lup.core.declaration.promises import (
+    DeclarationPromises,
+    ProfilesPromises,
+    SidesPromises,
+)
 from lup.core.docs.part import Reading
 from lup.core.docs.promises import DocsPromises
 from lup.core.doors.parts import Parts
@@ -62,9 +66,12 @@ class Core(Module):
     """
 
     name = CORE
+    side: ClassVar[Side] = "both"
+    """Every session, on either side, is one of the core's."""
     parts: Parts = Parts.of(
         DeclarationPromises,
         ProfilesPromises,
+        SidesPromises,
         DoorsPromises,
         PartsPromises,
         RoomsPromises,

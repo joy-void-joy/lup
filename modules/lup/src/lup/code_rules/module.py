@@ -31,6 +31,7 @@ from lup import (
     Parts,
     Program,
     RefusedError,
+    Side,
     Span,
     Step,
     Steps,
@@ -838,6 +839,8 @@ class CodeRules(Module):
     """Patterns rarely right, told as they're written."""
 
     name = "code-rules"
+    side: ClassVar[Side] = "dev"
+    """The code rules steer the code a dev session writes."""
     rules: Rules = Rules.all().drop(
         "runtime-mention",
         why=(

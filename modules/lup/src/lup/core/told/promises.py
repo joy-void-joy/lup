@@ -7,7 +7,7 @@ their defaults, and those of whichever project's gate checks it (`README.md`
 here, *Promises*).
 """
 
-from typing import Literal
+from typing import ClassVar, Literal
 lazy from string.templatelib import Template
 
 from pydantic import Field
@@ -24,6 +24,7 @@ from lup import (
     Project,
     ProjectError,
     Secret,
+    Side,
 )
 from lup.core.testing import Guidance, Repository, Testing, raises
 
@@ -63,6 +64,23 @@ class Guided(Module):
     broken: bool = False
     """Whether its section fails as it renders."""
     parts: Parts = Parts.of(GuidedPart)
+
+
+class ReviewingPart(Part):
+    """What a session working on the code is told of its review."""
+
+    @lup.guidance
+    async def reviewing(self) -> str:
+        """Say how the code is reviewed."""
+        return "## Reviewing\n\nThe operator reviews each landing."
+
+
+class Reviewing(Module):
+    """How the code is reviewed, told to sessions working on it."""
+
+    name = "reviewing"
+    side: ClassVar[Side] = "dev"
+    parts: Parts = Parts.of(ReviewingPart)
 
 
 class LongPart(Part):
@@ -296,11 +314,28 @@ class GuidancePromises(Part):
         told = await started.guidance(by.any(Agent))
         told.within(Guidance.shipped)
 
+    @lup.promise
+    async def a_session_is_told_its_rooms_modules_alone(self, by: Testing) -> None:
+        """A session is told the sections of its room's modules alone: one of the project side's (`guided`) in `project` and never in `dev`, one of the dev side's (`reviewing`) the other way round."""
+        agent = by.any(Agent)
+        started = await by.started(declared(Guided(), Reviewing()))
+        for room in started.plan.rooms:
+            told = await started.guidance(agent, room.name)
+            assert all(each.module in room.modules for each in told.sections)
+        dev = await started.guidance(agent, "dev")
+        project = await started.guidance(agent, "project")
+        assert [each.module for each in dev.sections].count(Reviewing.name) == 1
+        assert Guided.name not in [each.module for each in dev.sections]
+        assert Guided.name in [each.module for each in project.sections]
+        assert Reviewing.name not in [each.module for each in project.sections]
+
     @lup.promise(every_project=True)
     async def a_projects_guidance_renders_and_leaves_the_operator_room(
         self, by: Testing
     ) -> None:
-        """Every section the project's modules serve, lup's and its own, renders for any session, and together they leave room under the smallest runtime's ceiling for the operator's own section and what a session's start adds: checked at every project's gate, so a project adding a long section learns there."""
+        """Every section the project's modules serve, lup's and its own, renders for any session, and what each of its rooms tells a session leaves room under the smallest runtime's ceiling for the operator's own section and what a session's start adds: checked at every project's gate, so a project adding a long section learns there."""
         started = await by.started(by.project())
-        told = await started.guidance(by.any(Agent))
-        told.within(Guidance.project)
+        agent = by.any(Agent)
+        await started.guidance(agent)
+        for room in started.plan.rooms:
+            (await started.guidance(agent, room.name)).within(Guidance.project)

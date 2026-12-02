@@ -3,7 +3,7 @@
 from typing import ClassVar, get_args
 
 from lup.core.declaration.grammar import Named
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.gate.steps import Step, Steps
 from lup.private.found import Kind
@@ -24,6 +24,8 @@ class Private(Module):
     """What never leaves under your name."""
 
     name = "private"
+    side: ClassVar[Side] = "both"
+    """What never leaves under the operator's name, whichever side publishes it."""
     known: ClassVar[list[str]] = [
         each for each in get_args(Kind.__value__) if each != "value"
     ]

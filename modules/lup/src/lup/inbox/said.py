@@ -296,12 +296,15 @@ class ItemsSeen(Done):
 
 
 class Naming(Model):
-    """An agent of a repository named, as their session says its name, under the agent who spawned them where one did."""
+    """An agent of a repository named, as their session says its name, under the agent who spawned them where one did, in the project's room their session runs in where it's said."""
 
     repository: str
     agent: Agent
     name: str
     spawner: Agent | None = None
+    room: str | None = None
+    """The project's room their session runs in, by its name: the dev side's
+    `dev`, or one on the project side."""
 
 
 class Ending(Model):

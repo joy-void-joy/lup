@@ -8,8 +8,9 @@ this module.
 
 from datetime import timedelta
 from pathlib import Path
+from typing import ClassVar
 
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import (
     FoldKind,
@@ -44,7 +45,7 @@ from lup.machine.reviews import ApprovalWaits, Reviews
 from lup.machine.rooms.part import Rooms
 from lup.machine.secrets import Secrets
 from lup.machine.sessions.part import Sessions
-from lup.machine.sessions.promises import SessionsPromises
+from lup.machine.sessions.promises import RoomedSessionsPromises, SessionsPromises
 from lup.machine.trees import Trees
 
 
@@ -60,6 +61,8 @@ class Hosting(Module):
     """
 
     name = "machine"
+    side: ClassVar[Side] = "both"
+    """The machine starts and holds every session, on either side."""
     parts: Parts = Parts.of(
         Containers,
         Secrets,
@@ -83,6 +86,7 @@ class Hosting(Module):
         MachinewidePromises,
         AimingPromises,
         SessionsPromises,
+        RoomedSessionsPromises,
     )
     tones: Tones = Tones.of(
         Tone(name="up", colour="ok"),
