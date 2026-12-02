@@ -448,10 +448,11 @@ async def served(
     answering finish for `letting`, then cuts each still held, its caller
     told why rather than left with nothing (`Calls.cut`), then runs the parts'
     `Stopping` before it ends. The machine starts a project's next containers
-    and routes calls to them before stopping these, so a restart cuts no call
-    but one held longer than `letting`, as a wait on the operator is:
-    `letting` is under the ten seconds podman gives it before it kills it
-    (`Containers.stopped`), so the refusal is written first.
+    and routes calls to them before stopping these, each only once it answers
+    no call (`Projects.retire`), so a restart cuts no call, however long it's
+    held: what's cut is a call still held as the machine itself stops, or past
+    a week. `letting` is under the ten seconds podman gives it before it kills
+    it (`Containers.stopped`), so the refusal is written first.
     """
     resolved = resolve(load(start.root / start.declaration))
     running = await started(start, resolved)

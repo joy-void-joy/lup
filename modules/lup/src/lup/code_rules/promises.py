@@ -4,8 +4,8 @@ Each runs the command through the harness on a worktree in a temporary
 directory. git, node (the engine), pnpm and ruff are stood in for: git answers
 as a repository there would, and the engine answers the findings and `# lup:`
 comments each promise draws. Each promise reads whether the check was refused,
-what the engine was asked, and the files as they're left, never its words
-(`README.md` here). The rules' own examples are the engine's, which build
+what the engine was asked, and the files as they're left, never its words.
+The rules' own examples are the engine's, which build
 pyright's program for real.
 """
 

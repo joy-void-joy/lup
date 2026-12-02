@@ -5,9 +5,13 @@ from typing import ClassVar
 
 from lup.core import roles as path_roles
 from lup.core.command_line.promises import CommandLinePromises
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
-from lup.core.declaration.promises import DeclarationPromises, ProfilesPromises
+from lup.core.declaration.promises import (
+    DeclarationPromises,
+    ProfilesPromises,
+    SidesPromises,
+)
 from lup.core.docs.part import Reading
 from lup.core.docs.promises import DocsPromises
 from lup.core.doors.parts import Parts
@@ -57,25 +61,17 @@ from lup.inbox.module import Inbox
 class Core(Module):
     """What every project has, the inbox beside it.
 
-    What every project has: loading the declaration and its layers, the doors its
-    modules are reached through, checking their promises, running programs, the shell's
-    kinds, rendering guidance, the command line, setting a repository up for
-    lup, and the profiles its sessions run on; the core's other submodules as they're
-    built. It requires the inbox (`lup.inbox.module.Inbox`), a module of its own,
-    typed `lup inbox …`.
-
-    A project changes it with `.edit` as it would any module, or puts another in
-    its place with `.replace`, but can't drop it: resolving a selection without a
-    module named `core` fails, and so does one without the inbox it requires.
-    What it serves is its submodules' parts and promises; what it declares, the
-    shell's tones, fold kinds and verbs, which every module's views and commands
-    may name, and which a layer changes as any field.
+    What it declares, the shell's tones, fold kinds and verbs, every module's
+    views and commands may name, and a layer changes as any field.
     """
 
     name = CORE
+    side: ClassVar[Side] = "both"
+    """Every session, on either side, is one of the core's."""
     parts: Parts = Parts.of(
         DeclarationPromises,
         ProfilesPromises,
+        SidesPromises,
         DoorsPromises,
         PartsPromises,
         RoomsPromises,

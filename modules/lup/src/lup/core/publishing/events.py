@@ -5,7 +5,7 @@ leaves where a part hearing it refuses, raising `RefusedError` with the words
 the agent reads instead: where it found what it refuses, by its kind, never the
 value itself. It carries what would leave, as text, so a part hearing it reads
 nothing of the repository's: a push's ref and each commit the remote lacks, one
-commit an event, and a post's parts (`README.md` here).
+commit an event, and a post's parts.
 """
 
 from typing import Annotated, ClassVar, Literal

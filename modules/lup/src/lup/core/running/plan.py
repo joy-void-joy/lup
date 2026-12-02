@@ -14,12 +14,19 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import Field, StringConstraints
 
+from lup.core.declaration.grammar import listed
 from lup.core.doors.parts import Holds
 from lup.core.doors.tool import ToolSpec
+from lup.core.running.caches import Cache
 from lup.core.running.packages import Package
 from lup.core.running.secret_files import SecretFile, standard
+from lup.core.shell.blocks import Viewing
 from lup.core.shell.looks import Looks
 from lup.core.types import JsonObject, Model
+
+DEV = "dev"
+"""The dev side's room, which every project has: where sessions work on the
+project's code (`lup.core.declaration.rooms`)."""
 
 CORE = "core"
 """The core's name: the module every project holds, whose tools, commands and
@@ -107,6 +114,14 @@ class ModulePlan(Model):
     """Its docstring's first line, standing alone: what help lists it by."""
 
 
+class RoomPlan(Model):
+    """One of the project's rooms, as the machine starts a session in it: its name, its side, and the modules its sessions get, by name, in the project's order (`lup.core.declaration.rooms`)."""
+
+    name: Name
+    side: Literal["dev", "project"]
+    modules: list[str]
+
+
 class PartPlan(Model):
     """One part of a module, as the program runs it: where it runs follows from what it holds."""
 
@@ -150,6 +165,9 @@ class Plan(Model):
     packages: list[Package] = []
     """What its modules add to the standard machine in its sessions' rooms
     (`lup.machine.rooms`)."""
+    caches: list[Cache] = []
+    """The caches its modules declare, which every room of the project shares
+    (`lup.machine.rooms`)."""
     secret_files: list[SecretFile] = Field(default_factory=standard)
     """The files its modules keep secrets in, which its sessions' rooms hide
     (`lup.machine.rooms`): lup's own names in a plan that says none, as one made
@@ -161,17 +179,82 @@ class Plan(Model):
     looks: Looks = Looks()
     """Every tone, fold kind and mark kind its modules declare: what the
     command line draws a view's spans and folds in, as the page does."""
+    rooms: list[RoomPlan] = []
+    """The project's rooms, each with the modules its sessions get
+    (`lup.core.declaration.rooms`): none in a plan made before plans said
+    them, whose every module is the dev side's (`room`)."""
+    document: Viewing | None = None
+    """The view its dashboard's document is (`Core.document`); none for the
+    inbox's parties of its repository."""
 
     def together(self) -> list[PartPlan]:
         """Return the parts the project's own container runs: those holding nothing but being the project's own, from approved code, never those run in each session's own room."""
         return [each for each in self.parts if not each.apart() and not each.holds.room]
 
-    def rooms(self) -> list[PartPlan]:
-        """Return the parts run in each session's own room."""
-        return [each for each in self.parts if each.holds.room]
+    def room(self, name: str) -> RoomPlan | None:
+        """Return the project's room called `name`; none where it has none so called.
+
+        A plan made before plans named rooms holds every module in `dev`, its
+        one room, those it lists and those its parts name, as every session of
+        it ran with every module.
+
+        >>> Plan(modules=[ModulePlan(name="core")]).room("dev")
+        RoomPlan(name='dev', side='dev', modules=['core'])
+        """
+        if not self.rooms:
+            every = dict.fromkeys(
+                [
+                    *(each.name for each in self.modules),
+                    *(each.module for each in self.parts),
+                ]
+            )
+            held = list(every)
+            return RoomPlan(name=DEV, side="dev", modules=held) if name == DEV else None
+        return next((each for each in self.rooms if each.name == name), None)
+
+    def unfurnished(self, name: str) -> str:
+        """Say the project has no room called `name`, naming those it has, for a refusal.
+
+        >>> Plan(rooms=[RoomPlan(name="dev", side="dev", modules=[])]).unfurnished("runs")
+        'the project has no room `runs`; it has `dev`'
+        """
+        there = [each.name for each in self.rooms] or [DEV]
+        return f"the project has no room `{name}`; it has {listed(there)}"
+
+    def served_in(self, room: RoomPlan) -> list[PartPlan]:
+        """Return the parts run in the room's sessions' own rooms: those of its modules run in a session's room."""
+        return [
+            each
+            for each in self.parts
+            if each.holds.room and each.module in room.modules
+        ]
+
+    def told_in(self, room: RoomPlan) -> list[ToolSpec]:
+        """Return what a session in `room` is told of each tool: the tools its modules serve."""
+        mine = [
+            way.name
+            for each in self.parts
+            if each.module in room.modules
+            for way in each.doorways
+            if way.door == "tool"
+        ]
+        return [each for each in self.tools if each.name in mine]
+
+    def reaches(self, room: str, part: PartPlan, door: str) -> bool:
+        """Say whether a session in the room called `room` reaches a method behind `door` on `part`: a tool of a module the room doesn't hold is never offered there, nor called from there, and a room the plan doesn't name reaches no tool; any other door is its `by`'s to limit.
+
+        >>> landing = PartPlan(module="landing", part="Landers", holds=Holds())
+        >>> plan = Plan(rooms=[RoomPlan(name="runs", side="project", modules=["core"])])
+        >>> plan.reaches("runs", landing, "tool"), plan.reaches("runs", landing, "command")
+        (False, True)
+        """
+        if door != "tool":
+            return True
+        furnished = self.room(room)
+        return furnished is not None and part.module in furnished.modules
 
     def roomed(self) -> list[Package]:
-        """Return the packages its sessions' rooms hold: what its modules add, then the package of each program a part run in the room runs, which is where it runs it.
+        """Return the packages its sessions' rooms hold, every room of the project alike: what its modules add, then the package of each program a part run in a room runs, which is where it runs it.
 
         >>> writing = PartPlan(
         ...     module="papers",
@@ -188,7 +271,8 @@ class Plan(Model):
         named = [each.name for each in self.packages]
         added = [
             Package(name=package, why=f"`{part.named()}` runs it, in the room")
-            for part in self.rooms()
+            for part in self.parts
+            if part.holds.room
             for package in part.packages
             if package not in named
         ]

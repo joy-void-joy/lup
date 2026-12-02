@@ -41,13 +41,18 @@ class Landers(Part, project=True, calls=[Landings]):
     async def land(self, said: Land, by: Agent) -> str:
         """Put your finished branch before the operator.
 
-        Your branch has to hold the integration branch's tip (merge it in
-        first), and the gate has to have passed on its files (`lup gate
-        check` in its worktree, everything committed); otherwise this says
-        what to do, and lands nothing. It returns as soon as the operator's
+        The gate has to have passed on its files (`lup check` in its worktree,
+        everything committed), and your branch has to merge onto the
+        integration branch's tip without a conflict. You needn't merge the
+        integration branch in where it does: lup merges it and runs the gate
+        on the merge itself, this call waiting on it, and merges it again as
+        the operator accepts it. Otherwise this says what to do, naming the
+        files a merge conflicts in or what failed the gate on the merge, and
+        lands nothing. It returns as soon as the operator's
         review waits: their yes puts it on trial, running in their lup, and
         their comment reaches you, after which you land it again. Accepting it
-        onto the integration branch is theirs, later.
+        onto the integration branch is theirs, later: where its merge then
+        conflicts or fails the gate, you're told, and land it again.
         """
         landed = await Landings.lands(
             LandingAsked(
@@ -67,10 +72,17 @@ class Landers(Part, project=True, calls=[Landings]):
         changed = (
             "\n\nThe `# lup: defer` comments it changes:" if landed.deferrals else ""
         )
+        stands = (
+            f"{landed.branch} at {landed.tip} stays on trial, the operator's yes "
+            "carried over: it changes nothing beyond git's own merge of the "
+            "integration branch into the tip they said yes to."
+            if landed.reviewed == landed.tip
+            else f"{landed.branch} at {landed.tip} waits on the operator's review. "
+            "Their answer reaches you as a message: a yes puts it on trial, a "
+            "comment is theirs to you."
+        )
         return (
-            f"{landed.branch} at {landed.tip} waits on the operator's review. Their "
-            "answer reaches you as a message: a yes puts it on trial, a comment "
-            "is theirs to you. A commit you add from here lands with your next "
+            f"{stands} A commit you add from here lands with your next "
             f"`land`.{changed}{deferrals}"
             + "".join(f"\n\n{each}" for each in landed.filed)
         )

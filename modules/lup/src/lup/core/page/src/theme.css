@@ -81,6 +81,18 @@ body {
    its own, each column's panes stacked; each pane framed in the border colour, the one the keys are in outlined in the
    focus colour; over a pane showing a view the header of where its cursor is, over an outline its title; the window
    under a pane, inside its editor; under every pane, one line of keys. */
+/* A tab's body, holding its layout once it's drawn; every tab's but the one shown hidden. */
+.lup-tab-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+}
+
+.lup-tab-body[hidden] {
+    display: none;
+}
+
 .lup-laid {
     display: flex;
     flex-direction: column;

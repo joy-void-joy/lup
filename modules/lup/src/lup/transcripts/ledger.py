@@ -7,7 +7,8 @@ and never writes it, from a copy taken whole (`copied`), since the second lup
 writes it in write-ahead mode until it's switched off (#13), and a directory
 lent read-only can't hold the reader's shared memory. Its shape was read from the
 second lup's code (`lup_ledger`, `lup_dev/inbox/`), and checked on the
-operator's own ledger (`docs/field-notes.md`, *The second lup's ledger*):
+operator's own ledger, a copy read on 2026-11-21: 10,317 items from
+2026-10-14 on, read whole in half a second:
 - **The operator's words** are a review's comments, each on an agent's item and
   quoting the passage it's on (`quote.text`), its letters to a party and its
   remarks on a conversation; a message of theirs; an answer's rulings; and a

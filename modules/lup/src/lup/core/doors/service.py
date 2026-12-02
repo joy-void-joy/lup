@@ -7,16 +7,18 @@ a service, read through its class, as it would any async function:
     pushed = await GitAccess.push(Pushing(branch="dev"))
 
 The call is carried to wherever the class runs, its own container where it
-holds something, or the project's, and answered there; a call it refuses raises
-`RefusedError` at the caller, as a plain call's failure would. Read through an
+holds something, the project's where it's the project's own, the caller's room
+where it runs in each session's, and answered there, from a class whose header
+says it calls it (`Part.calls`); a call it refuses raises `RefusedError` at the
+caller, as a plain call's failure would. Read through an
 instance, the method is that instance's, called as any, as the class's own code
 calls it. Carrying is the environment's: lup sets what carries a call
 (`CARRYING`) wherever it runs a module's code, and outside lup a service can't be
 called (`UncarriedError`).
 
 Who calls is, by default, a project's own code (`Codebase`), which whoever carries
-the call vouches for from where it came; a room's program calls for its agent,
-so a service it may call says `by: Agent | Codebase`.
+the call vouches for from where it came; a room's program, or a part in the
+room, calls for its agent, so a service it may call says `by: Agent | Codebase`.
 
 The machine's own parts serve every project, so a call of theirs to a part that
 runs one per project names which project's (`within`):

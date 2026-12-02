@@ -60,6 +60,7 @@ from lup.machine.carrying import (
     Aiming,
     Arrival,
     Carrying,
+    Delivered,
     Forwards,
     Listens,
     Route,
@@ -119,7 +120,25 @@ async def carried(
     if route.to is None:
         return await answered(running, vouched, looks=looks)
     try:
-        return await asked(route.to, vouched)
+        return await forwarded(route.to, vouched)
+    finally:
+        if route.container is not None:
+            await delivering(running, route.container)
+
+
+async def delivering(running: Running, container: str) -> None:
+    """Say a call carried to `container` was answered, or cut, so a replaced container answering none is stopped; where saying it is refused, log why, the reply going on to its caller."""
+    said = await running.serve(
+        "delivered", Delivered(container=container).model_dump(mode="json"), Machine()
+    )
+    if not isinstance(said, Accepted):
+        log.error("couldn't say a call to %s was delivered: %s", container, said)
+
+
+async def forwarded(to: Path, vouched: bytes) -> bytes:
+    """Carry `vouched` to the container answering on `to`, and return its answer, or a refusal saying why it gave none."""
+    try:
+        return await asked(to, vouched)
     except (OSError, ValueError) as lost:
         return declined(
             f"the container answering it doesn't answer ({lost}): it may still be "

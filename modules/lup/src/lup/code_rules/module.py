@@ -1,4 +1,4 @@
-"""`CodeRules`, the module: which of lup's rules a project runs, where they don't read, the gate's `rules` step, and the commands checking a worktree's files (`README.md` here)."""
+"""`CodeRules`, the module: which of lup's rules a project runs, where they don't read, the gate's `rules` step, and the commands checking a worktree's files."""
 
 import asyncio
 import hashlib
@@ -25,10 +25,13 @@ from lup import (
     Module,
     Named,
     Operator,
+    Package,
+    Packages,
     Part,
     Parts,
     Program,
     RefusedError,
+    Side,
     Span,
     Step,
     Steps,
@@ -833,15 +836,11 @@ over prose, is told even where it passes."""
 
 
 class CodeRules(Module):
-    """Patterns rarely right, told as they're written.
-
-    lup's code rules: patterns that are rarely the right choice, told to an
-    agent as they write them, kept with `# lup: ignore`, and checked at the
-    gate with pyright's and ruff's findings. Each rule reads pyright's own typed tree, through an engine built where it
-    first runs. Tests are exempt from lup's rules, not from pyright's or ruff's.
-    """
+    """Patterns rarely right, told as they're written."""
 
     name = "code-rules"
+    side: ClassVar[Side] = "dev"
+    """The code rules steer the code a dev session writes."""
     rules: Rules = Rules.all().drop(
         "runtime-mention",
         why=(
@@ -852,7 +851,24 @@ class CodeRules(Module):
     """Every rule of the engine's table but `runtime-mention`, so a rule a later
     release adds runs unless a project drops it."""
     exempt: Exempt = Exempt.of("**/tests/**", "**/test_*.py", "**/conftest.py")
+    """Where lup's rules for code don't read, as patterns from the worktree's
+    root: tests, whose shapes are a test's own. pyright and ruff still read
+    them."""
     steps: Steps = Steps.of(RULES)
+    """The gate's `rules` step, `lup code-rules check .`, whose fix is `lup
+    code-rules fix .`."""
+    packages: Packages = Packages.of(
+        Package(
+            name="nodejs", why="runs lup's typed engine, which reads pyright's own tree"
+        ),
+        Package(
+            name="pnpm",
+            why="installs pyright's dependencies and the engine's bundler, as the engine is built",
+        ),
+    )
+    """What a room needs to run the rules where they're typed: the engine's
+    programs (`Reading`), which a room's image holds only where a module
+    declares them."""
     parts: Parts = Parts.of(
         Checker, Findings, Guide, CodeRulesPromises, FindingsPromises
     )

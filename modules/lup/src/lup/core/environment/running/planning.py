@@ -18,6 +18,7 @@ from lup.core.doors.on import OnDoor
 from lup.core.doors.service import ServiceDoor
 from lup.core.doors.tool import ToolDoor
 from lup.core.environment.declaration import Resolved, load, resolve
+from lup.core.module import Core
 from lup.core.running.packages import Packages
 from lup.core.running.plan import Doorway, ModulePlan, PartPlan, Plan
 from lup.core.running.secret_files import SecretFiles
@@ -63,12 +64,18 @@ def plan_of(resolved: Resolved, loaded: list[str], root: Path | None = None) -> 
         tools=resolved.doors.tools(),
         files=loaded,
         looks=resolved.looks,
+        document=next(
+            (each.document for each in resolved.modules if isinstance(each, Core)),
+            None,
+        ),
         packages=[
             package for each in resolved.modules for package in each.held(Packages)
         ],
+        caches=resolved.caches,
         secret_files=[
             secret for each in resolved.modules for secret in each.held(SecretFiles)
         ],
+        rooms=resolved.rooms,
     )
 
 

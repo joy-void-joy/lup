@@ -52,6 +52,7 @@ from lup.core.shell.wire import (
     Answered,
     Delivered,
     Drafted,
+    Elsewhere,
     Erase,
     Hello,
     Mark,
@@ -181,6 +182,8 @@ class Reading(MutableModel, arbitrary_types_allowed=True):
     """A view the dashboard reads for every page watching it, once however many do: read again and again, each answer that changed told to every watch."""
 
     viewing: Viewing
+    served: Served
+    """The project whose view it is."""
     watches: list[Watching] = []
     told: Answered | Unanswered | None = None
     """What it last answered, told to a watch joining it at once; none before
@@ -195,6 +198,11 @@ class Reading(MutableModel, arbitrary_types_allowed=True):
         self.told = answer
         for each in self.watches:
             each.session.deliver(answer.model_copy(update={"watch": each.watch}))
+
+
+def read_as(served: Served, viewing: Viewing) -> str:
+    """Say a view of a project as one key: what the dashboard reads it under, once for every page watching it."""
+    return json.dumps([served.repository, viewing.model_dump(mode="json")])
 
 
 class Placed(Model):
@@ -245,8 +253,29 @@ class Taken(Model):
     to: str
 
 
+class Served(Model, arbitrary_types_allowed=True):
+    """A project the dashboard serves: its repository, what answers its views and runs its commands as the operator's, the kinds and layouts its modules declare, and its document."""
+
+    repository: str | None
+    """Its repository, by its name; none where the dashboard serves no
+    repository's, as a promise's."""
+    answerer: Answerer
+    looks: Looks
+    root: Viewing | None
+    """Its document's root view: its `Core.document`, else the inbox's
+    parties of its repository."""
+
+
+class Others(ABC):
+    """The projects the machine runs beside the dashboard's home repository, which the dashboard serves too, each a tab of its own."""
+
+    @abstractmethod
+    async def served(self) -> list[Served]:
+        """Return each project the machine runs but the home repository, as it stands."""
+
+
 class Dashboard(Model, arbitrary_types_allowed=True):
-    """The dashboard of a running project: its page, and what its views answer the operator."""
+    """The dashboard of a running project, and of each other the machine runs: its page, and what its views answer the operator."""
 
     answerer: Answerer
     """What answers its views and runs its commands, as the operator's: in the
@@ -267,6 +296,9 @@ class Dashboard(Model, arbitrary_types_allowed=True):
     repository: str | None = None
     """The repository the dashboard serves, whose No agent pile takes a comment
     on what reaches no party; none where nothing takes one."""
+    others: Others | None = None
+    """The other projects the machine runs, which it serves too, a socket each;
+    none where it serves the home repository's alone."""
     again: timedelta = timedelta(seconds=2)
     """How soon a view watched is read again after what it shows changed, to
     tell the page what it shows next: each read finding it the same waits twice
@@ -277,6 +309,43 @@ class Dashboard(Model, arbitrary_types_allowed=True):
     refused: timedelta = timedelta(minutes=2)
     """The longest between two reads of a view that can't be answered, so one
     refused as absent costs a read every two minutes, never a stream of them."""
+
+    def home(self) -> Served:
+        """Return the home repository's project, as the dashboard serves it."""
+        return Served(
+            repository=self.repository,
+            answerer=self.answerer,
+            looks=self.looks,
+            root=self.root,
+        )
+
+    async def project(self, repository: str | None) -> Served | None:
+        """Return the project of `repository` the dashboard serves, the home repository's where it names none; none where it serves no such project, or can't say."""
+        if repository is None or repository == self.repository:
+            return self.home()
+        if self.others is None:
+            return None
+        try:
+            others = await self.others.served()
+        except RefusedError as lost:
+            log.warning("the projects the machine runs can't be read: %s", lost)
+            return None
+        return next((each for each in others if each.repository == repository), None)
+
+    async def elsewhere(self) -> list[Elsewhere]:
+        """Return every other project the dashboard serves, with the layouts its modules declare; none where they can't be read, the machine's log saying why."""
+        if self.others is None:
+            return []
+        try:
+            others = await self.others.served()
+        except RefusedError as lost:
+            log.warning("the projects the machine runs can't be read: %s", lost)
+            return []
+        return [
+            Elsewhere(repository=each.repository, layouts=each.looks.layouts)
+            for each in others
+            if each.repository is not None and each.repository != self.repository
+        ]
 
     async def changed(self, draft: Draft, by: Session | None = None) -> None:
         """Keep `draft` in place of the draft, tell every page open but `by`, the page that wrote the change, which holds it already, and lay the review out again for every page.
@@ -297,7 +366,7 @@ class Dashboard(Model, arbitrary_types_allowed=True):
 
         def same(mark: Marked) -> bool:
             """Say whether `mark` is on the block `comment` is on."""
-            keys = {"viewing": True, "block": True}
+            keys = {"viewing": True, "repository": True, "block": True}
             return mark.on.model_dump_json(include=keys) == quote.model_dump_json(
                 include=keys
             )
@@ -321,7 +390,7 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         riding = await self.riding(draft)
         with_mark = {each.comment.id: mark for mark, each in riding.items()}
         marks = {each.id: each for each in draft.marks}
-        return [
+        goings = [
             *[
                 Going(
                     part=comment.id,
@@ -333,6 +402,17 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             ],
             *[await self.does(mark, read) for mark in draft.marks],
         ]
+        # A part of another project than the home repository's says which, so
+        # the review sets parts of each project apart.
+        projects = {
+            each.id: each.on.repository for each in [*draft.comments, *draft.marks]
+        }
+        return [
+            each
+            if projects.get(each.part) in [None, self.repository]
+            else each.model_copy(update={"to": f"{each.to} in {projects[each.part]}"})
+            for each in goings
+        ]
 
     async def riding(self, draft: Draft) -> dict[str, Riding]:
         """Return, by each mark's id, the comment of `draft` that goes as the words said with it: the first written on the block it's on, both going at the send, the comment chosen to reach no one in particular, where what the mark runs takes words said with a verb (`lup.Words`), as a decline takes its reason.
@@ -342,8 +422,10 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         """
 
         def on(quote: Quote) -> str:
-            """Return the block `quote` is on, as a key: its view and its id."""
-            return quote.model_dump_json(include={"viewing": True, "block": True})
+            """Return the block `quote` is on, as a key: its project, its view and its id."""
+            return quote.model_dump_json(
+                include={"viewing": True, "repository": True, "block": True}
+            )
 
         sayable = [
             each
@@ -357,14 +439,28 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         ]
         if not marked:
             return {}
-        try:
-            offered = await self.answerer.offered()
-        except RefusedError as lost:
-            log.warning("no comment goes with a mark: the plan can't be read: %s", lost)
-            return {}
+
+        async def planned(repository: str | None) -> Offered | None:
+            """Return the plan of the project of `repository`; none where it can't be read, the machine's log saying why."""
+            served = await self.project(repository)
+            try:
+                return None if served is None else await served.answerer.offered()
+            except RefusedError as lost:
+                log.warning(
+                    "no comment goes with a mark: the plan can't be read: %s", lost
+                )
+                return None
+
+        plans = {
+            repository: await planned(repository)
+            for repository in dict.fromkeys(each.on.repository for each in marked)
+        }
 
         def taking(mark: Marked) -> str | None:
-            """Return the field of what `mark` runs that takes words said with it; none where it takes none."""
+            """Return the field of what `mark` runs that takes words said with it; none where it takes none, or its project's plan can't be read."""
+            offered = plans.get(mark.on.repository)
+            if offered is None:
+                return None
             module = mark.offer.module or mark.on.viewing.module or ""
             command = offered.offered(module, mark.offer.command)
             if command is None:
@@ -382,7 +478,7 @@ class Dashboard(Model, arbitrary_types_allowed=True):
     async def on(self, quote: Quote, read: dict[str, Placed | str]) -> Placed | str:
         """Return the block `quote` is on and whom a comment on it reaches, or why it can't be read, read once for every part on it (`read`)."""
         key = quote.model_dump_json(
-            include={"viewing": True, "block": True, "within": True}
+            include={"viewing": True, "repository": True, "block": True, "within": True}
         )
         if key not in read:
             read[key] = await self.placed(quote)
@@ -422,10 +518,9 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             )
             return Taken(offer=offer, to=to)
         party = comment.to or placed.reaches
-        if party is None and self.repository is not None:
-            party = Pile(repository=self.repository, path=NO_AGENT).model_dump(
-                mode="json"
-            )
+        repository = comment.on.repository or self.repository
+        if party is None and repository is not None:
+            party = Pile(repository=repository, path=NO_AGENT).model_dump(mode="json")
         if party is None:
             return "it reaches no party, and no pile takes what reaches none"
         said = named(party)
@@ -464,9 +559,10 @@ class Dashboard(Model, arbitrary_types_allowed=True):
 
         @application.get("/{repository}/{layout}", response_model=None)
         async def laid_out(repository: str, layout: str) -> Response:
-            """Serve the page at a layout's address (`/lup-next/papers`), which the page reads to draw that layout: one of the repository's it serves, else none."""
-            if repository != self.repository or layout not in [
-                each.kind.name for each in self.looks.layouts
+            """Serve the page at a layout's address (`/lup-next/papers`), which the page reads to draw that layout: one of a project's it serves, else none."""
+            served = await self.project(repository)
+            if served is None or layout not in [
+                each.kind.name for each in served.looks.layouts
             ]:
                 raise HTTPException(status_code=404)
             return await index()
@@ -480,11 +576,12 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         return application
 
     def watch(self, session: Session, watch: int, viewing: Viewing) -> None:
-        """Have `session` watch `viewing` under `watch`: read once for every page watching it, the page told what it last answered at once, and it read again at once for the page joining."""
-        key = viewing.model_dump_json()
+        """Have `session` watch `viewing` under `watch`, of the project the page reads: read once for every page watching it, the page told what it last answered at once, and it read again at once for the page joining."""
+        project = session.served or self.home()
+        key = read_as(project, viewing)
         reading = self.kept.readings.get(key)
         if reading is None:
-            reading = Reading(viewing=viewing)
+            reading = Reading(viewing=viewing, served=project)
             self.kept.readings[key] = reading
             reading.task = asyncio.get_running_loop().create_task(self.read(reading))
         if reading.told is not None:
@@ -505,10 +602,12 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                     reading.task.cancel()
                 del self.kept.readings[key]
 
-    def woken(self, viewing: Viewing | None = None) -> None:
-        """Read again at once `viewing`, where some page watches it, or every view watched where none is given: something the operator did may have changed it."""
+    def woken(
+        self, viewing: Viewing | None = None, served: Served | None = None
+    ) -> None:
+        """Read again at once `viewing`, of the project `served` or the home repository's, where some page watches it; or every view watched where none is given: something the operator did may have changed it."""
         for key, reading in self.kept.readings.items():
-            if viewing is None or key == viewing.model_dump_json():
+            if viewing is None or key == read_as(served or self.home(), viewing):
                 reading.woken.set()
 
     async def read(self, reading: Reading) -> None:
@@ -523,7 +622,7 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         wait = self.again
         while True:
             reading.woken.clear()
-            answer = await self.answer(0, reading.viewing)
+            answer = await self.answer(0, reading.viewing, reading.served)
             said = answer.model_dump_json()
             if said != told:
                 reading.tell(answer)
@@ -536,20 +635,23 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             await asyncio.wait([woken], timeout=wait.total_seconds())
             woken.cancel()
 
-    async def answer(self, watch: int, viewing: Viewing) -> Answered | Unanswered:
-        """Answer `viewing`, watched under `watch`, as the operator reads it."""
+    async def answer(
+        self, watch: int, viewing: Viewing, served: Served | None = None
+    ) -> Answered | Unanswered:
+        """Answer `viewing`, watched under `watch`, as the operator reads it, of the project `served`, the home repository's where none is given."""
+        project = served or self.home()
         if viewing.module is None:
             return Unanswered(watch=watch, reason=f"`{viewing.view}` names no module")
         call = ViewCalled(module=viewing.module, view=viewing.view, given=viewing.given)
         try:
-            reply = await self.answerer.answered(call)
+            reply = await project.answerer.answered(call)
         except RefusedError as lost:
             return Unanswered(watch=watch, reason=str(lost))
         match reply:
             case crossing.Answered(output=output):
                 try:
                     blocks = Blocks.model_validate(output)
-                    self.looks.checked(blocks, viewing.module)
+                    project.looks.checked(blocks, viewing.module)
                 except (ValidationError, BlockError) as wrong:
                     return Unanswered(
                         watch=watch,
@@ -635,8 +737,10 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 held=[each.id for each in [*draft.comments, *draft.marks] if each.held],
             )
 
-    async def around(self, viewing: Viewing, block: str) -> list[Block] | str:
-        """Return the block of id `block` as `viewing` answers it, then each fold holding it in that answer, innermost first; why not, where it can't be read."""
+    async def around(
+        self, viewing: Viewing, block: str, served: Served | None = None
+    ) -> list[Block] | str:
+        """Return the block of id `block` as `viewing`, of the project `served` or the home repository's, answers it, then each fold holding it in that answer, innermost first; why not, where it can't be read."""
 
         def path(blocks: list[Block]) -> list[Block] | None:
             """Return the block of id `block` among `blocks`, then each fold holding it there; none where they hold none."""
@@ -649,20 +753,27 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                         return [*found, each]
             return None
 
-        answered = await self.answer(0, viewing)
+        answered = await self.answer(0, viewing, served)
         if isinstance(answered, Unanswered):
             return f"its view can't be read: {answered.reason}"
         found = path(answered.blocks.blocks)
         return "what it's on is gone from its view" if found is None else found
 
+    async def quoted(self, quote: Quote) -> list[Block] | str:
+        """Return the block `quote` is on as its view answers at the send, of its project, then each fold holding it there; why not, where it can't be read or its project isn't served."""
+        served = await self.project(quote.repository)
+        if served is None:
+            return f"its project, {quote.repository}, isn't one the dashboard serves"
+        return await self.around(quote.viewing, quote.block, served)
+
     async def block(self, quote: Quote) -> Block | str:
         """Return the block `quote` is on, as its view answers at the send; why not, where it can't be read."""
-        around = await self.around(quote.viewing, quote.block)
+        around = await self.quoted(quote)
         return around if isinstance(around, str) else around[0]
 
     async def placed(self, quote: Quote) -> Placed | str:
         """Return the block `quote` is on as its view answers at the send, and whom a comment on it reaches; why not, where it can't be read."""
-        around = await self.around(quote.viewing, quote.block)
+        around = await self.quoted(quote)
         if isinstance(around, str):
             return around
         return Placed(block=around[0], reaches=await self.reached(quote, around))
@@ -674,8 +785,13 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         for each in around:
             if each.reaches is not None:
                 return each.reaches.model_dump(mode="json")
+        served = await self.project(quote.repository)
         for under in quote.within:
-            outer = await self.around(under.viewing, under.block)
+            outer = (
+                "its project isn't served"
+                if served is None
+                else await self.around(under.viewing, under.block, served)
+            )
             found = (
                 None
                 if isinstance(outer, str)
@@ -717,7 +833,9 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             "on": offer.given,
         }
         module = offer.module or quote.viewing.module or ""
-        return Outcome(reason=await self.ran(module, offer.command, given))
+        return Outcome(
+            reason=await self.ran(module, offer.command, given, quote.repository)
+        )
 
     async def acted(self, mark: Marked, riding: Riding | None = None) -> str | None:
         """Run the command `mark` marks, with the words of the comment `riding` with it where one does; why not, where it can't run, as on a block that changed since it was marked."""
@@ -733,13 +851,22 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             if riding is None
             else {**offer.given, riding.field: riding.comment.words.strip()}
         )
-        return await self.ran(module, offer.command, given)
+        return await self.ran(module, offer.command, given, mark.on.repository)
 
-    async def ran(self, module: str, command: str, given: JsonValue) -> str | None:
-        """Run the command `command` of the module named `module` on `given`, as the operator; why not, where it's refused or can't be reached."""
+    async def ran(
+        self,
+        module: str,
+        command: str,
+        given: JsonValue,
+        repository: str | None = None,
+    ) -> str | None:
+        """Run the command `command` of the module named `module` on `given`, as the operator, in the project of `repository`, the home repository's where it names none; why not, where it's refused, can't be reached or isn't served."""
+        served = await self.project(repository)
+        if served is None:
+            return f"its project, {repository}, isn't one the dashboard serves"
         call = CommandCalled(module=module, command=command, given=given)
         try:
-            reply = await self.answerer.answered(call)
+            reply = await served.answerer.answered(call)
         except RefusedError as lost:
             return str(lost)
         match reply:
@@ -802,6 +929,9 @@ class Session(MutableModel, arbitrary_types_allowed=True):
     telling: asyncio.Task[None] | None = None
     """What tells the page each of `answers`, while it's open: a send that
     fails ends the page."""
+    served: Served | None = None
+    """The project the page reads through this socket, as its first frame
+    names it; none until it has."""
 
     async def run(self) -> None:
         """Read the page's frames until it goes, each answered or refused alone, every view it watches read by the dashboard for every page watching it; once it's gone, stop watching them."""
@@ -848,17 +978,27 @@ class Session(MutableModel, arbitrary_types_allowed=True):
                 await self.tell(Unanswered(watch=None, reason="say the token first"))
                 continue
             match frame:
-                case Hello(token=token):
+                case Hello(token=token, repository=repository):
                     if not hmac.compare_digest(token, self.dashboard.token):
                         await self.socket.close(4401, "not the dashboard's token")
                         return
-                    opened = True
                     dashboard = self.dashboard
+                    served = await dashboard.project(repository)
+                    if served is None:
+                        await self.socket.close(
+                            4404, f"the dashboard serves no project {repository}"
+                        )
+                        return
+                    self.served = served
+                    opened = True
                     await self.tell(
                         Opened(
-                            root=dashboard.root,
-                            looks=dashboard.looks,
-                            repository=dashboard.repository,
+                            root=served.root,
+                            looks=served.looks,
+                            repository=served.repository,
+                            elsewhere=[]
+                            if repository is not None
+                            else await dashboard.elsewhere(),
                         )
                     )
                     dashboard.kept.pages = [*dashboard.kept.pages, self]
@@ -906,18 +1046,21 @@ class Session(MutableModel, arbitrary_types_allowed=True):
         seen changed in them when next read.
         """
         dashboard = self.dashboard
-        around = await dashboard.around(viewing, block)
+        around = await dashboard.around(viewing, block, self.served)
         if isinstance(around, str):
             return
         sighted = around[0].sighted
         if sighted is None:
             return
         module = sighted.module or viewing.module or ""
-        refused = await dashboard.ran(module, sighted.command, sighted.given)
+        repository = None if self.served is None else self.served.repository
+        refused = await dashboard.ran(
+            module, sighted.command, sighted.given, repository
+        )
         if refused is not None:
             log.warning("what being seen does for %s refused: %s", block, refused)
             return
-        dashboard.woken(viewing)
+        dashboard.woken(viewing, self.served)
 
     def unwatched(self, watch: int) -> None:
         """Stop watching the view watched under `watch`, where one is."""

@@ -3,9 +3,12 @@
 git runs with `GIT_DIR` and `GIT_COMMON_DIR` both naming the common git
 directory, so it reads no `commondir` a room planted there to send it to a
 `config` of the room's own, and no configuration of the machine's or the
-operator's: only the repository's own `config`, which a room can't write
-(`docs/field-notes.md`, *Host-side git in a repository the room writes*). What
-it reads of a commit is hashed against its id (`Store.verified`).
+operator's: only the repository's own `config`, which a room can't write.
+Named any other way, by `--git-dir`, `-C` or `GIT_DIR` alone, git 2.55.0 and
+2.56.0 followed a `commondir` planted at the directory's top to the `config`
+it named (2026-10-16 and 10-21; the second lup's `docs/field-notes.md`,
+*Host-side git in a repository the room writes*). What it reads of a commit
+is hashed against its id (`Store.verified`).
 
 A room writes the git directory but its `config` and `hooks/`, so nothing else
 of it is read where it could run code or send the operator's credentials

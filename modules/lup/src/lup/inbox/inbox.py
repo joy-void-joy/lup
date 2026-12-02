@@ -50,6 +50,7 @@ from lup.inbox.records import (
     Friction,
     In,
     Item,
+    LupRecord,
     Message,
     OperatorRecord,
     Outcome,
@@ -212,13 +213,31 @@ class Inbox(Model, arbitrary_types_allowed=True):
             OperatorRecord(repository=self.repository, by=None, at=self.now())
         )
 
+    def lup(self) -> LupRecord:
+        """Return lup itself, as a party of the repository, made the first time it's needed.
+
+        Raise `InboxError` where another party holds its name, `lup`.
+        """
+        found = self.database.named(self.repository, "lup")
+        if isinstance(found, LupRecord):
+            return found
+        if found is not None:
+            message = (
+                "`lup` names another party already, so lup can't say what it posts"
+            )
+            raise InboxError(message, about=["lup"])
+        return self.database.kept(
+            LupRecord(repository=self.repository, by=None, at=self.now())
+        )
+
     def agent(
         self,
         agent: Agent,
         name: str | None = None,
         spawner: AgentRecord | None = None,
+        room: str | None = None,
     ) -> AgentRecord:
-        """Return the record of `agent`, lup knowing them by their id, under `spawner` where they have one: made the first time, and named `name` where a name is given, renamed where it changed.
+        """Return the record of `agent`, lup knowing them by their id, under `spawner` where they have one, in the project's room `room` where it's given: made the first time, and named `name` where a name is given, renamed where it changed.
 
         An agent lup hasn't named yet, as one whose session hasn't said its
         name, has none, and is found by their id. Raise `InboxError` where
@@ -238,11 +257,16 @@ class Inbox(Model, arbitrary_types_allowed=True):
             None,
         )
         if known is not None:
-            if name is None or known.name == name:
+            renamed = name is not None and known.name != name
+            moved = room is not None and known.room != room
+            if not renamed and not moved:
                 return known
-            return self.database.kept(
-                known.model_copy(update={"name": name, "at": self.now()})
-            )
+            update = {
+                "name": known.name if name is None else name,
+                "room": known.room if room is None else room,
+                "at": self.now(),
+            }
+            return self.database.kept(known.model_copy(update=update))
         made = self.database.kept(
             AgentRecord(
                 repository=self.repository,
@@ -251,6 +275,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 name=name,
                 id=agent.id,
                 session=agent.session,
+                room=room,
             )
         )
         if spawner is not None:
@@ -1074,9 +1099,13 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return end
 
     def posted[I: Item](
-        self, by: AgentRecord, kind: type[I], text: str, fields: dict[str, JsonValue]
+        self,
+        by: AgentRecord | LupRecord,
+        kind: type[I],
+        text: str,
+        fields: dict[str, JsonValue],
     ) -> I:
-        """Keep an item of `kind`, a module's own, as `by`'s to the operator in `text`, its own fields `fields`, in the concern `by` works in where they work in one, and return it as kept.
+        """Keep an item of `kind`, a module's own, as `by`'s to the operator in `text`, its own fields `fields`, in the concern `by` works in where it's an agent working in one, and return it as kept.
 
         Raise `InboxError` where `fields` aren't its kind's.
         """
@@ -1095,7 +1124,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
             message = f"what's posted isn't a `{kind.declared()}`: {wrong}"
             raise InboxError(message, about=[kind.__name__]) from wrong
         kept = self.database.kept(item)
-        concern = self.working_in(by)
+        concern = self.working_in(by) if isinstance(by, AgentRecord) else None
         if concern is not None:
             self.edge(In, concern, kept, by)
         return kept

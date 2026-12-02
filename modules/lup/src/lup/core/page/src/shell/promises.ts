@@ -23,7 +23,7 @@ import { hiddenOn } from "./markdown";
 import { formulas } from "./maths";
 import { colours } from "./palette";
 import { beside, cursorFolds, type Beside } from "./margin";
-import { Dashboard, Laid, type Tab } from "./layout";
+import { Dashboard, Laid, tabsOf, type Tab } from "./layout";
 import { Shell, type ShellState, type Tabbing } from "./shell";
 import { ticked } from "./ticking";
 
@@ -565,7 +565,7 @@ scenario("A span that ticks says, when it's drawn, the time since its moment in 
     const seconds = by.any(fc.integer({ min: 0, max: 30 * 86400 }));
     const first = by.any(fc.constantFrom(null, "just in"));
     const [size, unit] = ([[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]] as const).find(([each]) => seconds >= each) ?? [1, "s"];
-    const said = ticked({ since: new Date(since).toISOString(), said: "waiting {}", first }, since + seconds * 1000);
+    const said = ticked({ since: new Date(since).toISOString(), before: "waiting ", after: "", first }, since + seconds * 1000);
     expect(said).toBe(seconds < 60 && first !== null ? first : `waiting ${Math.floor(seconds / size)}${unit}`);
 });
 
@@ -1671,11 +1671,11 @@ scenario("gt and gT go between the dashboard's tabs, each layout kept as it was,
     document.body.append(parent);
     const core: Layout = { name: "lup", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
     const tabs: Tab[] = [
-        { owned: { module: "core", kind: core }, address: "/" },
-        { owned: { module: "papers", kind: papers }, address: "/lup-next/papers" },
+        { repository: null, owned: { module: "core", kind: core }, address: "/" },
+        { repository: null, owned: { module: "papers", kind: papers }, address: "/lup-next/papers" },
     ];
     const going = by.any(fc.constantFrom(["g", "t"], ["g", "T"]));
-    const dashboard = new Dashboard(parent, tabs, "/", (into, layout, tabbing) => new Laid(into, layout, looks, memory, root, { extensions: [], outlining: [], tabs: tabbing }));
+    const dashboard = new Dashboard(parent, tabs, "/", (into, tab, tabbing) => new Laid(into, tab.owned.kind, looks, memory, root, { extensions: [], outlining: [], tabs: tabbing }));
     try {
         const first = dashboard.shown();
         const shell = first?.shells()[0];
@@ -1685,7 +1685,7 @@ scenario("gt and gT go between the dashboard's tabs, each layout kept as it was,
         await press(shell, going);
         expect(dashboard.shown()?.layout.name).toBe("papers");
         expect(location.pathname).toBe("/lup-next/papers");
-        expect(first.element.hidden).toBe(true);
+        expect(first.element.parentElement?.hidden).toBe(true);
         const second = dashboard.shown()?.shells()[0];
         if (second === undefined) {
             throw new Error("the second tab shows no layout");
@@ -1697,4 +1697,22 @@ scenario("gt and gT go between the dashboard's tabs, each layout kept as it was,
         dashboard.destroy();
         parent.remove();
     }
+});
+
+scenario("The dashboard's tabs are every project's layouts: the home repository's first, lup's own at /, then each other project's, each at its repository's address", async (by) => {
+    const core: Layout = { name: "lup", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
+    const others = by.any(fc.uniqueArray(fc.constantFrom("thesis", "harmon", "notes"), { maxLength: 3 }));
+    const tabs = tabsOf(
+        { ...looks, layouts: [{ module: "papers", kind: papers }, { module: "core", kind: core }] },
+        "lup-next",
+        others.map((repository) => ({ repository, layouts: [{ module: "core", kind: core }, { module: "papers", kind: papers }] })),
+    );
+    expect(tabs.map((each) => [each.repository, each.owned.kind.name, each.address])).toEqual([
+        [null, "lup", "/"],
+        [null, "papers", "/lup-next/papers"],
+        ...others.flatMap((repository) => [
+            [repository, "lup", `/${repository}/lup`],
+            [repository, "papers", `/${repository}/papers`],
+        ]),
+    ]);
 });
