@@ -784,6 +784,13 @@ class Called(Model):
         }
 
 
+class Committer(Model):
+    """Who the operator's git names as committing in a repository: each of `user.name` and `user.email`, or neither set."""
+
+    name: Literal["Ada Lovelace", "op", "Ågot Ørn"] | None
+    email: Literal["ada@example.com", "op@localhost"] | None
+
+
 class Words(Model):
     """Words someone says: an agent's last words of a turn, or the operator's to an agent."""
 
@@ -973,6 +980,58 @@ class SessionsPromises(Part):
         assert writable
         assert not Path(environments).is_relative_to(machine.common)
         assert Path(python).is_absolute()
+
+    @lup.promise
+    async def a_room_types_lup(self, by: Testing) -> None:
+        """A session's room has `lup` on its `PATH`, read-only beside its own `uv`, as the operator types it: the lup of the project the working directory is in, run through the room's own `uv`, which places its environment, so a command running where it's typed (`lup check`) runs over the worktree's code; and the machine's own, isolated, where the image's uv finds no project there."""
+        async with machined(by) as machine:
+            session = await machine.begun(by.any(Named).name)
+            command = machine.room(session)
+        variables = [each.removeprefix("--env=") for each in command]
+        [path] = [
+            each.removeprefix("PATH=") for each in variables if each.startswith("PATH=")
+        ]
+        searched = [Path(each) for each in os.get_exec_path({"PATH": path})]
+        own = next(each for each in searched if (each / "lup").is_file())
+        assert (own / "uv").is_file()
+        assert any(
+            "ro=true" in each and own.is_relative_to(source_of(each))
+            for each in mounts(command)
+            if "type=bind" in each
+        )
+        lines = [shlex.split(each) for each in (own / "lup").read_text().splitlines()]
+        [probe] = [each for each in lines if each and each[0] == "if"]
+        assert probe[1:4] == ["/usr/bin/uv", "workspace", "dir"]
+        [project, machines] = [each for each in lines if each and each[0] == "exec"]
+        assert project[1:] == [str(own / "uv"), "run", "lup", "$@"]
+        python, isolated, module, name, rest = machines[1:]
+        assert Path(python).is_absolute()
+        assert (isolated, module, rest) == ("-I", "-m", "$@")
+        assert name == "lup.core.environment.command_line"
+
+    @lup.promise
+    async def a_room_commits_as_the_operator(self, by: Testing) -> None:
+        """A session's room commits as the operator: its git configuration names who their own git names in the repository, `user.name` and `user.email` each, so a commit there needs nothing set first; one their git leaves unset, the room's leaves unset too."""
+        who = by.any(Committer)
+        async with machined(by, real=GIT) as machine:
+            config = str(machine.common / "config")
+            for key, value in [("user.name", who.name), ("user.email", who.email)]:
+                if value is not None:
+                    GIT.git("config", "--file", config, key, value, cwd=machine.common)
+            session = await machine.begun(by.any(Named).name)
+            variables = [each.removeprefix("--env=") for each in machine.room(session)]
+            [configuration] = [
+                each.removeprefix("GIT_CONFIG_GLOBAL=")
+                for each in variables
+                if each.startswith("GIT_CONFIG_GLOBAL=")
+            ]
+            for key, value in [("user.name", who.name), ("user.email", who.email)]:
+                asked = ["config", "get", "--file", configuration, key]
+                if value is None:
+                    unset = GIT.ran(asked, None, {}, machine.common)
+                    assert unset.status == 1, unset
+                else:
+                    assert GIT.git(*asked, cwd=machine.common) == value
 
     @lup.promise
     async def a_room_cant_swap_its_repositorys_git_directory(self, by: Testing) -> None:

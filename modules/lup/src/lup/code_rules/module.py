@@ -25,6 +25,8 @@ from lup import (
     Module,
     Named,
     Operator,
+    Package,
+    Packages,
     Part,
     Parts,
     Program,
@@ -852,6 +854,18 @@ class CodeRules(Module):
     steps: Steps = Steps.of(RULES)
     """The gate's `rules` step, `lup code-rules check .`, whose fix is `lup
     code-rules fix .`."""
+    packages: Packages = Packages.of(
+        Package(
+            name="nodejs", why="runs lup's typed engine, which reads pyright's own tree"
+        ),
+        Package(
+            name="pnpm",
+            why="installs pyright's dependencies and the engine's bundler, as the engine is built",
+        ),
+    )
+    """What a room needs to run the rules where they're typed: the engine's
+    programs (`Reading`), which a room's image holds only where a module
+    declares them."""
     parts: Parts = Parts.of(
         Checker, Findings, Guide, CodeRulesPromises, FindingsPromises
     )

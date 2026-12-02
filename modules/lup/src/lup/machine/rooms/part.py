@@ -12,6 +12,7 @@ first program, hooks and tool server run from; and the room's directory of
 sockets, the machine's and its holder's (`README.md` here).
 """
 
+import shlex
 import shutil
 import sys
 from datetime import UTC, datetime, timedelta
@@ -24,7 +25,8 @@ import lup
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine
 from lup.core.doors.parts import Data, Finished, Part, Program
-from lup.core.programs.git.running import Git
+from lup.core.programs.git.answers import line
+from lup.core.programs.git.running import Git, unconfigured
 from lup.core.running.packages import Package
 from lup.core.running.plan import Name
 from lup.core.running.secret_files import SecretFile, standard
@@ -213,6 +215,34 @@ def made(base: Path, *names: str) -> Path:
     return here
 
 
+def typed(python: Path, uv: Path, image: Path) -> str:
+    """Return the room's `lup`: the lup of the project the working directory is in, run through the room's own `uv`, as `uv run lup` runs it; else the machine's own, its `python` mounted at its own path, as the room's hooks run.
+
+    A command that runs where it's typed (`lup check`) loads the worktree's
+    declaration and runs its gate in the worktree's environment, so it needs
+    the worktree's lup, not the commit the machine runs. The image's uv
+    (`image`) says whether the working directory is in a project, its input
+    closed, since a held session's input is its socket.
+
+    >>> print(typed(Path("/srv/lup/bin/python"), Path("/s/bin/uv"), Path("/usr/bin/uv")), end="")
+    #!/bin/sh
+    if /usr/bin/uv workspace dir </dev/null >/dev/null 2>&1; then
+        exec /s/bin/uv run lup "$@"
+    fi
+    exec /srv/lup/bin/python -I -m lup.core.environment.command_line "$@"
+    """
+    probe = shlex.join([str(image), "workspace", "dir"])
+    project = shlex.join([str(uv), "run", "lup"])
+    machine = shlex.join([str(python), "-I", "-m", "lup.core.environment.command_line"])
+    return (
+        "#!/bin/sh\n"
+        f"if {probe} </dev/null >/dev/null 2>&1; then\n"
+        f'    exec {project} "$@"\n'
+        "fi\n"
+        f'exec {machine} "$@"\n'
+    )
+
+
 def replaced(path: Path, text: str) -> None:
     """Write `text` to `path`, in a directory a room writes: a link a room left there removed first, so the write never follows it out."""
     if path.is_symlink():
@@ -337,9 +367,13 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
         uv = helping / "uv"
         uv.write_text(placing(python, environments, self.inside.uv))
         uv.chmod(0o755)
+        typing = helping / "lup"
+        typing.write_text(typed(python, uv, self.inside.uv))
+        typing.chmod(0o755)
         await configured(
             Git.pinned(room.common, through=self.git), files / "gitconfig", self.git
         )
+        await self.identified(room.common, files / "gitconfig")
         for name, text in prepared.homed.items():
             replaced(directory / name, text)
         history = room.kept.history(room.common, runtime.name)
@@ -544,6 +578,25 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
         """Stop a session's room: its runtime made to end, where it hasn't."""
         del by
         await Containers.stopped(named)
+
+    async def identified(self, common: Path, file: Path) -> None:
+        """Add to a room's git configuration `file` who commits: `user.name` and `user.email` as the operator's own git reads them in the repository whose common git directory is `common`, its `config` first, then theirs, `includeIf` among it; each left out where neither sets it.
+
+        A room reads none of the operator's configuration, and git refuses a
+        commit naming nobody. git is pointed at the common git directory alone
+        (`GIT_DIR` and `GIT_COMMON_DIR`), so it reads no `commondir` a room
+        planted, and runs with every run's hardening (`Git.options`): it only
+        reads configuration, and runs nothing a room's files name.
+        """
+        git = Git(through=self.git)
+        pinned = {"GIT_DIR": str(common), "GIT_COMMON_DIR": str(common)}
+        for key in ["user.name", "user.email"]:
+            found = await git.ran("config", "get", key, env=pinned, cwd=common)
+            value = line(found)
+            if found.status == 0 and value:
+                await git.done(
+                    "config", "--file", str(file), key, value, env=unconfigured()
+                )
 
     def runtime(self, name: str) -> Runtime:
         """Return the runtime lup names `name`.
