@@ -35,7 +35,7 @@ from lup.core.shell.blocks import (
 from lup.core.types import Model
 from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
-from lup.inbox.said import Posting, Settling
+from lup.inbox.said import Cited, Posting, Settling
 from lup.machine.approvals import (
     Approvals,
     Approving,
@@ -56,7 +56,7 @@ class Waiting(Model):
     common: Path
     before: Commit | None = None
     tip: Commit
-    item: int
+    item: Cited
 
 
 class Asked(Model):
