@@ -537,3 +537,27 @@ class SetupPromises(Part):
             assert isinstance(answered, Refused)
             assert entries(Path(made)) == []
             assert started.ran("uv") == []
+
+    @lup.promise
+    async def the_maths_papers_template_makes_a_project(self, by: Testing) -> None:
+        """`lup new` from the maths-papers template lup ships makes a project holding its example paper, whose declaration loads and selects `papers`, a member of its workspace."""
+        template = Template(
+            name="maths-papers",
+            description="agents writing maths papers you review",
+            copied=Path("maths-papers"),
+        )
+        with tempfile.TemporaryDirectory() as made:
+            started = await by.started(offering(template), programs=standing())
+            given = {"name": "thesis", "directory": made, "template": "maths-papers"}
+            answered = await started.run("core", "new", given, Operator())
+            assert isinstance(answered, Accepted)
+            done = Done.model_validate_json(answered.answer())
+            project = Path(made) / "thesis"
+            assert (project / "papers" / "tournaments" / "paper.tex").is_file()
+            assert done.modules == [project / "modules" / "papers"]
+            with importable(project / "modules" / "papers" / "src"):
+                declared = await by.started(
+                    Repository(declaration=done.declaration.read_text())
+                )
+            assert "papers" in [each.name for each in declared.modules]
+            assert "./modules/papers" in added(started.ran("uv"))

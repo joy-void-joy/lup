@@ -54,7 +54,7 @@ def committed(commit: Commit) -> Checking:
     )
 
 
-class Guard(Part):
+class Guard(Part, project=True, calls=[Withholding]):
     """Each project's part refusing at `Publishing` what never leaves under the operator's name, as the machine's `Withholding` finds it."""
 
     @lup.on(Publishing)
@@ -115,7 +115,7 @@ class NothingPrivate(Done):
     commits: int
 
 
-class Checker(Part):
+class Checker(Part, calls=[Withholding]):
     """The gate's `private` step: the worktree's files, and the commits the remotes lack, checked as `Withholding` checks what's about to leave."""
 
     git: Program = Program(

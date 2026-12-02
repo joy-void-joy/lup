@@ -83,6 +83,21 @@ WITHIN = ContextVar[str | None]("within", default=None)
 """The project whose part a service call made here goes to, as `within`
 names it; none where the call names none."""
 
+DOORWAY = ContextVar[bool]("doorway", default=False)
+"""Whether a service call made here is a door of lup's calling a part for
+whichever part's code called the door (`doorway`), rather than that part's
+code's own call, which its header names (`Part.calls`)."""
+
+
+@contextmanager
+def doorway() -> Generator[None]:
+    """Make each service call inside one a door of lup's makes for whichever part's code called the door, as `lup.store` calls the store's part: no part's header (`calls=[…]`) is asked of it, since the part called the door, not the part behind it."""
+    through = DOORWAY.set(True)
+    try:
+        yield
+    finally:
+        DOORWAY.reset(through)
+
 
 @contextmanager
 def within(project: str) -> Generator[None]:

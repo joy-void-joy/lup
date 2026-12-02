@@ -37,6 +37,7 @@ from lup.core.environment.testing.guarding import Guard, HaltedError, Limits, se
 from lup.core.environment.testing.harness import invariants, promises
 from lup.core.environment.testing.reaching import Reach, located
 from lup.core.errors import LupError
+from lup.core.setup.layout import SHIPPED
 from lup.core.testing.harness import Broken, Kept
 from lup.core.testing.promise import PromiseDoor
 from lup.core.types import Model
@@ -225,10 +226,15 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 
 
 def pytest_collect_file(file_path: Path, parent: pytest.Collector) -> Declared | None:
-    """Collect the declaration's file as its modules' promises."""
+    """Collect the declaration's file as its modules' promises, and each declaration of a template lup ships, which lup's own gate checks."""
     config = parent.config
     root = config.rootpath
-    if file_path != RepositoryLayout(root=root, main=root).declaration:
+    declarations = [
+        RepositoryLayout(root=each, main=each).declaration
+        for each in [root, template(file_path)]
+        if each is not None
+    ]
+    if file_path not in declarations:
         return None
     # lup: ignore("reportUnknownMemberType", why="pytest leaves untyped the keyword arguments a node's constructor is passed")
     return Declared.from_parent(parent, path=file_path)
@@ -308,11 +314,11 @@ class Declared(pytest.File):
 
     @override
     def collect(self) -> Iterator[pytest.Item | pytest.Collector]:
-        """Collect each of the repository's own modules' promises, an invariant with nowhere to read its state failing here."""
+        """Collect each of the repository's own modules' promises, an invariant with nowhere to read its state failing here: for a template lup ships, the modules of its own alone, lup's being the repository's own."""
         project = load(self.path)
         resolved = resolve(project)
         invariants(resolved.doors)
-        root = self.config.rootpath
+        root = template(self.path) or self.config.rootpath
         for module in resolved.modules:
             mine = own(type(module), root)
             if mine or any(about_every_project(each) for each in promises(module)):
@@ -323,6 +329,18 @@ class Declared(pytest.File):
         for each in unlisted(root):
             # lup: ignore("reportUnknownMemberType", why="pytest leaves untyped the keyword arguments a node's constructor is passed")
             yield Unlisted.from_parent(self, name=each.__qualname__, unlisted=each)
+
+
+def template(path: Path) -> Path | None:
+    """Return the template lup ships that `path` is in, where it's in one: its directory, which a project made from it has at its root."""
+    return next(
+        (
+            each
+            for each in [path, *path.parents]
+            if each.parent.resolve() == SHIPPED.resolve()
+        ),
+        None,
+    )
 
 
 def about_every_project(entry: Entry) -> bool:

@@ -126,8 +126,8 @@ class InProcess(MutableModel, Answerer, arbitrary_types_allowed=True):
         ]
 
     def here(self, holds: Holds) -> bool:
-        """Say whether a part holding `holds` is started here: it holds nothing but secrets, each given, and isn't one run in a session's room alone."""
-        apart = holds.beyond_secrets() or holds.room
+        """Say whether a part holding `holds` is started here: it holds nothing but secrets, each given, whether it's the project's own or one run in each session's room, since this process runs the worktree's code already, as `uv run` would."""
+        apart = holds.beyond_secrets()
         return not apart and all(each in self.secrets for each in holds.secrets)
 
     def elsewhere(self, part: PartPlan) -> str:

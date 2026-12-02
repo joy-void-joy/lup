@@ -7,8 +7,15 @@ from lup.core.command_line.promises import CommandLinePromises
 from lup.core.declaration.module import Module
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
 from lup.core.declaration.promises import DeclarationPromises, ProfilesPromises
+from lup.core.docs.part import Reading
+from lup.core.docs.promises import DocsPromises
 from lup.core.doors.parts import Parts
-from lup.core.doors.promises import DoorsPromises, EventsPromises, PartsPromises
+from lup.core.doors.promises import (
+    DoorsPromises,
+    EventsPromises,
+    PartsPromises,
+    RoomsPromises,
+)
 from lup.core.lifecycle.part import Lifecycle
 from lup.core.lifecycle.promises import LifecyclePromises
 from lup.core.programs.git.promises import GitPromises
@@ -36,6 +43,7 @@ from lup.core.shell.kinds import (
 )
 from lup.core.shell.pages import Dashboarding, Pages
 from lup.core.shell.promises import PagesPromises, ShellPromises
+from lup.core.store.part import Store
 from lup.core.store.promises import StorePromises
 from lup.core.testing.promises import TestingPromises
 from lup.core.told.promises import GuidancePromises
@@ -66,6 +74,7 @@ class Core(Module):
         ProfilesPromises,
         DoorsPromises,
         PartsPromises,
+        RoomsPromises,
         EventsPromises,
         RunningPromises,
         WithinPromises,
@@ -74,6 +83,7 @@ class Core(Module):
         ShellPromises,
         Pages,
         PagesPromises,
+        Store,
         StorePromises,
         ProgramsPromises,
         GitPromises,
@@ -83,6 +93,8 @@ class Core(Module):
         SetupPromises,
         Lifecycle,
         LifecyclePromises,
+        Reading,
+        DocsPromises,
     )
     requires: ClassVar[list[type[Module]]] = [Inbox]
     tones: Tones = Tones.of(*SHELL_TONES)

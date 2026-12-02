@@ -533,9 +533,10 @@ class Testing(Party, ABC):
         programs: Mapping[str, Scripted | Responding | Acting] | None = None,
         *,
         machine: bool = False,
+        room: str | None = None,
         git: Path | None = None,
     ) -> Started:
-        """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class of its modules made once and started, as the code of `repository`, each program its parts run stood in for as `programs` scripts it; where `machine`, as the machine's own parts, a service their code calls being by `Machine`.
+        """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class of its modules made once and started, as the code of `repository`, each program its parts run stood in for as `programs` scripts it; where `machine`, as the machine's own parts, a service their code calls being by `Machine`; where `room` names a session, as its room's parts, a service their code calls being by the agent of that session whose call they answer, else by the session's own.
 
         `secrets` holds the value of each secret a class holds, and of the
         operator's GitHub login, by its field's name; left out, a secret is

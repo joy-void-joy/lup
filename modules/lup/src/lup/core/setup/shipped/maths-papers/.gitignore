@@ -1,0 +1,4 @@
+# What tectonic writes beside a paper it compiles.
+*.pdf
+# What Lean builds a project into.
+.lake/

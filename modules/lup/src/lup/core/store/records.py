@@ -4,18 +4,20 @@ A node is something a module keeps: a concern, an item, a party. Every version
 of it is kept, the latest being the node as it stands. An edge joins two nodes,
 or says something of one: an item in a concern, a concern cleared. Each kind is
 a subclass of `Node` or `Edge` whose `kind` field's default is a namespaced name
-(`inbox:concern`), stored on the record, so a reader that loaded no class for it
-still says what it met: such a record reads as the base class, every field it
-held kept, never refused or dropped.
+(`inbox:concern`), stored on the record with the kinds its class derives from,
+so a reader that loaded no class for it still says what it met: such a record
+reads as the nearest of those a loaded class declares, else the base class,
+every field it held kept, never refused or dropped.
 
 Where a node stands is read from the edges drawn to it, never stored on it: a
 status kept on a record outlives what justified it (`README.md` here, *Records*).
 """
 
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Annotated, ClassVar, Self, override
 
-from pydantic import AfterValidator, AwareDatetime, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, Field, JsonValue, model_validator
 
 from lup.core.declaration.grammar import Named
 from lup.core.types import Model
@@ -62,21 +64,62 @@ type Name = Annotated[str, AfterValidator(named)]
 
 
 class Record(Model, extra="allow"):
-    """What every node and edge carries: its kind, its repository, who wrote it, and when.
+    """What every node and edge carries: its kind and the kinds it derives from, its repository, who wrote it, and when.
 
     A field a record holds that its class doesn't declare is kept, so a record
-    read as a base class, its kind's class not loaded, is written back whole.
+    read as a class its kind derives from, its kind's own not loaded, is written
+    back whole. Made to be kept through the store's door (`lup.store`), it
+    leaves out its repository, who wrote it and when, which the store says.
     """
 
     kind: str
     """Its kind's name, namespaced by the module declaring it: `inbox:concern`."""
-    repository: str
-    """The repository it's of, by the name lup knows it by."""
-    by: int | None
+    ancestry: list[str] = []
+    """The kinds its class derives from, nearest first, as the code that made it
+    declared them (`lineage`): what a reader lacking its kind's class reads it
+    as, the nearest it has. Left out, its class's (`descended`)."""
+    repository: str = ""
+    """The repository it's of, by the name lup knows it by: empty only in a
+    record not kept yet, made to be kept through the store's door, which says
+    it from who calls."""
+    by: int | None = None
     """The key of the node of the party who wrote it, which stays as they're
-    renamed; none where lup wrote it, of its own accord."""
-    at: AwareDatetime
-    """When it was written: for a node, this version of it."""
+    renamed; none where lup wrote it, of its own accord, a module's code
+    among it."""
+    at: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))
+    """When it was written: for a node, this version of it. The store's door
+    says its own as it keeps one."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def descended(cls, given: JsonValue) -> JsonValue:
+        """Give a record made without its ancestry its class's (`lineage`): one read keeps what it was written with."""
+        if isinstance(given, dict) and "ancestry" not in given:
+            ancestry: list[JsonValue] = [*cls.lineage()]
+            return {**given, "ancestry": ancestry}
+        return given
+
+    @classmethod
+    def lineage(cls) -> list[str]:
+        """Return the kinds the class derives from, nearest first: each its bases declare but its own.
+
+        >>> class Note(Node):
+        ...     kind: str = "example:note"
+        >>> class Remark(Note):
+        ...     kind: str = "example:remark"
+        >>> Remark.lineage(), Note.lineage(), Node.lineage()
+        (['example:note'], [], [])
+        """
+        own = cls.declared()
+        return list(
+            dict.fromkeys(
+                kind
+                for base in cls.__mro__
+                if issubclass(base, Record)
+                and (kind := base.declared()) is not None
+                and kind != own
+            )
+        )
 
     @classmethod
     def declared(cls) -> str | None:
@@ -194,13 +237,33 @@ class Kinds(Model):
             raise ValueError(message)
         return self
 
-    def node(self, kind: str) -> type[Node]:
-        """Return the class a node of `kind` reads as: the one declaring it, or `Node`."""
-        return next((each for each in self.nodes if each.declared() == kind), Node)
+    def node(self, kind: str, ancestry: list[str] | None = None) -> type[Node]:
+        """Return the class a node of `kind` reads as: the one declaring it, else the one declaring the nearest of `ancestry`, the kinds it derives from, else `Node`."""
+        return next(
+            (
+                each
+                for name in [kind, *(ancestry or [])]
+                for each in self.nodes
+                if each.declared() == name
+            ),
+            Node,
+        )
 
-    def edge(self, kind: str) -> type[Edge]:
-        """Return the class an edge of `kind` reads as: the one declaring it, or `Edge`."""
-        return next((each for each in self.edges if each.declared() == kind), Edge)
+    def edge(self, kind: str, ancestry: list[str] | None = None) -> type[Edge]:
+        """Return the class an edge of `kind` reads as: the one declaring it, else the one declaring the nearest of `ancestry`, the kinds it derives from, else `Edge`."""
+        return next(
+            (
+                each
+                for name in [kind, *(ancestry or [])]
+                for each in self.edges
+                if each.declared() == name
+            ),
+            Edge,
+        )
+
+    def declares(self, kind: str) -> bool:
+        """Say whether a class it reads records as declares `kind`."""
+        return any(each.declared() == kind for each in [*self.nodes, *self.edges])
 
 
 class Recorded(Named[type[Node] | type[Edge]]):
