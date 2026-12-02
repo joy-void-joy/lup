@@ -390,7 +390,10 @@ class Sessions(
         a branch to start from, the limit on sessions running is reached, or
         its room doesn't start.
         """
-        named(starting.runtime)
+        try:
+            named(starting.runtime)
+        except ValueError as unknown:
+            raise RefusedError(str(unknown)) from unknown
         located = await Projects.located(Locating(repository=starting.repository))
         room = self.room_of(located.opened.plan, starting.room)
         if room.side != "dev" and starting.start is not None:

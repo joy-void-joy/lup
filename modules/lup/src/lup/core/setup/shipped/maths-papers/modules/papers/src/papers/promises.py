@@ -44,7 +44,7 @@ def written(directory: str) -> Path:
 class PapersPromises(Part):
     """What someone can count on of how `papers` reads a paper."""
 
-    @lup.promise
+    @lup.scenario
     async def every_statement_keeps_its_proof(self, by: Testing) -> None:
         """Each statement a paper holds is read with the proof right after it, and a proof after anything else belongs to no statement."""
         proving = by.any(bool)
@@ -55,7 +55,7 @@ class PapersPromises(Part):
         assert statement.label == "l"
         assert (statement.proof is not None) == proving
 
-    @lup.promise
+    @lup.scenario
     async def a_statement_keeps_its_place_as_the_text_around_it_changes(
         self, by: Testing
     ) -> None:
@@ -77,7 +77,7 @@ class PapersPromises(Part):
             "proof"
         ]
 
-    @lup.promise
+    @lup.scenario
     async def each_submission_is_a_version_of_its_runs_paper(self, by: Testing) -> None:
         """A version a run's agent uploads is kept as one of its run's paper, a run being its session; the operator reads its last version beside the run, a comment on which reaches the run's agent."""
         session = by.any(str)
@@ -101,7 +101,7 @@ class PapersPromises(Part):
         assert blocks
         assert all(each.reaches == Agent.of(session) for each in blocks)
 
-    @lup.promise
+    @lup.scenario
     async def a_paper_that_doesnt_compile_isnt_submitted(self, by: Testing) -> None:
         """A paper tectonic can't compile is refused in the run's room, before anything is uploaded."""
         session = by.any(str)

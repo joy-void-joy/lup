@@ -218,7 +218,7 @@ project = lup.Project(modules=lup.Modules.default().add(Telling()))
 class GuidancePromises(Part):
     """What a module's author, and a project selecting modules, can count on of the sections a session is told."""
 
-    @lup.promise
+    @lup.scenario
     async def a_section_says_its_modules_settings(self, by: Testing) -> None:
         """A module's section is filled from its settings, every layer applied, for whichever session it's told to."""
         runner = by.any(Runner).runner
@@ -230,7 +230,7 @@ class GuidancePromises(Part):
         assert running.method == "GuidedPart.running"
         assert runner in running.text
 
-    @lup.promise
+    @lup.scenario
     async def a_section_with_nothing_to_say_is_left_out(self, by: Testing) -> None:
         """A section may differ by the session it's told to, and one rendering to nothing for it is left out."""
         greets = by.any(bool)
@@ -243,7 +243,7 @@ class GuidancePromises(Part):
         assert bool(greeting) == greets
         assert all(agent.id in each.text for each in greeting)
 
-    @lup.promise
+    @lup.scenario
     async def sections_come_in_the_declarations_order(self, by: Testing) -> None:
         """Sections come in the order the declaration gives their modules, then their parts', then their own, and the guidance is each of them, in that order."""
         modules: list[Module] = [Guided(greets=True), Long()]
@@ -263,7 +263,7 @@ class GuidancePromises(Part):
             assert found >= 0
             start = found + len(each.text)
 
-    @lup.promise
+    @lup.scenario
     async def a_section_that_cant_render_fails_naming_its_module(
         self, by: Testing
     ) -> None:
@@ -278,7 +278,7 @@ class GuidancePromises(Part):
             await started.guidance(by.any(Agent))
         assert module.name in failed.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def a_method_that_cant_be_a_section_fails_the_load(self, by: Testing) -> None:
         """A section that isn't async, takes a model, answers other than words, or is told to a party that isn't a session fails the declaration's load, naming it, before any session starts."""
         wrong = by.any(Misshapen)
@@ -286,7 +286,7 @@ class GuidancePromises(Part):
             await by.started(Repository(declaration=misshapen(wrong.methods())))
         assert "TellingPart.wrong" in failed.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def guidance_past_its_room_fails_naming_its_modules(
         self, by: Testing
     ) -> None:
@@ -305,7 +305,7 @@ class GuidancePromises(Part):
         named = past.raised().about
         assert named[0] == largest[0][1] or largest[0][0] == largest[1][0]
 
-    @lup.promise
+    @lup.scenario
     async def lups_own_modules_render_and_leave_a_project_room(
         self, by: Testing
     ) -> None:
@@ -314,7 +314,7 @@ class GuidancePromises(Part):
         told = await started.guidance(by.any(Agent))
         told.within(Guidance.shipped)
 
-    @lup.promise
+    @lup.scenario
     async def a_session_is_told_its_rooms_modules_alone(self, by: Testing) -> None:
         """A session is told the sections of its room's modules alone: one of the project side's (`guided`) in `project` and never in `dev`, one of the dev side's (`reviewing`) the other way round."""
         agent = by.any(Agent)
@@ -329,7 +329,7 @@ class GuidancePromises(Part):
         assert Guided.name in [each.module for each in project.sections]
         assert Reviewing.name not in [each.module for each in project.sections]
 
-    @lup.promise(every_project=True)
+    @lup.scenario(every_project=True)
     async def a_projects_guidance_renders_and_leaves_the_operator_room(
         self, by: Testing
     ) -> None:

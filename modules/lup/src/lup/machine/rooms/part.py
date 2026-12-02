@@ -58,7 +58,7 @@ from lup.remote.rooms import configured, launcher
 class RoomFor(Model):
     """A session's room to start: the project it works on, the session, its runtime and how it begins, its worktree, its guidance and its account."""
 
-    repository: str
+    repository: Name
     """The project, as lup names it."""
     common: Path
     """Its common git directory on the machine."""
@@ -98,7 +98,7 @@ class RoomFor(Model):
 class Unattended(Model):
     """A command a project's room runs to its end with no session in it, as the gate on a commit lup made: where, what, and what of the machine's it reads."""
 
-    repository: str
+    repository: Name
     """The project, as lup names it."""
     common: Path
     """Its common git directory on the machine."""
@@ -139,7 +139,7 @@ class CacheNamed(Model):
 class WorktreeFor(Model):
     """A session's own worktree to make: in which repository, on a new branch of its name, from which branch or commit."""
 
-    repository: str
+    repository: Name
     common: Path
     name: Name
     """Its branch's name, and its directory's under the repository's `tree/`."""

@@ -155,7 +155,7 @@ async def reviewing(by: Testing, root: Path) -> Started:
 class ReviewPromises(Part):
     """What the operator, and an agent reading their own writes, can count on of what's kept of each call."""
 
-    @lup.promise
+    @lup.scenario
     async def each_call_changing_files_is_kept_with_the_files_it_changed(
         self, by: Testing
     ) -> None:
@@ -174,7 +174,7 @@ class ReviewPromises(Part):
             listed = await written(started, agent)
         assert listed == {"rewrote": ["main.py", "reader.py"], "wrote": ["reader.py"]}
 
-    @lup.promise
+    @lup.scenario
     async def scratch_and_what_git_ignores_are_never_listed(self, by: Testing) -> None:
         """A file whose role is scratch, or that git ignores, is never listed among an agent's writes, and a call that changed only such files isn't listed at all."""
         agent = Agent.of("session")
@@ -192,7 +192,7 @@ class ReviewPromises(Part):
             listed = await written(started, agent)
         assert listed == {"mixed": ["reader.py"]}
 
-    @lup.promise
+    @lup.scenario
     async def a_subagents_calls_are_their_parents_too(self, by: Testing) -> None:
         """A subagent's calls are listed among their own writes and among those of the session's agent who spawned them, never the other way round."""
         parent = Agent.of("session")
@@ -208,7 +208,7 @@ class ReviewPromises(Part):
         assert list(parents) == ["helped", "theirs"]
         assert list(helpers) == ["helped"]
 
-    @lup.promise
+    @lup.scenario
     async def a_branch_is_reviewed_from_where_it_left_the_integration_branch(
         self, by: Testing
     ) -> None:
@@ -230,7 +230,7 @@ class ReviewPromises(Part):
         assert (text(main.before), text(main.after)) == ("x = 0\n", "x = 1\n")
         assert review.of("reader.py").before is None
 
-    @lup.promise
+    @lup.scenario
     async def a_file_marked_reviewed_shows_again_only_with_what_changed_since(
         self, by: Testing
     ) -> None:
@@ -257,7 +257,7 @@ class ReviewPromises(Part):
         assert settled.settled == ["reader.py"]
         assert (text(again.before), text(again.after)) == ("z = 1\n", "z = 2\n")
 
-    @lup.promise
+    @lup.scenario
     async def tests_data_and_generated_files_fold_whole_and_scratch_never_shows(
         self, by: Testing
     ) -> None:
@@ -288,7 +288,7 @@ class ReviewPromises(Part):
             "uv.lock": False,
         }
 
-    @lup.promise
+    @lup.scenario
     async def a_new_file_is_said_new_until_it_is_marked_reviewed(
         self, by: Testing
     ) -> None:
@@ -312,7 +312,7 @@ class ReviewPromises(Part):
         assert "new file" in first.says
         assert "new file" not in again.says
 
-    @lup.promise
+    @lup.scenario
     async def a_public_name_added_or_removed_is_flagged_on_its_line(
         self, by: Testing
     ) -> None:
@@ -342,7 +342,7 @@ class ReviewPromises(Part):
         )
         assert flags == [("after", 3), ("before", 2)]
 
-    @lup.promise
+    @lup.scenario
     async def an_ignore_added_is_flagged_and_one_moved_is_not(
         self, by: Testing
     ) -> None:
@@ -363,7 +363,7 @@ class ReviewPromises(Part):
         ]
         assert flags == [("after", 3)]
 
-    @lup.promise
+    @lup.scenario
     async def a_file_says_what_its_package_and_itself_are_for(
         self, by: Testing
     ) -> None:

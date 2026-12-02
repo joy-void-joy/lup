@@ -91,7 +91,7 @@ class Announcing(Part, project=True):
 class ChatPromises(Part):
     """What the chat promises."""
 
-    @lup.promise
+    @lup.scenario
     async def posts_once(self, by: Testing) -> None:
         """What's said once is posted once."""
         del by
@@ -133,7 +133,7 @@ async def under(started: Started, package: str) -> list[Blocks]:
 class DocsPromises(Part):
     """What whoever reads `lup docs` can count on of a package's page."""
 
-    @lup.promise
+    @lup.scenario
     async def a_page_lists_what_its_package_offers(self, by: Testing) -> None:
         """A package's page, named by the module it declares or as it's imported, says what the package is for, then lists each setting of the module and each method its parts serve behind a door."""
         started = await by.started(chatting())
@@ -153,7 +153,7 @@ class DocsPromises(Part):
             assert "about" in keys
             assert all(each in keys for each in offered)
 
-    @lup.promise
+    @lup.scenario
     async def one_thing_is_shown_whole(self, by: Testing) -> None:
         """One thing on a page, named after its package, is shown alone and whole: a method's whole docstring, who may call it, and each field of what it takes."""
         started = await by.started(chatting())
@@ -168,7 +168,7 @@ class DocsPromises(Part):
         text = answered.output.text()
         assert all(each in text for each in ["under the bot's name", "Agent", "words"])
 
-    @lup.promise
+    @lup.scenario
     async def what_isnt_there_is_refused(self, by: Testing) -> None:
         """A word naming no package and no module, a name nothing on the page has, or more words than a package and a name, is refused rather than answered."""
         started = await by.started(chatting())
@@ -181,7 +181,7 @@ class DocsPromises(Part):
             answered = await started.view("core", "docs", {"what": what}, Operator())
             assert isinstance(answered, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_name_is_listed_on_one_page(self, by: Testing) -> None:
         """Every name lup's packages export is listed on one page alone, however many export it, so the front door re-exporting what a module defines lists none of it twice."""
         started = await by.started(Project(modules=Modules.default()))
@@ -195,7 +195,7 @@ class DocsPromises(Part):
         assert names
         assert len(names) == len(dict.fromkeys(names))
 
-    @lup.promise
+    @lup.scenario
     async def a_guide_is_listed_and_shown_whole(self, by: Testing) -> None:
         """Each guide in a package's `guides/` directory is on its page, and is shown alone by its name."""
         started = await by.started(Project(modules=Modules.default()))
@@ -206,7 +206,7 @@ class DocsPromises(Part):
             whole = await read(started, ["lup.core.docs", key.removeprefix("guide:")])
             assert [each.id for each in whole.blocks] == [key]
 
-    @lup.promise(every_project=True)
+    @lup.scenario(every_project=True)
     async def every_package_says_what_its_for(self, by: Testing) -> None:
         """Every package a project's modules are declared in, and every package under it, has a page that reads from its code and opens with what the package says it's for: checked at every project's gate, so a package saying nothing, or a page that can't be read, fails there."""
         started = await by.started(by.project())

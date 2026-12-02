@@ -258,7 +258,7 @@ class UndoneError(LupError):
 class StorePromises(Part):
     """What a module keeping records in the store can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def a_kind_of_record_is_one_modules(self, by: Testing) -> None:
         """A kind of record two modules declare fails the load, naming both, rather than one module reading the other's records as its own."""
         await by.started(Project(modules=Modules.default().add(Notes())))
@@ -270,7 +270,7 @@ class StorePromises(Part):
         assert "notes" in about
         assert "jottings" in about
 
-    @lup.promise
+    @lup.scenario
     async def a_write_rolled_back_is_never_read(self, by: Testing) -> None:
         """What a transaction wrote, then rolled back, reads as never written, even where it was read before the rollback."""
         database = Database.opened(":memory:", Kinds(nodes=[Note]))
@@ -288,7 +288,7 @@ class StorePromises(Part):
         assert database.nodes("notes", Note) == []
         database.close()
 
-    @lup.promise
+    @lup.scenario
     async def a_kind_unknown_reads_as_what_it_derives_from(self, by: Testing) -> None:
         """A record of a kind no class the store reads declares, as a project's own is to the store, reads as the nearest kind it derives from that one does, every field it was kept with kept, and a read of that kind finds it among its own."""
         database = Database.opened(":memory:", Kinds(nodes=[Note], edges=[About]))
@@ -306,7 +306,7 @@ class StorePromises(Part):
         assert [each.kind for each in database.drawn_of(About)] == [Pointing.declared()]
         database.close()
 
-    @lup.promise
+    @lup.scenario
     async def a_record_kept_through_the_door_reads_back_as_kept(
         self, by: Testing
     ) -> None:
@@ -331,7 +331,7 @@ class StorePromises(Part):
         assert jotted.output.page in [each.target for each in jots.on]
         assert jots.writer == "inbox:agent"
 
-    @lup.promise
+    @lup.scenario
     async def a_kinds_own_rules_hold_through_the_door(self, by: Testing) -> None:
         """A kind's own rules hold through the store's door, where the store has no class for it: what it refuses is never kept, and what a later edge replaces isn't current."""
         started = await by.started(Project(modules=Modules.default().add(Jotters())))
@@ -351,7 +351,7 @@ class StorePromises(Part):
         assert isinstance(nowhere, Refused)
         assert "example:margin" in nowhere.rejection.about
 
-    @lup.promise
+    @lup.scenario
     async def a_project_reads_and_writes_its_own_records_alone(
         self, by: Testing
     ) -> None:
@@ -380,7 +380,7 @@ class StorePromises(Part):
         )
         assert isinstance(drawn, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def the_door_keeps_no_kind_its_module_keeps_itself(self, by: Testing) -> None:
         """The store's door never keeps a record of a kind a module keeping its records on the database directly declares, the inbox's and so the operator's acts among them, nor one of a kind deriving from one, nor a record it says is by the operator."""
         started = await by.started(Project(modules=Modules.default()))
@@ -406,7 +406,7 @@ class StorePromises(Part):
         )
         assert isinstance(operator, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_room_keeps_no_record_through_the_door(self, by: Testing) -> None:
         """A part in a session's room, the agent's own code, which nobody approved, keeps no record and reads none through the store's door: an agent's records are kept by the project's own code their tools call."""
         session = by.any(str)

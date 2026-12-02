@@ -949,7 +949,7 @@ class Most(Model):
 class SessionsPromises(Part):
     """What the operator, and a session's agent, can count on of the sessions lup starts and holds."""
 
-    @lup.promise
+    @lup.scenario
     async def a_session_starts_held_in_a_room_of_its_own(self, by: Testing) -> None:
         """Starting a session starts its holder, then its room: behind the walls every container stands behind, its first program the one connecting its runtime to its holder, over the socket the holder listens on in the room's own directory of sockets, mounted at `/run/lup`, then its runtime; a call from that directory is by the session's own agent, whatever it says."""
         named, runtime = by.any(Named).name, by.any(Runtimed).runtime
@@ -992,7 +992,7 @@ class SessionsPromises(Part):
             carried = Carried.model_validate_json(routed.answer())
             assert carried.call.by == Agent.of(session).model_dump(mode="json")
 
-    @lup.promise
+    @lup.scenario
     async def the_installed_lup_starts_sessions(self, by: Testing) -> None:
         """Whoever only installs lup, naming no home repository, starts sessions as the operator does: the machine's parts the installed `lup` runs, from the declaration it ships, offer the operator `lup spawn`."""
         shipped = Path(lup.machine.__file__).with_name("installed.py")
@@ -1006,7 +1006,7 @@ class SessionsPromises(Part):
         assert typed.listed is not None
         assert "spawn" in typed.listed
 
-    @lup.promise
+    @lup.scenario
     async def spawn_starts_a_session_where_its_typed(self, by: Testing) -> None:
         """`lup spawn NAME`, typed in a worktree of a project running, starts a session called so on that project: told `--prompt`'s words as its first turn where they're given, idle where they aren't."""
         named, words, prompted = by.any(Named).name, by.any(Words).text, by.any(bool)
@@ -1031,7 +1031,7 @@ class SessionsPromises(Part):
             ]
             assert turns == ([words] if prompted else [])
 
-    @lup.promise
+    @lup.scenario
     async def a_room_holds_the_machines_own_lup_whole(self, by: Testing) -> None:
         """A session's room holds the machine's own lup whole, read-only at its own paths, for its first program, its hooks and its tool server to import: the machine's environment, and the directory `lup` is imported from where that's beside the environment, as an editable install's source tree is."""
         async with machined(by) as machine:
@@ -1045,7 +1045,7 @@ class SessionsPromises(Part):
             assert "ro=true" in mount
             assert source_of(mount) == directory.resolve()
 
-    @lup.promise
+    @lup.scenario
     async def a_rooms_uv_places_each_projects_environment(self, by: Testing) -> None:
         """A session's room names no project's environment for every process, which would have uv sync a scratch project's lock into the worktree's: its own `uv`, on its `PATH` before the image's, places each project's environment among the session's own, in a directory the room mounts read-write apart from the repository, so an environment's files are links into uv's cache and none sits in a worktree, where the operator's own uv would run it."""
         async with machined(by) as machine:
@@ -1079,7 +1079,7 @@ class SessionsPromises(Part):
         assert not Path(environments).is_relative_to(machine.common)
         assert Path(python).is_absolute()
 
-    @lup.promise
+    @lup.scenario
     async def a_room_types_lup(self, by: Testing) -> None:
         """A session's room has `lup` on its `PATH`, read-only beside its own `uv`, as the operator types it: the lup of the project the working directory is in, run through the room's own `uv`, which places its environment, so a command running where it's typed (`lup check`) runs over the worktree's code; and the machine's own, isolated, where the image's uv finds no project there."""
         async with machined(by) as machine:
@@ -1107,7 +1107,7 @@ class SessionsPromises(Part):
         assert (isolated, module, rest) == ("-I", "-m", "$@")
         assert name == "lup.core.environment.command_line"
 
-    @lup.promise
+    @lup.scenario
     async def a_room_commits_as_the_operator(self, by: Testing) -> None:
         """A session's room commits as the operator: its git configuration names who their own git names in the repository, `user.name` and `user.email` each, so a commit there needs nothing set first; one their git leaves unset, the room's leaves unset too."""
         who = by.any(Committer)
@@ -1131,7 +1131,7 @@ class SessionsPromises(Part):
                 else:
                     assert GIT.git(*asked, cwd=machine.common) == value
 
-    @lup.promise
+    @lup.scenario
     async def a_room_cant_swap_its_repositorys_git_directory(self, by: Testing) -> None:
         """A session's room can't rename or replace its repository's git directory, whose `config` the machine's git reads: a bare repository's is the root of the room's mount of it, and a clone's `.git` a mount of its own inside the clone's, read-write; its `config` and `hooks/` are read-only mounts after it."""
         clone = by.any(bool)
@@ -1158,7 +1158,7 @@ class SessionsPromises(Part):
             assert "ro=true" in mount
             assert destinations.index(each) > destinations.index(machine.common)
 
-    @lup.promise
+    @lup.scenario
     async def a_room_hides_what_holds_a_secret(self, by: Testing) -> None:
         """A session's room hides each file whose path its project's plan names as holding a secret, lup's own names where it names none, unless the repository's git objects hold its exact content: one never committed, or changed since, or too large to read, or in a repository nested in this one, whatever it holds. It hides each directory lup can't look in, and each worktree's own `.venv`, which the operator's uv runs. Each is covered read-only by something empty of the machine's own, and the session's start names each but the environments in its data, saying under its line only how many, which on a busy repository run to dozens; a file as committed, and anything else, stays in view."""
         planted = by.any(Planted)
@@ -1181,7 +1181,7 @@ class SessionsPromises(Part):
             assert covered(session, path) == hidden, path
             assert (path in said) == (hidden and path.name != ".venv"), path
 
-    @lup.promise
+    @lup.scenario
     async def a_subagents_call_to_lups_tools_is_stamped(self, by: Testing) -> None:
         """A call about to run, as a session's hook says it, is read with the session's runtime: a subagent's call to one of lup's own tools is answered with what it's given and lup's stamp of their conversation beside it; the session's own conversation's call, or a call to another tool, runs as it is, unstamped; a hook from the room of a session lup never started is refused."""
         called, stranger = by.any(Called), by.any(Agent)
@@ -1205,7 +1205,7 @@ class SessionsPromises(Part):
             )
             assert isinstance(refused, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def what_waits_is_told_at_the_next_hook_once(self, by: Testing) -> None:
         """What waits in the inbox for a session's own agent, mid-turn, is told them at their next prompt or a call's end, once: the hooks after tell them nothing of it."""
         named, words = by.any(Named).name, by.any(Words).text
@@ -1224,7 +1224,7 @@ class SessionsPromises(Part):
             assert spoken(again).told is None
             assert await machine.times(named, item) == 1
 
-    @lup.promise
+    @lup.scenario
     async def a_calls_start_tells_nothing(self, by: Testing) -> None:
         """What waits for a session's own agent isn't told as a call starts, where it would reach the model only once the call returns, and a call waiting on the inbox would hold on news its own start took: it's told at the call's end."""
         named, words = by.any(Named).name, by.any(Words).text
@@ -1243,7 +1243,7 @@ class SessionsPromises(Part):
             assert told is not None
             assert f'item="{item}"' in told
 
-    @lup.promise
+    @lup.scenario
     async def a_subagent_runs_again_at_any_hook_of_theirs(self, by: Testing) -> None:
         """A subagent whose conversation ended reads as running again at their next hook, whichever it is, since a runtime may say their conversation started only as it's made, as Codex does: what they hold is theirs again."""
         named, later = by.any(Named).name, by.any(Later)
@@ -1272,7 +1272,7 @@ class SessionsPromises(Part):
             await machine.hooked(session, later.hook, later.payload())
             assert await machine.holding("keys") != "@no-agent"
 
-    @lup.promise
+    @lup.scenario
     async def a_subagents_end_is_told_to_their_session(self, by: Testing) -> None:
         """A subagent's conversation ending, as Claude Code's `SubagentStop` says, is told to their session's own agent at their next hook, as lup's word that they ended, and isn't news to the operator."""
         named = by.any(Named).name
@@ -1297,7 +1297,7 @@ class SessionsPromises(Part):
             [words] = [each for each in after.new if each not in before.new]
             assert f"@{words}" in told
 
-    @lup.promise
+    @lup.scenario
     async def a_turns_last_words_are_kept_as_its_end(self, by: Testing) -> None:
         """A session's own conversation ending their turn, as its `Stop` hook says, has their last words kept in the inbox as their turn's end, in their buffer, new to the operator."""
         named, words = by.any(Named).name, by.any(Words).text
@@ -1331,7 +1331,7 @@ class SessionsPromises(Part):
             assert any("turn-end" in span.text for span in heading.summary)
             assert text.text == words
 
-    @lup.promise
+    @lup.scenario
     async def a_room_starts_its_projects_room_parts_as_its_session(
         self, by: Testing
     ) -> None:
@@ -1361,7 +1361,7 @@ class SessionsPromises(Part):
             assert start["data"] is not None
             assert start["runtime"] is not None
 
-    @lup.promise
+    @lup.scenario
     async def ending_a_session_ends_its_holder_and_room(self, by: Testing) -> None:
         """Ending a session tells its holder to end, then stops its room; a call from its room is refused from then on."""
         named = by.any(Named).name
@@ -1392,7 +1392,7 @@ class SessionsPromises(Part):
             gone = await machine.routed(source_of(sockets))
             assert isinstance(gone, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def ending_says_what_it_did(self, by: Testing) -> None:
         """Ending a session running ends it; ending one stopped as it was idle ends its agent too, and answers otherwise, since nothing ran; ending one ended already is refused, naming it, until a reply starts it again, when it ends as any running."""
         named, idled = by.any(Named).name, by.any(bool)
@@ -1422,7 +1422,7 @@ class SessionsPromises(Part):
             assert isinstance(revived, Accepted), revived
             assert (type(first.output) is type(revived.output)) != idled
 
-    @lup.promise
+    @lup.scenario
     async def stopping_an_agent_ends_their_session(self, by: Testing) -> None:
         """An agent's block offers stopping their session and interrupting its turn, and `lup stop @agent` runs it, as the stop key on that block does: the session ends, and their block offers neither once they've ended."""
         named = by.any(Named).name
@@ -1456,7 +1456,7 @@ class SessionsPromises(Part):
             assert "stop" not in after
             assert "interrupt" not in after
 
-    @lup.promise
+    @lup.scenario
     async def past_the_most_sessions_running_a_start_is_refused(
         self, by: Testing
     ) -> None:
@@ -1489,7 +1489,7 @@ class SessionsPromises(Part):
             assert (len(machine.holder.holds) == holders) != ending
             assert (rooms() == started) != ending
 
-    @lup.promise
+    @lup.scenario
     async def an_idle_session_with_something_for_it_is_woken(self, by: Testing) -> None:
         """A session idle, its own agent told something in the inbox, is woken by the sweep: its holder told to start a turn on what waits, which is told once, never again at its hooks."""
         named, words, later = by.any(Named).name, by.any(Words).text, by.any(Next)
@@ -1501,7 +1501,7 @@ class SessionsPromises(Part):
             after = await machine.hooked(session, later.hook, later.payload())
             assert spoken(after).told is None
 
-    @lup.promise
+    @lup.scenario
     async def a_session_idle_past_its_time_is_ended(self, by: Testing) -> None:
         """A session idle past `Hosting.session_idle` is ended by the sweep: its holder told to end, then its room stopped."""
         named = by.any(Named).name
@@ -1600,7 +1600,7 @@ def told(command: list[str], variable: str) -> str:
 class RoomedSessionsPromises(Part):
     """What a project can count on of its dev side and its project side: a session in a room gets that room's modules alone, a project-side session uses the commit the project runs, every room holds the project's caches, and a project's code and its agents start sessions in its rooms."""
 
-    @lup.promise
+    @lup.scenario
     async def a_session_gets_its_rooms_modules_alone(self, by: Testing) -> None:
         """A session started in a room keeps it, is offered the tools of that room's modules alone, is refused a tool of a module its room doesn't hold, and has the parts of its room's modules alone run in its room."""
         sided, named = by.any(Sided), by.any(Named).name
@@ -1623,7 +1623,7 @@ class RoomedSessionsPromises(Part):
             ]
             assert start["parts"] == [sided.part()]
 
-    @lup.promise
+    @lup.scenario
     async def a_project_side_session_uses_the_commit_the_project_runs(
         self, by: Testing
     ) -> None:
@@ -1654,7 +1654,7 @@ class RoomedSessionsPromises(Part):
             else:
                 assert Path(start["root"]) == machine.common / "tree" / named
 
-    @lup.promise
+    @lup.scenario
     async def a_session_starts_only_where_its_room_says(self, by: Testing) -> None:
         """A session named in a room the project doesn't declare, or on the project side and given a branch to start from, is refused, and nothing starts."""
         named = by.any(Named).name
@@ -1668,7 +1668,7 @@ class RoomedSessionsPromises(Part):
             assert not machine.holder.holds
             assert not await machine.listed()
 
-    @lup.promise
+    @lup.scenario
     async def every_room_holds_the_projects_caches(self, by: Testing) -> None:
         """Every session's room of a project, in any room, holds each cache its modules declare: one directory the project's rooms share, written to from every room, told in its variable, its programs first on the `PATH`; a cache named in a variable the room sets itself is refused."""
         named = by.any(Named).name
@@ -1692,7 +1692,7 @@ class RoomedSessionsPromises(Part):
         async with machined(by, plan=two_sided([elan("HOME")])) as machine:
             assert isinstance(await machine.session(named), Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_projects_code_starts_a_session_in_its_project_room(
         self, by: Testing
     ) -> None:
@@ -1715,7 +1715,7 @@ class RoomedSessionsPromises(Part):
             ]
             assert turns == [words]
 
-    @lup.promise
+    @lup.scenario
     async def an_agent_spawns_a_session_and_is_told_its_end(self, by: Testing) -> None:
         """An agent's `spawn` starts a session in their own room unless they name another, and they're told when it ends."""
         sided = by.any(Sided)
@@ -1744,7 +1744,7 @@ class RoomedSessionsPromises(Part):
                 if each not in before.told
             )
 
-    @lup.promise
+    @lup.scenario
     async def the_rooms_caches_are_listed_and_emptied(self, by: Testing) -> None:
         """`lup machine caches` lists each cache a project's rooms filled, with what it holds; `lup machine empty-cache` empties one once no session of the project runs, refusing while one does, and never follows a link a room left in its place or in place of the directory holding the caches: what a link aims at is neither counted nor emptied."""
         named = by.any(Named).name
@@ -1807,7 +1807,7 @@ class RoomedSessionsPromises(Part):
             assert isinstance(above, Refused)
             assert await asyncio.to_thread((outside / "elan" / "kept").exists)
 
-    @lup.promise
+    @lup.scenario
     async def the_project_sides_door_starts_a_session_in_project(
         self, by: Testing
     ) -> None:
