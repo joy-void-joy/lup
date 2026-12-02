@@ -42,6 +42,7 @@ from lup.inbox.module import Inbox
 from lup.landing.module import Landing
 from lup.private.module import Private
 from lup.remote.module import Remote
+from lup.review.module import Review
 from lup.transcripts.module import Transcripts
 
 if TYPE_CHECKING:
@@ -75,6 +76,7 @@ def default() -> list[Module]:
         Inbox(),
         Gate(),
         Landing(),
+        Review(),
         Remote(),
         GitHub(),
         Private(),

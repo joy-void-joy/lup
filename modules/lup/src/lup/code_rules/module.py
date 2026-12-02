@@ -17,6 +17,7 @@ from lup import (
     Blocks,
     CallFinished,
     CallStarting,
+    Declared,
     Done,
     Line,
     Markdown,
@@ -46,14 +47,11 @@ from lup.code_rules.ruff import ruff_findings
 from lup.code_rules.telling import Conversation, Ended, Outcome, Telling, key
 from lup.core.declaration.layout import RepositoryLayout
 from lup.core.programs.git.answers import nul_separated
+from lup.core.roles import Roles
 
 
 class Rules(Named[str]):
     """lup's code rules a project runs, by name, a selection of the engine's table: `CodeRules(rules=Rules().drop("elif", why="…"))`."""
-
-
-class Tests(Named[str]):
-    """Where lup's rules for tests read, as patterns from the worktree's root, as `PurePath.full_match` takes them: a test's files and a module's promises."""
 
 
 class Exempt(Named[str]):
@@ -106,9 +104,12 @@ class Quiet(Model):
 
 
 class Reading(Part):
-    """What every part running the code rules has: the module's settings, the programs the engine and ruff run through, and reading the worktree's files with them."""
+    """What every part running the code rules has: the module's settings, what each path is, the programs the engine and ruff run through, and reading the worktree's files with them."""
 
     module: CodeRules
+    declared: Declared
+    """The project's every module, for the roles they declare, its rules for
+    tests reading the files whose role is a test (`lup.core.roles`)."""
     node: Program = Program(
         name="node",
         version=">=22.18",
@@ -246,7 +247,7 @@ class Reading(Part):
             table=table,
             exemptions=Exemptions(
                 patterns=list(self.module.exempt.given()),
-                tests=list(self.module.tests.given()),
+                roles=Roles.declared(self.declared),
             ),
         )
         checked = [
@@ -778,7 +779,7 @@ class Findings(Reading):
             table=self.known,
             exemptions=Exemptions(
                 patterns=list(self.module.exempt.given()),
-                tests=list(self.module.tests.given()),
+                roles=Roles.declared(self.declared),
             ),
         )
         return [
@@ -854,9 +855,6 @@ class CodeRules(Module):
     """Every rule of the engine's table but `runtime-mention`, so a rule a later
     release adds runs unless a project drops it."""
     exempt: Exempt = Exempt.of("**/tests/**", "**/test_*.py", "**/conftest.py")
-    tests: Tests = Tests.of(
-        "**/tests/**", "**/test_*.py", "**/conftest.py", "**/promises.py"
-    )
     steps: Steps = Steps.of(RULES)
     parts: Parts = Parts.of(
         Checker, Findings, Guide, CodeRulesPromises, FindingsPromises

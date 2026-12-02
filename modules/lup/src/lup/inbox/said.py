@@ -617,9 +617,13 @@ class SaidSince(Model):
 
 
 class PartiesOf(Model):
-    """A repository whose parties to show."""
+    """A repository whose parties to show: every one, or some agents alone, each with the parties under them, as a project's dashboard shows a run's session and its subagents."""
 
     repository: Repository
+    agents: list[str] | None = None
+    """The agents to show alone, by lup's id for each (`lup.Agent.id`), which
+    stays put as they're renamed: each laid out as the list of every party
+    lays it out, what's under them in it. None for every party."""
 
 
 class PartyOf(Model):
