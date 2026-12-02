@@ -35,6 +35,10 @@ The walk goes through directory descriptors and never follows a link, since a ro
 
 How a secret reaches the code that needs it isn't the room's: a part holding one gets it from the machine (`lup/machine/README.md`, *Secrets*), in a container of its own, and a project's own command typed in the operator's terminal reads it from their environment or the `.env` files where it's typed. A room holds none.
 
+## A room with no session
+
+`Rooms.unattended` runs one command to its end in a room of a project with no session in it, as the gate on a merge lup made (`lup/landing/README.md`, *The gate on a merge*): the room's image, with the packages of the plan approved; the repository, its `config` and `hooks/` and what it hides as a session's room has them; uv's cache, and an environment and a home of the run's own, removed as it ends; the machine's Python; and the files of the machine's it names, read-only at their own paths. No runtime, no session's files, and no socket to the machine: what runs reaches nothing of lup's.
+
 ## Promises
 
 The sessions' promises check what a room is started with (`lup/machine/sessions/promises.py`).

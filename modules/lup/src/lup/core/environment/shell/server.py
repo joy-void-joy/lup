@@ -432,6 +432,15 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 raise HTTPException(status_code=404)
             return FileResponse(found)
 
+        @application.get("/{repository}/{layout}", response_model=None)
+        async def laid_out(repository: str, layout: str) -> Response:
+            """Serve the page at a layout's address (`/lup-next/papers`), which the page reads to draw that layout: one of the repository's it serves, else none."""
+            if repository != self.repository or layout not in [
+                each.kind.name for each in self.looks.layouts
+            ]:
+                raise HTTPException(status_code=404)
+            return await index()
+
         @application.websocket("/api/socket")
         async def socket(websocket: WebSocket) -> None:
             """Carry every view the page watches, once it's said the token."""
@@ -739,7 +748,13 @@ class Session(MutableModel, arbitrary_types_allowed=True):
                         return
                     opened = True
                     dashboard = self.dashboard
-                    await self.tell(Opened(root=dashboard.root, looks=dashboard.looks))
+                    await self.tell(
+                        Opened(
+                            root=dashboard.root,
+                            looks=dashboard.looks,
+                            repository=dashboard.repository,
+                        )
+                    )
                     dashboard.kept.pages = [*dashboard.kept.pages, self]
                     kept = dashboard.kept
                     kept.review = reviewed(
