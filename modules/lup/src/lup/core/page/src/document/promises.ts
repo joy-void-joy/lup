@@ -8,7 +8,7 @@ import { expect } from "vitest";
 import type { Block, Blocks, Fold } from "../generated/read";
 import { blocks } from "../testing/blocks";
 import { scenario } from "../testing/promise";
-import { comment, Document, every, nodeAt, offsetOf, section, textOf, type Change, type Node } from "./tree";
+import { comment, commented, Document, every, lineUnder, nodeAt, offsetOf, ownHead, section, textOf, type Change, type Node } from "./tree";
 
 function answer(content: Block[]): Blocks {
     return { blocks: content, summary: [], offers: [] };
@@ -108,9 +108,12 @@ function commentable(document: Document): Node[] {
     return every(document.root).filter((node) => node.block !== null && node.head.length > 0);
 }
 
-/** Write a comment under a line of each of `count` blocks of `document`, as `by` draws them, and return their keys. */
-function commented(document: Document, by: { any<T>(arbitrary: fc.Arbitrary<T>): T }, count: number): string[] {
-    const keys: string[] = [];
+/**
+ * Write a comment under a line of each of `count` blocks of `document`, as `by` draws them, a file's run of unchanged
+ * lines among them, and return their keys and the lines they're written under.
+ */
+function written(document: Document, by: { any<T>(arbitrary: fc.Arbitrary<T>): T }, count: number): { key: string; line: number }[] {
+    const keys: { key: string; line: number }[] = [];
     for (let at = 0; at < count; at++) {
         const blocks = commentable(document);
         if (blocks.length === 0) {
@@ -121,41 +124,42 @@ function commented(document: Document, by: { any<T>(arbitrary: fc.Arbitrary<T>):
             break;
         }
         const words = by.any(fc.array(fc.string({ unit: fc.constantFrom("x", "y", " "), maxLength: 6 }), { minLength: 1, maxLength: 3 })).join("\n");
-        const line = by.any(fc.integer({ min: 0, max: block.head.length - 1 }));
+        const line = by.any(fc.integer({ min: 0, max: ownHead(block).length - 1 }));
         const key = `comment-${at}`;
         const before = document.text();
         const changes = document.remark(block.key, comment(key, words, line));
         expect(applied(before, changes)).toBe(document.text());
-        keys.push(key);
+        keys.push({ key, line });
     }
     return keys;
 }
 
-scenario("A comment written under one of a block's lines shows right under it, and taking it out leaves the text as it was", (by) => {
+scenario("A comment written under one of a block's lines shows right under it, a file's unchanged lines folded or not, and taking it out leaves the text as it was", (by) => {
     const document = new Document(section("root", null, answer(by.any(blocks(2)))));
     const original = document.text();
-    const [key] = commented(document, by, 1);
-    if (key === undefined) {
+    const [made] = written(document, by, 1);
+    if (made === undefined) {
         return;
     }
-    const written = document.node(key);
-    const block = written?.parent ?? null;
-    expect(written === null || block === null).toBe(false);
-    if (written === null || block === null) {
+    const node = document.node(made.key);
+    const block = node === null ? null : commented(node);
+    expect(node === null || block === null).toBe(false);
+    if (node === null || block === null) {
         return;
     }
-    const lines = textOf(block).split("\n");
-    const under = block.head.slice(0, (written.after ?? 0) + 1);
-    expect(lines.slice(0, under.length)).toEqual(under);
-    expect(lines.slice(under.length, under.length + written.head.length)).toEqual(written.head);
+    expect(lineUnder(node)).toBe(made.line);
+    const text = document.text();
+    const start = offsetOf(node);
+    expect(text.slice(0, start - 1).split("\n").at(-1)).toBe(ownHead(block)[made.line]);
+    expect(text.slice(start, start + node.size)).toBe(node.head.join("\n"));
     const before = document.text();
-    expect(applied(before, document.unremark(key))).toBe(original);
+    expect(applied(before, document.unremark(made.key))).toBe(original);
     expect(document.text()).toBe(original);
 });
 
 scenario("A view answered again leaves every comment it keeps the block of untouched, its text where it was, and writes nothing over it", (by) => {
     const document = new Document(section("root", null, answer(by.any(blocks(2)))));
-    const keys = commented(document, by, by.any(fc.integer({ min: 1, max: 3 })));
+    const keys = written(document, by, by.any(fc.integer({ min: 1, max: 3 }))).map((each) => each.key);
     const before = document.text();
     const ranges = new Map(
         keys.flatMap((key) => {

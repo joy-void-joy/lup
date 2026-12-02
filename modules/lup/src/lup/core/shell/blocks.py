@@ -635,6 +635,10 @@ class Diff(Shown):
     says: list[str] = []
     """What its header says after what the change did to it."""
     marks: list[Mark] = []
+    context: int = 3
+    """How many unchanged lines stay shown either side of each line the change
+    adds or removes, or a mark covers: a run of the others folds in the shell's
+    `lines` kind where it's at least this long, and two lines long at least."""
     open: bool | None = None
     """Whether it's open under its header; none for as the `file` kind says."""
     shows: ClassVar[dict[str, bool]] = {"path": True, "before": True, "after": True}
