@@ -635,7 +635,7 @@ class Inboxes(Part):
             among: list[PartyRecord] | None = (
                 None if of.agents is None else [inbox.known(each) for each in of.agents]
             )
-        return views.parties(inbox, self.shows(), among)
+        return views.parties(inbox, self.shows(), among, of.side)
 
     @lup.view
     async def party(self, of: PartyOf) -> Blocks:
@@ -685,7 +685,7 @@ class Inboxes(Part):
             among: list[PartyRecord] | None = (
                 None if of.agents is None else [inbox.known(each) for each in of.agents]
             )
-        return views.waiting(inbox, self.shows(), among)
+        return views.waiting(inbox, self.shows(), among, of.side)
 
     def reached(self, party: Agent | Pile) -> PartyRecord:
         """Return the record of the party a block's comment reaches: the pile at its path in its repository, or the agent lup knows by its id, in whichever repository they're of; raise `InboxError` where none is."""

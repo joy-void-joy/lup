@@ -85,6 +85,11 @@ class Layout(Model):
 
     name: str
     columns: list[Column] = Field(min_length=1)
+    side: Literal["dev", "project"] = "project"
+    """The side of the project it's for (`lup.core.declaration.rooms`): the dev
+    side, where its code is worked on, as lup's own dashboard is; or the
+    project side, where it's used, as a project's own dashboard is. The tab
+    line lists a project's dev side's first."""
 
     def panes(self) -> list[Pane]:
         """Return its panes, column by column, each column's from the top."""

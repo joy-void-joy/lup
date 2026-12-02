@@ -114,6 +114,7 @@ class Core(Module):
     layouts: Layouts = Layouts.of(
         Layout(
             name="lup",
+            side="dev",
             columns=[
                 Column(
                     characters=34,
