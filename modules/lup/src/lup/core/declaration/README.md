@@ -29,7 +29,7 @@ Its library side (`lup.core.declaration`, re-exported by `lup`) is what a declar
 
 ## A project
 
-`Project` holds the modules a project is made of: lup's default ones, `Modules.default()`, unless it says otherwise. Loading runs the file and returns its `project`; a file that binds none, binds something else or fails as it runs raises `ProjectError`, never standing in the defaults, which would run the project as something it isn't. Loading runs the file and everything it imports, so it runs where a branch's code is harmless, never in the program on the operator's machine (`DESIGN.md`, *Where code runs*).
+`Project` holds the modules a project is made of: lup's default ones, `Modules.default()`, unless it says otherwise; and its rooms, which say which of them reach which of its sessions (*Rooms*). Loading runs the file and returns its `project`; a file that binds none, binds something else or fails as it runs raises `ProjectError`, never standing in the defaults, which would run the project as something it isn't. Loading runs the file and everything it imports, so it runs where a branch's code is harmless, never in the program on the operator's machine (`DESIGN.md`, *Where code runs*).
 
 Resolving applies every layer in order over lup's default modules, then checks that the selection holds a module named `core` (`Core`, `lup/core/module.py`, or another put in its place with `.replace`), and every module a selected one `requires`, with no cycle among them. lup never adds or drops a module behind the declaration's back. What comes out (`Resolved`) is the modules, and what they serve behind their doors (`lup/core/doors/README.md`).
 
@@ -77,6 +77,23 @@ Every collection a module holds is a selection (`Selection`): where its entries 
 | `.replace(name, entry, why=…)` | `entry` in place of the one named |
 
 Entries placed `before=` or `after=` another go there, whichever module holds it; the rest keep the order of their modules. A `Layer` is a model of settings changed field by field, as a module is.
+
+## Rooms
+
+Every project has two sides (`DESIGN.md`, *Two sides*): the dev side, where sessions work on its code, and the project side, where it's used. A module says which it serves, a class attribute beside its `name` (`side: ClassVar[lup.Side] = "dev"`): lup's gate, landing, code rules, GitHub tools and transcripts serve the dev side; the core, the inbox, `private` and the machine both; a project's own modules its project side, unless they say otherwise, as lup's own `Page` says `dev`.
+
+A room (`lup.core.declaration.rooms`) is a name and the modules its sessions get, chosen by name among the project's (`Selected`). Every project has `dev`, the dev side's, and `project`, the project side's, each holding the modules serving its side or both (`Selected.default()`); every other room is on the project side. `Project.rooms` declares more, or changes which modules a room holds, in the grammar of every selection:
+
+```python
+project = Project(
+    modules=Modules.default().add(Papers(), Refereeing()),
+    rooms=Rooms()
+    .edit(Room(name="project", modules=Selected().drop("refereeing")))
+    .add(Room(name="referees", modules=Selected.only("refereeing"))),
+)
+```
+
+The core, and what it requires, are in every room, whatever its selection names. Resolving refuses rooms leaving out `dev` or `project`, a room naming a module the project doesn't hold, one dropping the core or the inbox, and one holding a module without one it requires. What a room's modules decide is what reaches its sessions: their guidance, their tools (a tool of another module is refused from the room), their hooks on a session's events, and the parts run in its room. What a module does for the whole project, its shared parts, services, views and commands, its packages and its caches, doesn't depend on rooms. The plan carries each room with its side and its modules (`RoomPlan`).
 
 ## Layers
 
