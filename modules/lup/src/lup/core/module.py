@@ -37,6 +37,7 @@ from lup.core.runtimes.known import known
 from lup.core.runtimes.promises import RecordsPromises
 from lup.core.runtimes.runtime import Runtimes
 from lup.core.setup.part import Setup
+from lup.core.setup.presets import DEFAULTS, LEAN, Presets
 from lup.core.setup.promises import SetupPromises
 from lup.core.setup.templates import EMPTY, Templates
 from lup.core.shell.blocks import Viewing
@@ -154,6 +155,11 @@ class Core(Module):
     """The templates `lup new` and `lup init` offer, in the order offered:
     `empty`, a module of the project's own named after it, first, the one `lup
     new` starts from unless another is named (`lup.core.setup.templates`)."""
+    presets: Presets = Presets.of(LEAN, DEFAULTS)
+    """The sets of lup's modules `lup new` and `lup init` offer a project's
+    declaration to select, in the order offered, `custom` after them:
+    `default`, lup's defaults as they change, the one selected unless another
+    is picked (`lup.core.setup.presets`)."""
     home: Path | None = None
     """The home repository, by its git directory (a clone's `.git`, or a bare
     repository's own), whose approved commit's machine parts run on this
