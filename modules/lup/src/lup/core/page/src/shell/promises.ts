@@ -675,6 +675,36 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
     }
 });
 
+scenario("A fold reads its view only while it's open and shows: closing it, or a fold over it, stops the reading, and it reads afresh as it shows again", async (by) => {
+    const reads: Viewing = { module: "notes", view: "note", given: { number: 1 } };
+    const said = by.any(fc.constantFrom("what it reads", "a note"));
+    const reading: Fold = { ...foldOf("n", []), content: reads };
+    const memory = single(answer([foldOf("outer", [lineOf("first", "first"), reading])]));
+    memory.set(reads, answer([lineOf("said", said)]));
+    const opened = new Shell(document.createElement("div"), root, looks, memory);
+    const at = (key: string): void => {
+        opened.go(offsetOf(opened.document.node(key) ?? opened.document.root));
+    };
+    try {
+        expect(memory.watching(reads)).toBe(1);
+        at("root/outer/n");
+        await press(opened, ["z", "c"]);
+        expect(memory.watching(reads)).toBe(0);
+        await press(opened, ["z", "o"]);
+        expect(memory.watching(reads)).toBe(1);
+        expect(opened.state().text).toContain(said);
+        at("root/outer");
+        await press(opened, ["z", "c"]);
+        expect(memory.watching(reads)).toBe(0);
+        await press(opened, ["z", "o"]);
+        expect(memory.watching(reads)).toBe(1);
+        memory.set(root, answer([lineOf("first", "first")]));
+        expect(memory.watching(reads)).toBe(0);
+    } finally {
+        opened.destroy();
+    }
+});
+
 /** Return a Markdown block saying `text`, keyed `id`. */
 function written(id: string, text: string): Markdown {
     return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, text, tone: "plain", anchors: [], refers: [], macros: {} };

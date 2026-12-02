@@ -113,6 +113,11 @@ export class Memory implements Source {
         };
     }
 
+    /** Say how many read `viewing` now: each page's fold reading it as it opens, until it stops. */
+    watching(viewing: Viewing): number {
+        return this.#watches.get(viewKey(viewing))?.size ?? 0;
+    }
+
     write(comment: Comment): void {
         const kept = this.draft.comments.some((each) => each.id === comment.id);
         this.draft = {
