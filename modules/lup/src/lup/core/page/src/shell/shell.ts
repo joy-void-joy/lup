@@ -9,7 +9,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, highligh
 import { getCM, vim, Vim } from "@replit/codemirror-vim";
 
 import type { Blocks, Comment, Delivered, Draft, Looks, Marked, Standing, Viewing } from "../generated/read";
-import { depthOf, Document, every, foldKind, foldRange, mountedOf, nodeAt, offsetOf, opening, ownLines, section, viewKey, type Change, type Node } from "../document/tree";
+import { Document, every, foldKind, foldRange, indentOf, mountedOf, nodeAt, offsetOf, opening, ownLines, section, viewKey, type Change, type Node } from "../document/tree";
 import { fromCore, redrawn, standsInMargin } from "./annotations";
 import { Comments } from "./comments";
 import { Kinds } from "./looks";
@@ -339,8 +339,11 @@ export class Shell {
         foldedRanges(this.view.state).between(0, this.view.state.doc.length, (from, to) => {
             closed.set(`${from}:${to}`, { from, to });
         });
-        for (const each of nodes.flatMap(every)) {
-            const start = offsetOf(each);
+        // Each node once, in the order the text shows them, so the folds closed go to the editor in order, however many
+        // of `nodes` hold one another, as a selection holding a fold and one inside it does.
+        const unique = new Map(nodes.flatMap(every).map((node) => [node.key, node]));
+        const placed = [...unique.values()].map((node) => ({ node, start: offsetOf(node) })).sort((one, other) => one.start - other.start);
+        for (const { node: each, start } of placed) {
             const range = foldRange(each, start);
             const open = this.isOpen(each);
             const reads = open && this.shows(each) ? opening(each) : null;
@@ -721,7 +724,8 @@ const drawing = ViewPlugin.fromClass(
                     const node = nodeAt(shell.document.root, line.from);
                     const kind = foldKind(node);
                     const start = offsetOf(node);
-                    const heading = kind !== null && start === line.from;
+                    // A run of a file's unchanged lines reads as the file's lines, its first no summary of it.
+                    const heading = kind !== null && node.kind !== "lines" && start === line.from;
                     const classes = ["lup-line", `lup-${node.kind}`];
                     const attributes: Record<string, string> = {};
                     if (node.kind === "comment" && start === line.from) {
@@ -777,7 +781,7 @@ const drawing = ViewPlugin.fromClass(
                             attributes: {
                                 ...attributes,
                                 class: classes.join(" "),
-                                style: `--lup-depth: ${depthOf(node)};${colour === undefined ? "" : ` --lup-fold: var(--lup-${colour});`}${look?.mark == null ? "" : ` --lup-marked: var(--lup-${look.mark.colour});`}`,
+                                style: `--lup-depth: ${indentOf(node)};${colour === undefined ? "" : ` --lup-fold: var(--lup-${colour});`}${look?.mark == null ? "" : ` --lup-marked: var(--lup-${look.mark.colour});`}`,
                             },
                         }).range(line.from),
                     );
