@@ -72,6 +72,9 @@ over `Step[Tally]` of the part's module holds over the two
 class Data(Model):
     """A directory a part keeps what it writes in: a field typed `Data`, given where the part runs, kept across its restarts, one for each such field.
 
+    In each session's room, it's the session's own, kept across its room's
+    restarts.
+
     >>> Data(path=Path("/srv/lup/data/chat.Bot/cache")).path.name
     'cache'
     """
@@ -93,6 +96,8 @@ class Stored:
 
 class Runtime(Model):
     """A directory a part keeps what lasts only while it runs in: a field typed `Runtime`, given where the part runs, in memory, gone when the machine restarts, one for each such field: a socket, or a value handed over to be read once.
+
+    In each session's room, it's in the room's memory.
 
     >>> Runtime(path=Path("/run/user/1000/lup/machine.Carrying/sockets")).path.name
     'sockets'
@@ -272,8 +277,9 @@ class Program(Model, arbitrary_types_allowed=True):
     package: str | None = None
     """The package holding it, as the package manager of lup's containers
     names it (`github-cli` for `gh`), installed in the image of a container
-    running its part; none where every container has it already, or its part
-    runs on the operator's machine."""
+    running its part, or of each session's room for a part run there; none
+    where every container has it already, or its part runs on the operator's
+    machine."""
     runs: Runs | None = Field(default=None, exclude=True, repr=False)
     """What runs it where the part runs, given as the part is made."""
 
