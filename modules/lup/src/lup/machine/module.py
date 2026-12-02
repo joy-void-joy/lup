@@ -6,10 +6,9 @@ another. A project's declaration doesn't select them; the home repository's adds
 this module.
 """
 
-from typing import ClassVar
-
 from datetime import timedelta
 from pathlib import Path
+from typing import ClassVar
 
 from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts

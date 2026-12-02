@@ -7,9 +7,8 @@ is told of it is a part of its own (`Telling`), since a part holding something
 tells nothing.
 """
 
-from typing import ClassVar
-
 from pathlib import Path
+from typing import ClassVar
 lazy from collections.abc import Iterator
 lazy from string.templatelib import Template
 

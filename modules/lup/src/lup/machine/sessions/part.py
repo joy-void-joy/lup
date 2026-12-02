@@ -26,6 +26,7 @@ from pydantic import TypeAdapter, ValidationError
 
 import lup
 from lup.core.command_line.filled import Repository
+from lup.core.declaration.rooms import PROJECT
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
 from lup.core.doors.events import (
@@ -42,7 +43,6 @@ from lup.core.doors.events import (
 )
 from lup.core.doors.parties import Agent, Codebase, Machine, Operator
 from lup.core.doors.parts import Data, Part, Runtime
-from lup.core.declaration.rooms import PROJECT
 from lup.core.running.plan import DEV, Name, Plan, RoomPlan
 from lup.core.runtimes.known import named
 from lup.core.runtimes.runtime import Answer, Begin, Spoken, Stamp
@@ -367,9 +367,7 @@ class Sessions(
                         common=located.opening.common,
                         name=name,
                         start=starting.start or DEV,
-                        commit=None
-                        if room.side == "dev"
-                        else located.opened.commit,
+                        commit=None if room.side == "dev" else located.opened.commit,
                         packages=located.opened.plan.roomed(),
                     )
                 )
@@ -489,9 +487,7 @@ class Sessions(
                 secret_files=located.opened.plan.secret_files,
                 caches=located.opened.plan.caches,
                 declaration=located.opening.declaration,
-                serving=[
-                    each.named() for each in located.opened.plan.served_in(room)
-                ],
+                serving=[each.named() for each in located.opened.plan.served_in(room)],
                 code=None if room.side == "dev" else located.opened.root,
                 kept=Kept(data=self.module.rooms_keep)
                 if self.module.rooms_keep is not None

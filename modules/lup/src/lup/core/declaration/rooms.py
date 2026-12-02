@@ -33,6 +33,7 @@ from lup.core.running.plan import CORE, DEV, Name, RoomPlan
 PROJECT = "project"
 """The project side's room every project has: where the project is used."""
 
+
 class Selected(Named[str]):
     """The modules a room holds, by their names, among the project's.
 
@@ -93,7 +94,7 @@ def serves(side: Side, room: Literal["dev", "project"]) -> bool:
     """Say whether a module serving `side` serves a room on the side `room`.
 
     >>> serves("both", "dev"), serves("project", "dev"), serves("dev", "dev")
-    (False, False, True)
+    (True, False, True)
     """
     return side == room or side == "both"
 

@@ -475,7 +475,9 @@ class Machined(Model, arbitrary_types_allowed=True):
 
     async def known(self, name: str) -> str:
         """Return lup's id for the session called `name`, which lup must know."""
-        [session] = [each.session for each in (await self.listed()) if each.name == name]
+        [session] = [
+            each.session for each in (await self.listed()) if each.name == name
+        ]
         return session
 
     async def listed(self) -> list[Listed]:
@@ -510,7 +512,10 @@ class Machined(Model, arbitrary_types_allowed=True):
             "offered", {"directory": str(self.directory(session))}, Machine()
         )
         assert isinstance(offered, Accepted), offered
-        return [each.name for each in Offered.model_validate_json(offered.answer()).plan.tools]
+        return [
+            each.name
+            for each in Offered.model_validate_json(offered.answer()).plan.tools
+        ]
 
     def room(self, session: str) -> list[str]:
         """Return podman's arguments starting the room of the session lup knows as `session`, which must have started once."""
@@ -1521,7 +1526,9 @@ class RoomedSessionsPromises(Part):
         sided, named = by.any(Sided), by.any(Named).name
         async with machined(by, plan=two_sided()) as machine:
             session = await machine.begun(named, room=sided.room)
-            [listed] = [each for each in await machine.listed() if each.session == session]
+            [listed] = [
+                each for each in await machine.listed() if each.session == session
+            ]
             assert listed.room == sided.room
             offered = await machine.offered(session)
             assert sided.mine() in offered
@@ -1629,9 +1636,7 @@ class RoomedSessionsPromises(Part):
             assert turns == [words]
 
     @lup.promise
-    async def an_agent_spawns_a_session_and_is_told_its_end(
-        self, by: Testing
-    ) -> None:
+    async def an_agent_spawns_a_session_and_is_told_its_end(self, by: Testing) -> None:
         """An agent's `spawn` starts a session in their own room unless they name another, and they're told when it ends."""
         sided = by.any(Sided)
         async with machined(by, plan=two_sided()) as machine:
@@ -1640,7 +1645,9 @@ class RoomedSessionsPromises(Part):
                 "spawn", {"name": "writer_2"}, Agent.of(parent)
             )
             assert isinstance(spawned, Accepted), spawned
-            [child] = [each for each in await machine.listed() if each.name == "writer_2"]
+            [child] = [
+                each for each in await machine.listed() if each.name == "writer_2"
+            ]
             assert child.room == sided.room
             before = await machine.inboxed()
             ended = await machine.started.run(
@@ -1652,5 +1659,7 @@ class RoomedSessionsPromises(Part):
             assert isinstance(ended, Accepted), ended
             after = await machine.inboxed()
             assert any(
-                each.party == "@reader" for each in after.told if each not in before.told
+                each.party == "@reader"
+                for each in after.told
+                if each not in before.told
             )

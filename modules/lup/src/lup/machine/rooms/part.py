@@ -452,7 +452,9 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
                 "-b",
                 making.name,
                 str(path),
-                f"refs/heads/{making.start}" if making.commit is None else making.commit,
+                f"refs/heads/{making.start}"
+                if making.commit is None
+                else making.commit,
             ],
             workdir=tree,
             binds=[
