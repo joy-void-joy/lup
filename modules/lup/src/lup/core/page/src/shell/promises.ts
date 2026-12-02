@@ -1379,6 +1379,37 @@ scenario("A change's unchanged lines farther than its context from what changed 
     }
 });
 
+scenario("Ctrl+D and Ctrl+U stop at the edge of an open file: on its last line before going on into the next, then on the next's header; going up, on its header, then on the last line before it", async (by) => {
+    const step = by.any(fc.integer({ min: 2, max: 5 }));
+    const rows = (name: string): string => Array.from({ length: 12 }, (_, at) => `${name}${at + 1}\n`).join("");
+    const { shell: opened, parent } = shellOn([lineOf("top", "the top"), { ...diffOf("a.py", "", rows("a")), open: true }, { ...diffOf("b.py", "", rows("b")), open: true }]);
+    try {
+        // Line 1 the top, 2 a.py's header, 3 to 14 its rows, 15 b.py's header, 16 to 27 its rows.
+        const line = (): number => opened.view.state.doc.lineAt(opened.view.state.selection.main.head).number;
+        const paging = async (keys: string): Promise<number> => {
+            await press(opened, [...String(step), keys]);
+            return line();
+        };
+        opened.go(opened.view.state.doc.line(3).from);
+        // As many presses as reach the end, and a few more: paging never stops short of it for good.
+        const down: number[] = [];
+        for (let pressed = 0; pressed < 27 && down.at(-1) !== 27; pressed++) {
+            down.push(await paging("<C-d>"));
+        }
+        const across = (from: number, to: number): number[] => Array.from({ length: Math.ceil((to - from) / step) }, (_, at) => Math.min(from + (at + 1) * step, to));
+        expect(down).toEqual([...across(3, 14), 15, ...across(15, 27)]);
+        const up: number[] = [];
+        for (let pressed = 0; pressed < 27 && up.at(-1) !== 1; pressed++) {
+            up.push(await paging("<C-u>"));
+        }
+        // Up to b.py's header, across onto a.py's last line, up to its header, across onto the top.
+        expect(up).toEqual([...across(-27, -15).map((each) => -each), 14, ...across(-14, -2).map((each) => -each), 1]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
 /** Views and a draft in memory whose sends run only once the promise lets them: the core taking its time. */
 class Slow extends Memory {
     pending: (() => void) | null = null;
