@@ -137,19 +137,38 @@ def pattern_of(field: FieldInfo) -> str | None:
 
 
 def field_drawn(field: FieldInfo) -> st.SearchStrategy[BaseModel | JsonValue]:
-    """Return how a run draws a value of `field`: a string matching the pattern pydantic holds it to, none too where it may be none, else what hypothesis draws of its type and the bounds it reads."""
+    """Return how a run draws a value of `field`: a string matching the pattern pydantic holds it to, else what hypothesis draws of its type and the bounds it reads; none too where it may be none, the bounds kept off it, as pydantic keeps them."""
     pattern = pattern_of(field)
-    if pattern is None:
-        typed = (
-            Annotated[field.annotation, *field.metadata]
-            if field.metadata
-            else field.annotation
-        )
-        # lup: ignore("reportArgumentType", why="hypothesis types `from_type` as taking a class, and draws any type form, an `Annotated` one within the bounds its metadata says, which is what's passed")
+    optional = NoneType in get_args(field.annotation)
+    if pattern is not None:
+        matching = st.from_regex(pattern, fullmatch=True)
+        return matching | st.none() if optional else matching
+    if not field.metadata:
+        # lup: ignore("reportArgumentType", why="hypothesis types `from_type` as taking a class, and draws any type form, which is what's passed")
         # lup: ignore("reportUnknownVariableType", why="what hypothesis draws of a field's type form is a value of the field's type, which pydantic types only at run time")
-        return st.from_type(typed)
-    matching = st.from_regex(pattern, fullmatch=True)
-    return matching | st.none() if NoneType in get_args(field.annotation) else matching
+        return st.from_type(field.annotation)
+    present = (
+        [each for each in get_args(field.annotation) if each is not NoneType]
+        if optional
+        else [field.annotation]
+    )
+    drawn = st.one_of(
+        # lup: ignore("reportUnknownArgumentType", why="what hypothesis draws of an `Annotated` form is a value of the field's type, which pydantic types only at run time")
+        # lup: ignore("reportArgumentType", why="hypothesis types `from_type` as taking a class, and draws an `Annotated` form within the bounds its metadata says, which is what's passed")
+        *(st.from_type(Annotated[each, *field.metadata]) for each in present)
+    )
+    return drawn | st.none() if optional else drawn
+
+
+def field_by_field[M: BaseModel](kind: type[M]) -> st.SearchStrategy[M]:
+    """Return how a run draws a model of `kind` field by field, each as `field_drawn` says, by the name it's validated under: hypothesis asks it as a draw needs it, so a model of fields no run draws, as a database connection, is constrained along with the rest without failing."""
+    return st.builds(
+        kind,
+        **{
+            validated_as(name, field): field_drawn(field)
+            for name, field in kind.model_fields.items()
+        },
+    )
 
 
 def named_in(field: FieldInfo) -> Iterator[type | TypeAliasType]:
@@ -182,9 +201,10 @@ def constrained(kind: type | TypeAliasType) -> None:
     """Have hypothesis draw `kind`, and each model and string alias its fields name and theirs, as pydantic constrains them: hypothesis reads annotated-types' bounds but no string's pattern, so it would draw values a model refuses, as an image's base not named by its digest; and it takes a field's default factory for its default, which pydantic refuses.
 
     A string alias holding a pattern is drawn matching it, and a model holding
-    a field with a pattern or a default factory is drawn field by field, each
-    as `field_drawn` says, by the name it's validated under, from then on; the
-    others hypothesis draws as it does.
+    a field with a pattern, a default factory, or bounds on a type that may be
+    none (which hypothesis checks against none too) is drawn field by field,
+    each as `field_drawn` says, by the name it's validated under, from then on;
+    the others hypothesis draws as it does.
     """
     reached: list[type | TypeAliasType] = []
 
@@ -204,21 +224,26 @@ def constrained(kind: type | TypeAliasType) -> None:
             for named in named_in(field):
                 walked(named)
         if any(
-            pattern_of(field) is not None or field.default_factory is not None
+            pattern_of(field) is not None
+            or field.default_factory is not None
+            or (field.metadata and NoneType in get_args(field.annotation))
             for field in fields.values()
         ):
-            st.register_type_strategy(
-                each,
-                st.builds(
-                    each,
-                    **{
-                        validated_as(name, field): field_drawn(field)
-                        for name, field in fields.items()
-                    },
-                ),
-            )
+            st.register_type_strategy(each, field_by_field)
 
     walked(kind)
+
+
+def constrain_every_model() -> None:
+    """Have hypothesis draw every model defined so far as pydantic constrains it (`constrained`), before any check draws: a model drawn field by field draws otherwise than hypothesis's own way, so which way can't depend on which checks ran before in the process."""
+
+    def every(base: type[BaseModel]) -> Iterator[type[BaseModel]]:
+        for each in base.__subclasses__():
+            yield each
+            yield from every(each)
+
+    for each in every(BaseModel):
+        constrained(each)
 
 
 def validated_as(name: str, field: FieldInfo) -> str:
