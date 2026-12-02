@@ -7,7 +7,7 @@
 A paper is LaTeX, `papers/<slug>/paper.tex` from the project's root, laid out as the example, `papers/tournaments/paper.tex`, is:
 - **Statements** are `amsthm`'s `theorem`, `lemma`, `proposition`, `corollary`, `definition`, `example`, `remark` and `conjecture` (`papers.markdown.Kind`), sharing one counter numbered within sections, as the example's preamble declares them, each with a `\label`.
 - **A proof** follows its statement, which it's read with; one placed elsewhere is its own part, headed by its optional argument (`Proof of \cref{thm:main}`).
-- **`\lean{…}`** beside a statement's label names the Lean declaration proving it. The preamble defines it to print nothing.
+- **`\lean{…}`** beside a statement's label names the Lean declaration proving it, in `Proofs.lean` beside the paper. The preamble defines it to print nothing.
 
 `papers.paper` reads one (`Paper.read`) with `pylatexenc` into its title, abstract, sections, statements and proofs, numbering each as LaTeX does, so `\ref` and `\cref` say what the PDF says. `papers.markdown` writes each part's text as Markdown, as the dashboard shows it: maths as written between `$` and `$$`, which the page draws, so a comment on a passage quotes the paper's own LaTeX; emphasis, lists and references as Markdown's; and what it can't draw, as a TikZ figure, as its LaTeX in a block of code.
 
@@ -16,6 +16,10 @@ A paper is LaTeX, `papers/<slug>/paper.tex` from the project's root, laid out as
 ## Runs and the editor's desk
 
 A run is a session writing one paper, started by `lup papers run <slug> <topic>` (`Editor.run`): a session of the project's own room, on a branch of its own from the commit the project runs, its first words the topic, its `Run` kept with its session. Its tools are `Writing`'s, a part in each session's room, on its worktree as it stands (`papers.writing`): `compile` runs tectonic, declared as the room's program, and `submit` compiles a paper, then hands its LaTeX to the editor's desk. `Editor`, the project's own part (`papers.editor`), keeps each version in lup's store (`papers.kinds`): a `Run` for each session, named after the paper's directory, and each `Submission` drawn to its run. Its views show every run (`runs`), what's said between the operator and its agent under it (the inbox's `parties`, filtered to the run's agent), and its paper's last version as it reads beside it (`paper`), each block reaching the run's agent, so a comment on a passage goes to whoever wrote it. The project's dashboard (`Papers.layouts`) is the paper of the run the cursor is in, beside the runs; a paper's own macros (`\newcommand`, `\DeclareMathOperator`) draw its maths. Each version is told to the operator by an item of `papers`' own kind (`NewVersion`), waiting on them until they comment on it or the next version comes, which settles it, and opening on the paper as it reads.
+
+## Lean
+
+`papers.lean` checks a paper's statements against their Lean proofs: `Proofs.lean`, compiled against one Lean project with mathlib every run of the project shares, with `#print axioms` after it for each declaration a statement names, Lean's messages read as JSON. A declaration is proved, uses `sorry` (`sorryAx` among its axioms), or isn't one Lean knows. The project's two caches (`Papers.caches`) keep Lean's toolchains (`elan`, `ELAN_HOME`, its `bin` on the room's `PATH`) and the mathlib project (`mathlib`, `PAPERS_MATHLIB`); the first check fetches each where it isn't there, under a lock, since two runs can start at once: elan from its installer, and the project with `lake new … math`, which fetches mathlib built. Measured on 2026-12-01: a toolchain is 3.3 GB, the mathlib project 7.8 GB, fetched and checked in 79 s. `lean` is the run's tool; `submit` checks a paper's links too, and keeps how each stood with the version, which its statement's line says.
 
 ## What a session is told
 

@@ -1,6 +1,8 @@
 """`papers`: agents writing maths papers, which the operator reads and comments on, statement by statement."""
 
 from lup import (
+    Cache,
+    Caches,
     Column,
     FoldKind,
     Folds,
@@ -57,6 +59,21 @@ class Papers(Module):
     )
     """The folds a paper shows in: the paper, its sections, their statements, and
     proofs, each kind open as it's first shown but the paper."""
+    caches: Caches = Caches.of(
+        Cache(
+            name="elan",
+            why="Lean's toolchains, which elan fetches on a run's first Lean check",
+            variable="ELAN_HOME",
+            programs="bin",
+        ),
+        Cache(
+            name="mathlib",
+            why="the Lean project with mathlib every run checks its proofs against, fetched once",
+            variable="PAPERS_MATHLIB",
+        ),
+    )
+    """Lean's, shared by every run of the project, so mathlib's gigabytes are
+    fetched once rather than in each run's room (`papers.lean`)."""
     layouts: Layouts = Layouts.of(
         Layout(
             name="papers",

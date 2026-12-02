@@ -11,6 +11,7 @@ from pathlib import Path
 import lup
 from lup import Agent, Model, Part, Program, RefusedError
 from papers.editor import Editor, Uploading
+from papers.lean import Leaned, leaned
 from papers.paper import Paper
 
 
@@ -37,6 +38,8 @@ class Submitted(Model):
     versions: int
     statements: list[str]
     """Each statement's heading, as the dashboard heads it: `Theorem 1.1 (Rédei)`."""
+    lean: Leaned | None = None
+    """How each Lean declaration its statements name stood, where any does."""
 
 
 class Writing(Part, calls=[Editor]):
@@ -76,11 +79,40 @@ class Writing(Part, calls=[Editor]):
             )
             raise RefusedError(message)
         source = await asyncio.to_thread(path.read_text)
-        uploaded = await Editor.upload(Uploading(path=at.path, source=source))
+        statements = Paper.read(source).statements()
+        linked = [each.lean for each in statements if each.lean is not None]
+        checked = await leaned(path.parent / "Proofs.lean", linked) if linked else None
+        uploaded = await Editor.upload(
+            Uploading(
+                path=at.path,
+                source=source,
+                lean=[] if checked is None else checked.linked,
+            )
+        )
         return Submitted(
             versions=uploaded.versions,
-            statements=[each.called() for each in Paper.read(source).statements()],
+            statements=[each.called() for each in statements],
+            lean=checked,
         )
+
+    @lup.tool
+    async def lean(self, at: At, by: Agent) -> Leaned:
+        r"""Check your statements against their Lean proofs.
+
+        Each statement naming a declaration with `\lean{…}` is checked in
+        `Proofs.lean` beside the paper, against the Lean project with mathlib
+        the project's runs share, fetched on the first check: proved, using
+        `sorry`, or not found; with Lean's errors and warnings in the proofs.
+        """
+        del by
+        path = Path.cwd() / at.path
+        source = await asyncio.to_thread(path.read_text)
+        linked = [
+            each.lean
+            for each in Paper.read(source).statements()
+            if each.lean is not None
+        ]
+        return await leaned(path.parent / "Proofs.lean", linked)
 
     async def compiled(self, path: Path) -> Compiled:
         """Compile the paper at `path` with tectonic, its PDF written beside it."""

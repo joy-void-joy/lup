@@ -17,6 +17,7 @@ from lup.inbox.records import Item, Laid
 from lup.inbox.said import PartiesOf, Posting, Settling
 from lup.machine.sessions.part import Sessions, Spawning
 from papers.kinds import Of, Run, Submission
+from papers.lean import Linked
 from papers.paper import Paper
 from papers.shown import shown
 
@@ -28,6 +29,8 @@ class Uploading(Model):
     """The paper's file, from the worktree's root: `papers/<slug>/paper.tex`."""
     source: str
     """Its LaTeX, whole."""
+    lean: list[Linked] = []
+    """How each Lean declaration its statements name stands."""
 
 
 class Uploaded(Model):
@@ -115,7 +118,11 @@ class Editor(Part, project=True, calls=[Inboxes, Sessions]):
         run = await running(by, uploading.path)
         before = await latest(run)
         kept = await lup.store.kept(
-            Submission(source=uploading.source, path=uploading.path.as_posix()),
+            Submission(
+                source=uploading.source,
+                path=uploading.path.as_posix(),
+                lean=uploading.lean,
+            ),
             by=by,
             drawn=[Of(target=run.key)],
         )
@@ -182,7 +189,7 @@ class Editor(Part, project=True, calls=[Inboxes, Sessions]):
         return Blocks.of(
             *[
                 each.model_copy(update={"reaches": reaching})
-                for each in shown(Paper.read(last.source), f"run-{run.key}")
+                for each in shown(Paper.read(last.source), f"run-{run.key}", last.lean)
             ]
         )
 
