@@ -35,7 +35,7 @@ from lup.core.shell.blocks import (
 from lup.core.types import Model
 from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
-from lup.inbox.said import Cited, Posting, Settling
+from lup.inbox.said import Posting, Settling
 from lup.machine.approvals import (
     Approvals,
     Approving,
@@ -56,7 +56,7 @@ class Waiting(Model):
     common: Path
     before: Commit | None = None
     tip: Commit
-    item: Cited
+    item: int
 
 
 class Asked(Model):
@@ -199,7 +199,17 @@ class Reviews(
         file.write_text(waited.model_dump_json())
 
     async def answered(self, waiting: Waiting, text: str) -> None:
-        """Answer the item asking for `waiting`'s approval in `text`, and keep that none waits for its project, where it was that one."""
+        """Answer the item asking for `waiting`'s approval in `text`, and keep that none waits for its project, where it was that one.
+
+        Raise `RefusedError` where it names no item, as a review laid before
+        its item was numbered does.
+        """
+        if waiting.item < 1:
+            message = (
+                f"the approval of {waiting.project} at {waiting.tip:.12} names no "
+                "item of the inbox to answer"
+            )
+            raise RefusedError(message, about=[waiting.project])
         await Inboxes.settle(
             Settling(repository=waiting.project, item=waiting.item, text=text)
         )
