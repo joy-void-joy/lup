@@ -18,6 +18,7 @@ from lup.core.doors.parts import Holds
 from lup.core.doors.tool import ToolSpec
 from lup.core.running.packages import Package
 from lup.core.running.secret_files import SecretFile, standard
+from lup.core.shell.blocks import Viewing
 from lup.core.shell.looks import Looks
 from lup.core.types import JsonObject, Model
 
@@ -161,6 +162,9 @@ class Plan(Model):
     looks: Looks = Looks()
     """Every tone, fold kind and mark kind its modules declare: what the
     command line draws a view's spans and folds in, as the page does."""
+    document: Viewing | None = None
+    """The view its dashboard's document is (`Core.document`); none for the
+    inbox's parties of its repository."""
 
     def together(self) -> list[PartPlan]:
         """Return the parts the project's own container runs: those holding nothing but being the project's own, from approved code, never those run in each session's own room."""

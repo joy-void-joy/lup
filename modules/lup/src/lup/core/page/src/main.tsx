@@ -1,11 +1,12 @@
 // The page: the server's socket, and the dashboard's layouts once the server names them, each in a tab of its own.
 
 import { Dashboard, Laid, tabsOf } from "./shell/layout";
-import { look, overview, type Shell } from "./shell/shell";
+import { look, overview, type Shell, type Tabbing } from "./shell/shell";
 import { defineClipboard } from "./shell/clipboard";
 import { bindVim, verbBindings, vimBindings } from "./shell/keymap";
 import { margin, placeholder } from "./shell/margin";
 import { painted } from "./shell/palette";
+import type { Opened } from "./generated/read";
 import { closed, remembered, Server } from "./server";
 import "./theme.css";
 
@@ -18,8 +19,9 @@ const said = document.createElement("div");
 said.className = "lup-said";
 parent?.append(said);
 
+const url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/socket`;
 const server: Server = new Server(
-    `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/socket`,
+    url,
     token,
     (opened) => {
         const root = opened.root;
@@ -29,10 +31,43 @@ const server: Server = new Server(
         }
         // The shell's keys, and Space and each verb's letter as the project's modules declare them, once the page knows them.
         bindVim([...vimBindings, ...verbBindings(opened.looks.verbs.map((each) => each.kind))]);
-        // The dashboard's tabs, one for each layout its project's modules declare, the address saying which shows.
-        const dashboard = new Dashboard(parent, tabsOf(opened.looks, opened.repository), location.pathname, (into, layout, tabs) =>
-            new Laid(into, layout, opened.looks, server, root, { extensions: [look, margin(), placeholder], outlining: [look, overview], tabs }),
-        );
+        // The dashboard's tabs, one for each layout of each project it serves, the address saying which shows. A
+        // project other than the home repository's is read through a socket of its own, opened as its first tab
+        // shows, which says its kinds, its layouts and its document; each socket a project's alone.
+        const drawing = (tabs: Tabbing) => ({ extensions: [look, margin(), placeholder], outlining: [look, overview], tabs });
+        const projects = new Map<string, Promise<{ readonly server: Server; readonly opened: Opened }>>();
+        const project = (repository: string) => {
+            let found = projects.get(repository);
+            if (found === undefined) {
+                found = new Promise((resolve) => {
+                    const their: Server = new Server(
+                        url,
+                        token,
+                        (told) => {
+                            bindVim([...vimBindings, ...verbBindings([...opened.looks.verbs, ...told.looks.verbs].map((each) => each.kind))]);
+                            resolve({ server: their, opened: told });
+                        },
+                        (refusal) => {
+                            said.textContent = refusal.reason;
+                        },
+                        (code) => {
+                            said.textContent = closed(code, localStorage);
+                        },
+                        repository,
+                    );
+                });
+                projects.set(repository, found);
+            }
+            return found;
+        };
+        const dashboard = new Dashboard(parent, tabsOf(opened.looks, opened.repository, opened.elsewhere), location.pathname, (into, tab, tabs) => {
+            if (tab.repository === null) {
+                return new Laid(into, tab.owned.kind, opened.looks, server, root, drawing(tabs));
+            }
+            return project(tab.repository).then(
+                (their) => new Laid(into, tab.owned.kind, their.opened.looks, their.server, their.opened.root ?? root, drawing(tabs)),
+            );
+        });
         const keyed = (): Shell | null => {
             const shells = dashboard.shown()?.shells() ?? [];
             return shells.find((each) => each.view.hasFocus) ?? shells[0] ?? null;

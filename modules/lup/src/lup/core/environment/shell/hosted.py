@@ -24,12 +24,13 @@ import secrets
 import socket
 import webbrowser
 from datetime import timedelta
+from typing import override
 lazy from pathlib import Path
 
 from tenacity import AsyncRetrying, RetryCallState, retry_if_result, wait_exponential
 
 from lup.core.declaration.grammar import applied, set_fields
-from lup.core.doors.door import Accepted, Refused
+from lup.core.doors.door import Accepted, Refused, RefusedError
 from lup.core.doors.parties import Machine
 from lup.core.environment.declaration import Resolved, load, resolve
 from lup.core.environment.running.calling import Calling
@@ -45,12 +46,17 @@ lazy from lup.core.environment.doors import Running
 lazy from lup.core.environment.shell.server import (
     Dashboard,
     Keeping,
+    Others,
     Serving,
     described,
     serve,
 )
+lazy from lup.core.environment.shell.server import (
+    Served as Project,
+)
 lazy from lup.core.running.wire import Host
 lazy from lup.inbox.part import Inboxes
+lazy from lup.machine.projects import Listed, Statusing
 
 log = logging.getLogger(__name__)
 
@@ -154,6 +160,43 @@ async def built(
         serving.why = ""
 
 
+def machined(running: Running, calling: Path, home: str) -> Others:
+    """Return the projects the machine runs beside the home repository's `home`, as its dashboard serves them: listed by the machine, each one's views and commands carried through the operator's socket at `calling`, as a terminal's are."""
+
+    class Machined(Others):
+        @override
+        async def served(self) -> list[Project]:
+            """Return each project the machine runs but the home repository, with its plan's kinds, layouts and document; one whose plan can't be read is left out, the machine's log saying why.
+
+            Raise `RefusedError` where the machine can't say what it runs.
+            """
+            answer = await running.serve(
+                "projects_open", Statusing().model_dump(), Machine()
+            )
+            if not isinstance(answer, Accepted):
+                raise RefusedError(answer.rejection.reason)
+            listed = Listed.model_validate(answer.output)
+            found = [await of(each) for each in listed.repositories if each != home]
+            return [each for each in found if each is not None]
+
+    async def of(repository: str) -> Project | None:
+        """Return the project of `repository`, as its plan says it; none where the plan can't be read."""
+        through = Calling(socket=calling, repository=repository)
+        try:
+            plan = (await through.offered()).plan
+        except RefusedError as lost:
+            log.warning("the dashboard can't serve %s: %s", repository, lost)
+            return None
+        root = plan.document or Viewing.of(
+            Inboxes.parties, PartiesOf(repository=repository), module=Inbox.name
+        )
+        return Project(
+            repository=repository, answerer=through, looks=plan.looks, root=root
+        )
+
+    return Machined()
+
+
 async def started(
     host: Host, running: Running, calling: Path, machine: MachineLayout
 ) -> Served | None:
@@ -195,6 +238,7 @@ async def started(
         token=token_at(places.token()),
         serving=serving,
         repository=host.repository,
+        others=machined(running, calling, host.repository),
     )
     stopping = asyncio.Event()
     loop = asyncio.get_running_loop()
