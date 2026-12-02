@@ -11,22 +11,30 @@
 // changes, so a change in one section never lays out another, and finding a
 // node's place costs the depth of the tree.
 //
+// A file's change lays out the runs of its unchanged lines far from any change
+// as nodes of their own, of the shell's `lines` fold kind, each coming after the
+// file's own line before it as a comment does: the block's own lines, as a comment
+// quotes them, are its own and its runs' together (`ownHead`, `ownLines`).
+//
 // A view answered again is reconciled into the text as the fewest edits: what
 // keeps its key keeps its text, a node's own lines matched by what they say, so
 // a comment being written, the cursor in it, and the folds around a change keep
 // their place.
 
-import type { Block, Blocks, Viewing } from "../generated/read";
+import type { Block, Blocks, Mark, Viewing } from "../generated/read";
 
-/** What a node is: a view's answer, one of its blocks, or a comment the operator wrote under one of a block's lines. */
-export type Kind = "section" | Block["block"] | "comment";
+/**
+ * What a node is: a view's answer, one of its blocks, a comment the operator wrote under one of a block's lines, or a
+ * run of a file's unchanged lines, which folds.
+ */
+export type Kind = "section" | Block["block"] | "comment" | "lines";
 
 /** One node of the document: a section, or a block of one. */
 export interface Node {
     /** Unique in the document, and kept from one answer to the next: its section's key, then its block's id. */
     readonly key: string;
     readonly kind: Kind;
-    /** The block it lays out; none for a section. */
+    /** The block it lays out; none for a section, or a run of unchanged lines, which its file's block lays out. */
     readonly block: Block | null;
     /** For a section, the view it's the answer of. */
     readonly viewing: Viewing | null;
@@ -40,7 +48,10 @@ export interface Node {
     lines: number;
     /** Where each child starts, from where this node starts; none until asked again after a change. */
     starts: number[] | null;
-    /** For a comment, which of its parent's own lines it's written under, from 0; none for anything else. */
+    /**
+     * For a comment, which of its parent's own lines it's written under, from 0; for a run of a file's unchanged lines,
+     * which of its file's own lines it comes after; none for anything else.
+     */
     after: number | null;
 }
 
@@ -102,30 +113,98 @@ export function linesOf(text: string): string[] {
     return lines.at(-1) === "" ? lines.slice(0, -1) : lines;
 }
 
-/** One line of a file's change: how the change takes it, and its text. */
+/** One line of a file's change: how the change takes it, its text, and its number from 1 on each side it's on. */
 export interface Row {
     readonly change: "added" | "removed" | "same";
     readonly text: string;
+    readonly before: number | null;
+    readonly after: number | null;
 }
 
+/** Each change's rows, by its block, as they were worked out: matching a change's two sides costs a pass over both. */
+const rowed = new WeakMap<Block, readonly Row[]>();
+
 /** Say a change's lines as the page shows them: what the file becomes, each line it removes in place before those replacing it. */
-export function rowsOf(diff: Extract<Block, { block: "diff" }>): Row[] {
+export function rowsOf(diff: Extract<Block, { block: "diff" }>): readonly Row[] {
+    const known = rowed.get(diff);
+    if (known !== undefined) {
+        return known;
+    }
     const before = diff.before?.kind === "text" ? linesOf(diff.before.text) : [];
     const after = diff.after?.kind === "text" ? linesOf(diff.after.text) : [];
     const common = longestCommon(before, after);
     const rows: Row[] = [];
     let i = 0;
     let j = 0;
+    const removed = (): void => {
+        i += 1;
+        rows.push({ change: "removed", text: before[i - 1] ?? "", before: i, after: null });
+    };
+    const added = (): void => {
+        j += 1;
+        rows.push({ change: "added", text: after[j - 1] ?? "", before: null, after: j });
+    };
     for (const [a, b] of common) {
-        while (i < a) rows.push({ change: "removed", text: before[i++] ?? "" });
-        while (j < b) rows.push({ change: "added", text: after[j++] ?? "" });
-        rows.push({ change: "same", text: after[j] ?? "" });
+        while (i < a) removed();
+        while (j < b) added();
         i += 1;
         j += 1;
+        rows.push({ change: "same", text: after[j - 1] ?? "", before: i, after: j });
     }
-    while (i < before.length) rows.push({ change: "removed", text: before[i++] ?? "" });
-    while (j < after.length) rows.push({ change: "added", text: after[j++] ?? "" });
+    while (i < before.length) removed();
+    while (j < after.length) added();
+    rowed.set(diff, rows);
     return rows;
+}
+
+/** Return the mark of `marks` covering a line numbered so on each side, and whether it's the mark's first line; none where none covers it. */
+export function covering(marks: readonly Mark[], line: { readonly before: number | null; readonly after: number | null }): { mark: Mark; first: boolean } | null {
+    for (const mark of marks) {
+        const number = mark.side === "before" ? line.before : line.after;
+        if (number !== null && number >= mark.first && number <= (mark.last ?? mark.first)) {
+            return { mark, first: number === mark.first };
+        }
+    }
+    return null;
+}
+
+/** A run of a change's unchanged lines that folds: where it starts among the block's own lines, its header 0, and how many lines it holds. */
+interface Run {
+    readonly first: number;
+    readonly count: number;
+}
+
+/**
+ * Return the runs of `diff`'s unchanged lines that fold: those farther than its `context` from every line the change
+ * adds or removes or a mark covers, where `context` of them, and two at least, run together.
+ */
+function unchanged(diff: Extract<Block, { block: "diff" }>): Run[] {
+    const rows = rowsOf(diff);
+    const near = rows.map(() => false);
+    rows.forEach((row, at) => {
+        if (row.change !== "same" || covering(diff.marks, row) !== null) {
+            for (let each = Math.max(at - diff.context, 0); each <= Math.min(at + diff.context, rows.length - 1); each++) {
+                near[each] = true;
+            }
+        }
+    });
+    const runs: Run[] = [];
+    let start = 0;
+    while (start < rows.length) {
+        if (near[start] === true) {
+            start += 1;
+            continue;
+        }
+        let end = start;
+        while (end < rows.length && near[end] === false) {
+            end += 1;
+        }
+        if (end - start >= Math.max(diff.context, 2)) {
+            runs.push({ first: start + 1, count: end - start });
+        }
+        start = end;
+    }
+    return runs;
 }
 
 /** The pairs of lines two texts share, in order, as the longest common subsequence finds them. */
@@ -165,12 +244,46 @@ export function section(key: string, viewing: Viewing | null, blocks: Blocks): N
 }
 
 function blockNode(key: string, block: Block, parent: Node): Node {
-    const node = made(key, block.block, block, null, headOf(block));
+    const lines = headOf(block);
+    const runs = block.block === "diff" ? unchanged(block) : [];
+    const folded = new Set(runs.flatMap((run) => Array.from({ length: run.count }, (_, at) => run.first + at)));
+    const node = made(
+        key,
+        block.block,
+        block,
+        null,
+        lines.filter((_, at) => !folded.has(at)),
+    );
     node.parent = parent;
     if (block.block === "fold" && Array.isArray(block.content)) {
         node.children = block.content.map((child) => blockNode(`${key}/${child.id}`, child, node));
     }
+    let hidden = 0;
+    const keys = new Set<string>();
+    for (const run of runs) {
+        const held = lines.slice(run.first, run.first + run.count);
+        // Keyed by what it holds, so a run the change moves keeps its key, and whether it's open, while it holds the same.
+        let own = `${key}/lines:${digest(held.join("\n"))}`;
+        while (keys.has(own)) {
+            own = `${own}+`;
+        }
+        keys.add(own);
+        const child = made(own, "lines", null, null, held);
+        // The file's own line before it, counted among those its runs leave it.
+        child.after = run.first - 1 - hidden;
+        hidden += run.count;
+        node.children.push(sized(child));
+    }
     return sized(node);
+}
+
+/** Return a short digest of `text`, as FNV-1a's 32 bits in base 36: a key made of what a node holds. */
+function digest(text: string): string {
+    let hash = 0x811c9dc5;
+    for (let at = 0; at < text.length; at++) {
+        hash = Math.imul(hash ^ text.charCodeAt(at), 0x01000193) >>> 0;
+    }
+    return hash.toString(36);
 }
 
 function made(key: string, kind: Kind, block: Block | null, viewing: Viewing | null, head: string[]): Node {
@@ -187,7 +300,10 @@ export function comment(key: string, text: string, after: number): Node {
 /** One part of a node's text, in the order it's shown: one of its own lines, or a child's text. */
 type Unit = { readonly line: string } | { readonly child: Node };
 
-/** Return the parts of `node`'s text, in order: each of its own lines followed by the comments written under it, then its other children. */
+/**
+ * Return the parts of `node`'s text, in order: each of its own lines followed by the comments written under it and the
+ * run of unchanged lines after it, then its other children.
+ */
 function unitsOf(node: Node): Unit[] {
     const last = node.head.length - 1;
     const under = new Map<number, Node[]>();
@@ -212,6 +328,15 @@ function unitsOf(node: Node): Unit[] {
     return units;
 }
 
+/**
+ * Return the parts of `node`'s text as `unitsOf` does, each run of unchanged lines' in its place: a run is how its
+ * file's lines fold, its text theirs, so reconciling two layouts of a file matches its lines and comments whichever
+ * runs hold them.
+ */
+function flatUnitsOf(node: Node): Unit[] {
+    return unitsOf(node).flatMap((unit) => ("child" in unit && unit.child.kind === "lines" ? flatUnitsOf(unit.child) : [unit]));
+}
+
 /** Say how many lines a part of a node's text holds. */
 function linesIn(unit: Unit): number {
     return "line" in unit ? 1 : unit.child.lines;
@@ -222,9 +347,12 @@ function sizeOf(unit: Unit): number {
     return "line" in unit ? unit.line.length : unit.child.size;
 }
 
-/** Put `node`'s comments first, in the order of the lines they're under, as its text shows its children. */
+/**
+ * Put `node`'s comments and runs of unchanged lines first, in the order of the lines they come after, a line's comments
+ * before the run after it, as its text shows its children.
+ */
 function ordered(node: Node): void {
-    const rank = (child: Node): number => child.after ?? Number.POSITIVE_INFINITY;
+    const rank = (child: Node): number => (child.after ?? Number.POSITIVE_INFINITY) + (child.kind === "lines" ? 0.5 : 0);
     if (node.children.every((child, at) => at === 0 || rank(node.children[at - 1] ?? child) <= rank(child))) {
         return;
     }
@@ -309,16 +437,26 @@ export interface Placed {
     readonly to: number;
 }
 
-/** Return where each of `node`'s own lines is in the document, in order, the comments under them skipped. */
+/**
+ * Return where each of `node`'s block's own lines is in the document, in order, the comments under them skipped: a
+ * file's runs of unchanged lines among them, as `ownHead` says them.
+ */
 export function ownLines(node: Node): Placed[] {
+    return placedFrom(node, offsetOf(node));
+}
+
+/** Return where each of `node`'s own lines and its runs' is, `node` starting at `from`. */
+function placedFrom(node: Node, from: number): Placed[] {
     const placed: Placed[] = [];
-    let offset = offsetOf(node);
+    let offset = from;
     let any = false;
     for (const unit of unitsOf(node)) {
         const count = linesIn(unit);
         const start = any && count > 0 ? offset + 1 : offset;
         if ("line" in unit) {
             placed.push({ from: start, to: start + unit.line.length });
+        } else if (unit.child.kind === "lines") {
+            placed.push(...placedFrom(unit.child, start));
         }
         if (count > 0) {
             offset = start + sizeOf(unit);
@@ -326,6 +464,52 @@ export function ownLines(node: Node): Placed[] {
         }
     }
     return placed;
+}
+
+/** One of a block's own lines, as a comment quotes it: the node whose own line it is, the block's or one of its runs', and which. */
+export interface Seat {
+    readonly holder: Node;
+    readonly at: number;
+}
+
+/** Return each of `node`'s block's own lines, in order, as the node holding it says it: its own, and its runs' of unchanged lines. */
+export function seatsOf(node: Node): Seat[] {
+    const seats: Seat[] = [];
+    let own = 0;
+    for (const unit of unitsOf(node)) {
+        if ("line" in unit) {
+            seats.push({ holder: node, at: own });
+            own += 1;
+        } else if (unit.child.kind === "lines") {
+            seats.push(...seatsOf(unit.child));
+        }
+    }
+    return seats;
+}
+
+/** Return the lines of `node`'s block as a comment on it quotes them: its own, and its runs' of unchanged lines, in order. */
+export function ownHead(node: Node): string[] {
+    return seatsOf(node).map((seat) => seat.holder.head[seat.at] ?? "");
+}
+
+/** Return the block a comment is written under: its parent, or, where a run of a file's unchanged lines holds it, the file. */
+export function commented(node: Node): Node | null {
+    let at = node.parent;
+    while (at !== null && at.kind === "lines") {
+        at = at.parent;
+    }
+    return at;
+}
+
+/** Return which of its block's own lines (`ownHead`) the comment `node` is under; none where it's no comment laid out. */
+export function lineUnder(node: Node): number | null {
+    const block = commented(node);
+    const holder = node.parent;
+    if (block === null || holder === null || node.after === null) {
+        return null;
+    }
+    const found = seatsOf(block).findIndex((seat) => seat.holder === holder && seat.at === Math.min(node.after ?? 0, holder.head.length - 1));
+    return found === -1 ? null : found;
 }
 
 /** Return the innermost node holding `position`, from `root` down. */
@@ -382,8 +566,11 @@ export function opening(node: Node): Viewing | null {
     return { ...content, module };
 }
 
-/** Return the fold kind a node folds as, where it folds: a fold's own, a file's `file`; none for a node that doesn't. */
+/** Return the fold kind a node folds as, where it folds: a fold's own, a file's `file`, a run of its unchanged lines' `lines`; none for a node that doesn't. */
 export function foldKind(node: Node): string | null {
+    if (node.kind === "lines") {
+        return "lines";
+    }
     switch (node.block?.block) {
         case "fold":
             return node.block.kind;
@@ -395,17 +582,22 @@ export function foldKind(node: Node): string | null {
     }
 }
 
-/** Return how deep `node` sits: how many folds hold it, the root's own section not counted. */
+/** Return how deep `node` sits: how many folds hold it, the root's own section not counted, nor a run of unchanged lines. */
 export function depthOf(node: Node): number {
     let depth = 0;
     let at = node.parent;
     while (at !== null && at.parent !== null) {
-        if (foldKind(at) !== null) {
+        if (foldKind(at) !== null && at.kind !== "lines") {
             depth += 1;
         }
         at = at.parent;
     }
     return depth;
+}
+
+/** Return how far `node`'s own lines are set in: as deep as it sits, a run of unchanged lines level with its file's other lines. */
+export function indentOf(node: Node): number {
+    return node.kind === "lines" && node.parent !== null ? depthOf(node.parent) : depthOf(node);
 }
 
 /** Return where `node`'s content is hidden as it folds, from `start`, where it starts; none where it doesn't fold, or holds nothing under its first line. */
@@ -490,8 +682,8 @@ export function reconciled(old: Node, fresh: Node, start: number): Change[] {
     if (old === fresh) {
         return [];
     }
-    const before = unitsOf(old).filter((unit) => linesIn(unit) > 0);
-    const after = unitsOf(fresh).filter((unit) => linesIn(unit) > 0);
+    const before = flatUnitsOf(old).filter((unit) => linesIn(unit) > 0);
+    const after = flatUnitsOf(fresh).filter((unit) => linesIn(unit) > 0);
     // Each part followed by a newline, so a run of parts is replaced by another as one change; the newline after the
     // last is the text's end, put right below.
     const starts: number[] = [];
@@ -626,16 +818,18 @@ export class Document {
     }
 
     /**
-     * Write `written`, a comment, under the line `written.after` of the block keyed `block`'s own lines, after the
-     * comments already under it, and return the change to the text.
+     * Write `written`, a comment, under the line `written.after` of the block keyed `block`'s own lines (`ownHead`),
+     * after the comments already under it, and return the change to the text.
      */
     remark(block: string, written: Node): Change[] {
         const node = this.#byKey.get(block);
-        if (node === undefined || node.head.length === 0) {
+        const seats = node === undefined ? [] : seatsOf(node);
+        const seat = seats[Math.min(Math.max(written.after ?? 0, 0), seats.length - 1)];
+        if (node === undefined || seat === undefined) {
             throw new Error(`the document holds no block \`${block}\` with lines to comment under`);
         }
-        written.after = Math.min(written.after ?? 0, node.head.length - 1);
-        return this.#adopt(node, [...node.children, written]);
+        written.after = seat.at;
+        return this.#adopt(seat.holder, [...seat.holder.children, written]);
     }
 
     /** Take the comment keyed `key` out of the document, and return the change to the text. */
@@ -692,20 +886,38 @@ export class Document {
     #carry(node: Node): void {
         const old = this.#byKey.get(node.key);
         // Copies, each under the line it moved to: the old document's own are still laid out where they were, for the
-        // changes to be worked out from.
-        const comments = (old?.children ?? [])
-            .filter((child) => child.kind === "comment")
-            .map((each) => comment(each.key, each.head.join("\n"), moved(old?.head ?? [], node.head, each.after ?? 0)));
+        // changes to be worked out from. A file's lines are its own and its runs' together, so a comment moves with
+        // its line into a run of unchanged lines or out of one.
+        const before = old === undefined ? [] : ownHead(old);
+        const after = ownHead(node);
+        const comments = (old === undefined ? [] : every(old))
+            .filter((each) => each.kind === "comment" && commented(each) === old)
+            .map((each) => ({ each, line: moved(before, after, lineUnder(each) ?? 0) }));
         const reads = opening(node);
         const mounted = old === undefined ? null : mountedOf(old);
         if (reads !== null && mounted?.viewing !== undefined && mounted.viewing !== null && viewKey(mounted.viewing) === viewKey(reads)) {
             node.children = [mounted];
         } else {
             for (const child of node.children) {
-                this.#carry(child);
+                if (child.kind !== "lines") {
+                    this.#carry(child);
+                }
             }
         }
-        node.children = [...comments, ...node.children];
+        const seats = seatsOf(node);
+        const holders = new Set<Node>();
+        for (const { each, line } of comments.toReversed()) {
+            const seat = seats[Math.min(line, seats.length - 1)];
+            if (seat !== undefined) {
+                seat.holder.children = [comment(each.key, each.head.join("\n"), seat.at), ...seat.holder.children];
+                holders.add(seat.holder);
+            }
+        }
+        for (const holder of holders) {
+            if (holder !== node) {
+                sized(holder);
+            }
+        }
         sized(node);
     }
 
