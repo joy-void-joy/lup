@@ -12,6 +12,7 @@ first program, hooks and tool server run from; and the room's directory of
 sockets, the machine's and its holder's (`README.md` here).
 """
 
+import asyncio
 import shlex
 import shutil
 import sys
@@ -22,8 +23,10 @@ from typing import Literal, override
 from pydantic import Field
 
 import lup
+from lup.core.command_line.filled import Repository
+from lup.core.declaration.profiles import DirectoryName
 from lup.core.doors.door import RefusedError
-from lup.core.doors.parties import Machine
+from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.parts import Data, Finished, Part, Program
 from lup.core.programs.git.answers import line
 from lup.core.programs.git.running import Git, unconfigured
@@ -35,8 +38,15 @@ from lup.core.running.wire import Start
 from lup.core.runtimes.known import known, named
 from lup.core.runtimes.runtime import Begin, Bridge, Fetched, Got, Placed, Runtime
 from lup.core.types import Model
+from lup.machine.approvals import Asking
 from lup.machine.carrying import Carrying, Naming
 from lup.machine.containers import Bind, Containers, Image, Named, Once, Spec, imported
+from lup.machine.projects import Projects
+from lup.machine.rooms.caches import (
+    CacheEmptied,
+    CachesSized,
+    RoomsKept,
+)
 from lup.machine.rooms.environments import environment
 from lup.machine.rooms.environments import launcher as placing
 from lup.machine.rooms.hiding import Found, Search, hidden
@@ -111,6 +121,19 @@ class Unattended(Model):
     keyed on."""
     env: dict[str, str] = {}
     """Its variables beyond a room's own."""
+
+
+class CachesOf(Model):
+    """A project, whose rooms' caches are listed: the one typed in, unless named."""
+
+    repository: Repository
+
+
+class CacheNamed(Model):
+    """One of a project's rooms' caches, by its name, as its module declares it."""
+
+    repository: Repository
+    name: DirectoryName
 
 
 class WorktreeFor(Model):
@@ -296,7 +319,7 @@ class Curled(Model, Got):
             raise OSError(message)
 
 
-class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
+class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers, Projects]):
     """The machine's part making each session's room: its image, its CLIs, its files and homes, and the container it runs in."""
 
     sessions: Data
@@ -607,6 +630,53 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
         """Stop a session's room: its runtime made to end, where it hasn't."""
         del by
         await Containers.stopped(named)
+
+    @lup.command
+    async def caches(self, of: CachesOf, by: Operator) -> CachesSized:
+        """List what a project's rooms keep, and what each holds.
+
+        uv's cache and the sessions' environments, then each cache its modules
+        declare, each with what it takes on disk, read without following a
+        link a room left. `lup machine empty-cache` empties one.
+        """
+        del by
+        kept = await self.kept(of.repository)
+        return await asyncio.to_thread(kept.sized, of.repository)
+
+    @lup.service
+    async def emptied(self, named: CacheNamed, by: Machine) -> CacheEmptied:
+        """Empty one of a project's rooms' caches, never following a link a room left.
+
+        Raise `RefusedError` where its rooms keep no cache so named, or a room
+        left something other than a directory in its place.
+        """
+        del by
+        kept = await self.kept(named.repository)
+        size = await asyncio.to_thread(kept.size, "caches", named.name)
+        try:
+            await asyncio.to_thread(kept.emptied, named.name)
+        except FileNotFoundError as missing:
+            message = f"{named.repository}'s rooms keep no cache `{named.name}`"
+            raise RefusedError(message, about=[named.name]) from missing
+        except OSError as wrong:
+            message = (
+                f"{named.repository}'s cache `{named.name}` isn't a directory, "
+                f"which lup empties: {wrong}"
+            )
+            raise RefusedError(message, about=[named.name]) from wrong
+        return CacheEmptied(
+            repository=named.repository,
+            name=named.name,
+            megabytes=size / 1_000_000,
+        )
+
+    async def kept(self, repository: str) -> RoomsKept:
+        """Return the directory the rooms of the project registered as `repository` keep what they share in.
+
+        Raise `RefusedError` where no project is registered so.
+        """
+        opening = await Projects.registered(Asking(project=repository))
+        return RoomsKept(directory=self.rooms.path / digest(opening.common))
 
     async def identified(self, common: Path, file: Path) -> None:
         """Add to a room's git configuration `file` who commits: `user.name` and `user.email` as the operator's own git reads them in the repository whose common git directory is `common`, its `config` first, then theirs, `includeIf` among it; each left out where neither sets it.
