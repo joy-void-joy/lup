@@ -24,6 +24,14 @@ among what a call changed (`Review.hidden`). Space d on a file marks it
 reviewed at the version shown (`Following.reviewed`), the version's text kept
 with the mark; standing there it's settled, and written again it shows only
 what changed since.
+
+**A file says why it's open and what it's for** (`lup.review.reading`): its
+header says what its change is flagged for, a new file, a public name added or
+removed, an added `ignore`, each such line marked with what it triggered, then
+the summary of its package's docstring and of its own. A flag points the
+operator's eye and asks nothing on its own, since every landing is reviewed
+whole; it's read from the change since their mark, so what they've marked is
+never flagged again.
 """
 
 from lup.core.doors.parties import Agent
