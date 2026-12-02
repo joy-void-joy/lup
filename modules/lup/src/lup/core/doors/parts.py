@@ -2,15 +2,21 @@
 
 A part is made once where it runs, as its container starts, so it may keep what
 it holds between calls: a connection, a cache, a count. What must outlast it,
-or be read by others, it keeps in the core's store.
+or be read by others, it keeps in the core's store, through its door
+(`lup.store`), or, holding the store's database (a field typed `Database`), on
+it directly, in the store's own process.
 
-Where it runs follows from what it holds. A part holding nothing runs in its
-project's container. One holding a secret (a field typed `Secret`), what the
-operator's machine lends it (the project's `GitDirectory`, their `SshAgent`,
-their `GitHubLogin`), the operator's machine itself (`machine=True`) or anything
-else only approved code may hold (`approved=True`) runs in a container of its
-own, from a commit the operator approved, with what it holds alone, or on the
-machine.
+Where it runs follows from what it holds. A part holding nothing runs in each
+session's own room, from the worktree's own code, acting for that session's
+agent alone. One that's the project's own (`project=True`), one for the project,
+serving the operator and every session, runs in its project's container, from
+the commit the operator approved. One holding a secret (a field typed `Secret`),
+what the operator's machine lends it (the project's `GitDirectory`, their
+`SshAgent`, their `GitHubLogin`), the operator's machine itself (`machine=True`)
+or anything else only approved code may hold (`approved=True`) runs in a
+container of its own, from a commit the operator approved, with what it holds
+alone, or on the machine. Every part holding the store's database runs in one,
+the store's, one for the machine, sharing the database there.
 """
 
 from abc import ABC, abstractmethod
@@ -24,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from lup.core.declaration.errors import ProjectError
 from lup.core.declaration.grammar import Named, Selection
-from lup.core.doors.door import DoorError, Method, RefusedError
+from lup.core.doors.door import DoorError, Method, RefusedError, served
 from lup.core.types import Model, MutableModel
 lazy from lup.core.declaration.module import Module
 
@@ -72,6 +78,17 @@ class Data(Model):
 
     path: Path
     """The directory: it's there, and the part's alone to write."""
+
+
+class Stored:
+    """What the store's database derives from, so a part's field typed as it is read for here without importing the database, which loads SQLAlchemy and which `import lup` leaves out.
+
+    A field typed `Database` (`lup.core.store.Database`), given where the part
+    runs, is the store's database itself, every repository's records: the part
+    runs in the store's own process, one for the machine, from approved code,
+    with every other part holding it, so each reads and writes it directly, in
+    one transaction where it needs, rather than through the store's door.
+    """
 
 
 class Runtime(Model):
@@ -363,6 +380,9 @@ class Given(Model, arbitrary_types_allowed=True):
     ssh: SshAgent | None = None
     """The operator's SSH agent, which each field typed `SshAgent` holds; none
     where nothing gives it."""
+    database: Stored | None = None
+    """The store's database, which each field typed `Database` holds; none
+    where nothing gives it."""
 
 
 class Holds(Model):
@@ -377,11 +397,22 @@ class Holds(Model):
     holds the operator's acts."""
     shared: bool = False
     """Whether it's one for the whole machine, serving every project, as the
-    store is: run once, from the home repository's approved code."""
+    store is: run once, from the home repository's approved code. One holding
+    the store's database is."""
+    store: bool = False
+    """Whether it holds the store's database: a field typed `Database`, which
+    runs it in the store's own process, with every other part holding it."""
+    project: bool = False
+    """Whether it's the project's own, one for the project, serving the
+    operator and every session: run in the project's container, from the
+    commit the operator approved."""
     room: bool = False
     """Whether it runs in each session's own room, made from the worktree's
-    own code, so it sees the worktree as it stands: it holds nothing, the room
-    being the wall already."""
+    own code, so it sees the worktree as it stands: it holds nothing and isn't
+    the project's own, the room being the wall already. Written where the part
+    is planned, so a plan says where each part runs as the lup that made it
+    meant: one made before parts ran in rooms by default says `False`, its
+    parts holding nothing running in the project's container."""
     git: bool = False
     """Whether it holds the project's git directory: a field typed
     `GitDirectory`."""
@@ -401,6 +432,7 @@ class Holds(Model):
             self.machine
             or self.approved
             or self.shared
+            or self.store
             or self.git
             or self.ssh
             or bool(self.github)
@@ -417,11 +449,14 @@ class Part(MutableModel, arbitrary_types_allowed=True):
     operator's, the project's `GitDirectory`, their `SshAgent` and their
     `GitHubLogin`. What it holds says where it runs (`holds`).
 
-    It says in its header what it holds beyond its fields:
-    `class Notices(Part, machine=True)` runs on the operator's machine,
-    `class Store(Part, approved=True)` holds what only approved code may.
-    `class Findings(Part, room=True)` holds nothing and runs in each session's
-    own room, from the worktree's own code.
+    A part holding nothing runs in each session's own room, from the
+    worktree's own code, for that session's agent alone. It says in its header
+    what it holds beyond its fields, and the parts whose services it calls:
+    `class Papers(Part, project=True)` is the project's own, one for the
+    project, in its container, from approved code;
+    `class Notices(Part, machine=True)` runs on the operator's machine;
+    `class Store(Part, approved=True)` holds what only approved code may;
+    `class Writing(Part, calls=[Papers])` calls `Papers`' services.
     """
 
     machine: ClassVar[bool] = False
@@ -431,8 +466,14 @@ class Part(MutableModel, arbitrary_types_allowed=True):
     shared: ClassVar[bool] = False
     """Whether it's one for the whole machine, serving every project: its
     header's word."""
-    room: ClassVar[bool] = False
-    """Whether it runs in each session's own room: its header's word."""
+    project: ClassVar[bool] = False
+    """Whether it's the project's own, one for the project, run in its
+    container from approved code rather than in each session's room: its
+    header's word."""
+    calls: ClassVar[list[type[Part]]] = []
+    """The parts whose services its code calls: its header's word, which
+    resolving a declaration holds to parts it serves, or the machine runs,
+    and a call to any other part's service is refused against."""
 
     def __init_subclass__(
         cls,
@@ -440,10 +481,11 @@ class Part(MutableModel, arbitrary_types_allowed=True):
         machine: bool | None = None,
         approved: bool | None = None,
         shared: bool | None = None,
-        room: bool | None = None,
+        project: bool | None = None,
+        calls: list[type[Part]] | None = None,
         **kwargs: Unpack[ConfigDict],
     ) -> None:
-        """Keep what the class's header says it holds, a subclass keeping its base's where it says nothing."""
+        """Keep what the class's header says it holds and calls, a subclass keeping its base's where it says nothing."""
         super().__init_subclass__(**kwargs)
         if machine is not None:
             cls.machine = machine
@@ -451,8 +493,10 @@ class Part(MutableModel, arbitrary_types_allowed=True):
             cls.approved = approved
         if shared is not None:
             cls.shared = shared
-        if room is not None:
-            cls.room = room
+        if project is not None:
+            cls.project = project
+        if calls is not None:
+            cls.calls = list(calls)
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: object) -> None:
@@ -474,6 +518,7 @@ class Part(MutableModel, arbitrary_types_allowed=True):
             for field, info in cls.model_fields.items()
             if field != "module"
             and info.is_required()
+            and field not in cls.stores()
             and info.annotation
             not in (
                 Secret,
@@ -495,17 +540,36 @@ class Part(MutableModel, arbitrary_types_allowed=True):
 
     @classmethod
     def holds(cls) -> Holds:
-        """Return what the class holds: its secrets, what it holds of the operator's, and what its header says."""
-        return Holds(
+        """Return what the class holds: its secrets, what it holds of the operator's, the store's database, what its header says, and so whether it runs in each session's room, holding none of it."""
+        store = bool(cls.stores())
+        holds = Holds(
             secrets=cls.fields_typed(Secret),
             machine=cls.machine,
             approved=cls.approved,
-            shared=cls.shared,
-            room=cls.room,
+            shared=cls.shared or store,
+            store=store,
+            project=cls.project,
             git=bool(cls.fields_typed(GitDirectory)),
             ssh=bool(cls.fields_typed(SshAgent)),
             github=cls.fields_typed(GitHubLogin),
         )
+        return holds.model_copy(
+            update={"room": not holds.anything() and not holds.project}
+        )
+
+    @classmethod
+    def reaches(cls, method: Method) -> bool:
+        """Say whether the class's code may call `method`, a service: it's one of its own, or of a part its header says it calls, or of a class either derives from."""
+        return any(method in served(each).values() for each in [cls, *cls.calls])
+
+    @classmethod
+    def stores(cls) -> list[str]:
+        """Return the names of the class's fields holding the store's database, typed `Database`, in the order it declares them."""
+        return [
+            field
+            for field, info in cls.model_fields.items()
+            if isinstance(info.annotation, type) and issubclass(info.annotation, Stored)
+        ]
 
     @classmethod
     def fields_typed(cls, kind: type[Model]) -> list[str]:
@@ -530,6 +594,12 @@ class Part(MutableModel, arbitrary_types_allowed=True):
             message = (
                 f"`{cls.__name__}` holds the project's git directory, and nothing "
                 "gives it one"
+            )
+            raise ProjectError(message, about=[cls.__name__])
+        if holds.store and given.database is None:
+            message = (
+                f"`{cls.__name__}` holds the store's database, and nothing gives "
+                "it: only the store's own process does"
             )
             raise ProjectError(message, about=[cls.__name__])
         if holds.ssh and given.ssh is None:
@@ -566,7 +636,7 @@ class Part(MutableModel, arbitrary_types_allowed=True):
                 "which nothing stored: the operator stores each under its name"
             )
             raise ProjectError(message, about=[cls.__name__])
-        fields: dict[str, Model | Module] = {
+        fields: dict[str, Model | Module | Stored] = {
             name: Secret(value=secrets[name]) for name in holds.secrets
         }
         for name in holds.github:
@@ -579,6 +649,9 @@ class Part(MutableModel, arbitrary_types_allowed=True):
         for name in cls.fields_typed(SshAgent):
             if given.ssh is not None:
                 fields[name] = given.ssh
+        for name in cls.stores():
+            if given.database is not None:
+                fields[name] = given.database
         for name in kept:
             if data is not None:
                 directory = data / name

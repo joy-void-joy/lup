@@ -72,7 +72,7 @@ class Announced(Done):
     line: ClassVar[str] = "announced"
 
 
-class Announcing(Part):
+class Announcing(Part, project=True):
     """What the operator runs of the chat."""
 
     @lup.command

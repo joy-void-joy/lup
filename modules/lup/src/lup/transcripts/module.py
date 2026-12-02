@@ -34,7 +34,7 @@ from lup.transcripts.views import (
 )
 
 
-class Transcribing(Part, shared=True):
+class Transcribing(Part, shared=True, calls=[Inboxes]):
     """The index of every conversation on the machine, every project's, on both runtimes, with what the operator said through lup: caught up before each answer with what was added since, the first time with everything."""
 
     module: Transcripts
