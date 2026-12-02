@@ -13,7 +13,7 @@ Each module's doc is in its directory:
 - `modules/lup/src/lup/core/doors/README.md`: the doors a module's methods are reached through, who may call them, and a module's parts, made once where they run.
 - `modules/lup/src/lup/core/testing/README.md`: promises, what a module promises and how the gate checks it, and the harness a promise reaches lup through.
 - `lup docs programs`: running programs, lup's one runner of them, and why its promises start real ones.
-- `modules/lup/src/lup/core/programs/git/README.md`: git's companion, where every module asks git, how git is run, and what a store a room writes is read as.
+- `lup docs programs.git`: git's companion, where every module asks git, how git is run, and what a store a room writes is read as.
 - `modules/lup/src/lup/core/running/README.md`: running a project's modules: the plan the program on the operator's machine reads, what crosses between it and a container, and the program a container runs.
 - `modules/lup/src/lup/core/told/README.md`: guidance, each module's sections of what a session is told at its start, the door they're written behind, rendering them, and the room they may take.
 - `modules/lup/src/lup/core/shell/README.md`: the shell, the view door, the blocks a view answers and the kinds a module declares for them.
