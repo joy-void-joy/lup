@@ -1,8 +1,7 @@
 """The grammar every kind of a declaration is written in: a selection, recorded.
 
 A selection is where a kind's entries start from and the operations changing
-them, kept as they were written (`README.md` here, *One grammar for every
-kind*):
+them, kept as they were written:
 - `Kind()` starts from the value below: what an earlier layer gave, or the
   module's own default where nothing is below;
 - `Kind.default()`, `Kind.all()`, `Kind.only(…)` and `Kind.of(…)` start over;
@@ -70,8 +69,7 @@ def applied[M: Model](layer: M, below: M, fields: list[str]) -> M:
 
     A field holding a selection or a `Layer` composes over below's, as a layer
     itself; any other takes below's place. Every other field stays as below has
-    it (`README.md` here, *The verbs on modules*). Modules and `Layer`s
-    layer this way, by the fields they set.
+    it. Modules and `Layer`s layer this way, by the fields they set.
     """
     update = {
         field: value.over(getattr(below, field))
