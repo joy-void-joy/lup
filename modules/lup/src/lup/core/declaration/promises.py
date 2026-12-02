@@ -2,7 +2,7 @@
 
 Each is checked through the harness, as lup's start loads and resolves a
 declaration, over example modules defined here and declarations the harness
-generates (`README.md` here, *Promises*).
+generates.
 """
 
 from functools import reduce

@@ -1,7 +1,7 @@
 """`Withholding`: the machine's part holding the list of what never leaves under the operator's name, which checks what's about to leave and says where it found something, never what.
 
 The list is built on the operator's machine, for each project, and never
-leaves it, not even for `Private`'s own part (`README.md` here):
+leaves it, not even for `Private`'s own part:
 - **what lup finds:** the operator's home path, their user name, the machine's
   name, each host of the project's remotes that their ssh configuration
   resolves to another name (an alias), and the project's own path, each also

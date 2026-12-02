@@ -5,7 +5,7 @@ a colon. What follows is parsed as one Python expression, so a directive is a
 call: `ignore`, `defer` or `note`, and anything else a note as written. An
 `ignore` or a `defer` the grammar refuses, or a call of another name passing
 what only those take, is `Malformed`, never dropped, so it can't sit there
-doing nothing unseen (`README.md` here, *`# lup:` comments*).
+doing nothing unseen.
 """
 
 import ast

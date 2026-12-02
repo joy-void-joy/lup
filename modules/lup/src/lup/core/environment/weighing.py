@@ -8,7 +8,7 @@ named with the chain of imports from the declaration to it, so it's imported
 where it's used instead (`lazy from`). A module counts by where its file is,
 never by its name: a heavy one is among the files of an installed distribution
 lup's core doesn't need, its extras left out, and outside the worktree
-(`lup/gate/README.md`, *Steps*).
+(the gate's `declaration` step, `lup.gate.module.DECLARATION`).
 """
 
 import asyncio

@@ -5,7 +5,7 @@ read or run in another's place (`Git.options`), and variables that keep it from
 reading grafts or fetching what a partial clone left out (`Git.variables`), so
 no caller can forget them. A run through a part's program (`through`) is one a
 promise stands in; one without runs git through `lup.core.programs`, for lup's own
-code outside any part (`README.md` here, *How git is run*).
+code outside any part.
 """
 
 import os
@@ -41,7 +41,11 @@ class Git(Model):
     limit: timedelta = timedelta(seconds=30)
     """The longest a run reading or writing a few refs or objects may take,
     hundreds of times what one does: past it, git is killed, since git
-    reading a ref a room made a FIFO waits for good."""
+    reading a ref a room made a FIFO waits for good. With a room's
+    `packed-refs` a FIFO nothing writes, git 2.55.0's `for-each-ref`,
+    `rev-parse` and `status` each waited in `open` until killed (2026-11-10;
+    the second lup's `docs/field-notes.md`, *Host-side git in a repository
+    the room writes*)."""
     whole: timedelta = timedelta(minutes=10)
     """The longest a run reading every file of a worktree may take, as `git
     add --all` hashing each it hasn't yet."""
@@ -65,7 +69,13 @@ class Git(Model):
     commit-graph ignored, which a room writes and git reads a commit's parents
     and tree from before the commit's own bytes; the hint a graft file named
     gives left out; `core.fsmonitor` and hooks, which run a program a
-    repository's files name, turned off; paths printed as they are."""
+    repository's files name, turned off; paths printed as they are.
+
+    With a commit-graph a room rewrote, git 2.56.0's `merge-base` and `log`
+    read the parent it named rather than the commit's own (2026-10-21), and
+    git 2.55.0's `diff` the tree it named (2026-11-06), until
+    `core.commitGraph=false` (the second lup's `docs/field-notes.md`, *What
+    git reads a commit's parents from*)."""
     variables: dict[str, str] = {
         "GIT_GRAFT_FILE": os.devnull,
         "GIT_NO_LAZY_FETCH": "1",
@@ -74,7 +84,12 @@ class Git(Model):
     """The variables every run is given: grafts read from an empty file,
     rather than the `info/grafts` a room writes; nothing fetched for an object
     a partial clone left out, so a read never reaches the network; and no
-    prompt on the terminal for a password, which would wait for good."""
+    prompt on the terminal for a password, which would wait for good.
+
+    git 2.56.0 still read `info/grafts`, `--no-replace-objects` or not, and
+    `GIT_GRAFT_FILE` naming an empty file turned it off, printing the hint
+    `advice.graftFileDeprecated=false` silences (2026-10-21; the second lup's
+    `docs/field-notes.md`, *What git reads a commit's parents from*)."""
     unfound: int = 127
     """The status `env` ends with where the program it's asked to run isn't
     there."""

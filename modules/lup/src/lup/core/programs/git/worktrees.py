@@ -4,7 +4,11 @@ For code acting on the worktree it's typed in, the gate's files, the code rules'
 or a command's own: git finds the repository through the worktree's `.git`, as
 the agent's own git does, reading the operator's configuration, so what it says
 of the files is what their `git add` or `git commit` would. The machine reading
-a repository a room writes pins git to it instead (`Store`).
+a repository a room writes pins git to it instead (`Store`): found from a
+worktree, git 2.55.0's `rev-parse --git-common-dir` followed the worktree's
+`.git` and its entry's `commondir`, which a room writes, wherever they named
+(2026-11-09; the second lup's `docs/field-notes.md`, *Host-side git in a
+repository the room writes*).
 """
 
 import shutil

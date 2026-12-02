@@ -37,16 +37,7 @@ class Actions(Named[str]):
 
 
 class GitHub(Module):
-    """Acting on GitHub with your login, within limits.
-
-    The tools sessions act on GitHub through, with the operator's own login, within what
-    the declaration allows.
-
-    Each project's is one part, in a container of its own, holding the
-    operator's GitHub login alone (`Forge`). It writes to the project's own
-    repository on GitHub alone, named by its remote, and reads any the
-    operator's login can.
-    """
+    """Acting on GitHub with your login, within limits."""
 
     name = "github"
     known: ClassVar[list[str]] = list(get_args(Action.__value__))

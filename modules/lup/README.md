@@ -6,7 +6,7 @@ Every module lup ships, in one distribution, `lup-agents`, imported as `lup`: th
 
 **Every module is the directory named after it,** its `name` with each `-` a `_`: `lup/core/`, `lup/machine/`, `lup/code_rules/`. Everything that serves that module alone is in it, so a module is one directory to read, to skip, or to move:
 - its library side at its top, what code calling agents imports, with its `Module` in `module.py`;
-- its submodules and parts, each a directory nested in it (`lup/machine/sessions/`), each with its own `README.md`;
+- its submodules and parts, each a directory nested in it (`lup/machine/sessions/`), each saying what it's for in its `__init__.py`'s docstring, which its page opens with (`lup docs machine.sessions`);
 - its promises, in each directory's `promises.py`;
 - its environment side, `environment/` (or `environment.py`), what runs its parts and its programs, which its library side never imports;
 - its TypeScript, each project of it a directory of its own with its `package.json`: its page side, `page/` (the dashboard is the core's, `lup/core/page/`), and any program it builds and runs, named after what it is (`lup/code_rules/engine/`).
@@ -25,14 +25,14 @@ lup declares itself as any project does, in `lup_declaration.py` at the reposito
 
 ## Modules
 
-- **The core** (`lup/core/`, `Core`), which every project holds and can't drop: the declaration and its grammar, the doors, running a project's parts, promises, programs, guidance, the shell and the dashboard's page, the command line, setting a repository up, the machine's lifecycle at the terminal, the store, the runtimes, and publishing. `README.md` there.
+- **The core** (`lup/core/`, `Core`), which every project holds and can't drop: the declaration and its grammar, the doors, running a project's parts, promises, programs, guidance, the shell and the dashboard's page, the command line, setting a repository up, the machine's lifecycle at the terminal, the store, the runtimes, and publishing. `lup docs core`.
 - **The inbox** (`lup/inbox/`, `Inbox`, typed `lup inbox …`), a module of its own the core requires: parties, the concerns they hold, what's said between them, and where each stands, kept in the store. `README.md` there.
 - **The machine** (`lup/machine/`, `Hosting`, typed `lup machine …`), a module of its own the home repository selects: the parts that run on the operator's machine, starting every container behind the same walls, carrying calls, keeping approvals and secrets, brokering credentials, holding sessions (`sessions/`) and making their rooms (`rooms/`). Its class is `Hosting` because `Machine` is the party a call the machine makes itself is by. `README.md` there, and in each part's directory.
-- **The gate** (`lup/gate/`), among lup's default modules: the steps every module declares, run on a worktree's files where `lup check` is typed, and a pass recorded by the files it passed on. `README.md` there.
+- **The gate** (`lup/gate/`), among lup's default modules: the steps every module declares, run on a worktree's files where `lup check` is typed, and a pass recorded by the files it passed on. `lup docs gate`.
 - **Landing** (`lup/landing/`), among lup's default modules, needing the gate: an agent landing their branch for the operator's review, what's on trial in what the operator's lup runs, and accepting a branch onto the integration branch. `README.md` there.
 - **The review** (`lup/review/`), among lup's default modules: what agents change while they work, each call that changed their worktree recorded in their session's own room, for the operator to follow. `README.md` there.
 - **Remote** (`lup/remote/`), among lup's default modules: a room's `git push` and `git fetch`, carried out with the operator's credentials within what the declaration allows, and `git-remote-lup`, the room's side of it, its environment side. `README.md` there.
-- **GitHub** (`lup/github/`), among lup's default modules: the tools sessions act on GitHub through, with the operator's own login, within what the declaration allows. `README.md` there.
-- **Private** (`lup/private/`), among lup's default modules: what never leaves under the operator's name, refused at `Publishing` and failed at the gate. `README.md` there.
-- **Transcripts** (`lup/transcripts/`), among lup's default modules: every session's record on the machine read where the runtimes keep it, indexed with what the operator said through lup, and searched (`lup transcripts search`). `README.md` there.
-- **The code rules** (`lup/code_rules/`), a module a project adds, not among lup's default modules: patterns rarely the right choice, read with pyright's own tree through an engine built where it first runs, told after each write in a session's room and checked by the gate's `rules` step, and the `# lup:` comments every module reads. `README.md` there.
+- **GitHub** (`lup/github/`), among lup's default modules: the tools sessions act on GitHub through, with the operator's own login, within what the declaration allows. `lup docs github`.
+- **Private** (`lup/private/`), among lup's default modules: what never leaves under the operator's name, refused at `Publishing` and failed at the gate. `lup docs private`.
+- **Transcripts** (`lup/transcripts/`), among lup's default modules: every session's record on the machine read where the runtimes keep it, indexed with what the operator said through lup, and searched (`lup transcripts search`). `lup docs transcripts`.
+- **The code rules** (`lup/code_rules/`), a module a project adds, not among lup's default modules: patterns rarely the right choice, read with pyright's own tree through an engine built where it first runs, told after each write in a session's room and checked by the gate's `rules` step, and the `# lup:` comments every module reads. `lup docs code-rules`.

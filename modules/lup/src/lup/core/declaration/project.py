@@ -1,7 +1,7 @@
 """`Project`: what a project declares, its modules above all.
 
 Every part lives in a module, so reading one module says what it does; `Project`
-holds the modules a project is made of (`README.md` here, *A project*).
+holds the modules a project is made of.
 """
 
 from lup.core.declaration.module import Modules
