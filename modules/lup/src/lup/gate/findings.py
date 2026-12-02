@@ -4,7 +4,7 @@ The gate gives each step a file of its own, named in the environment variable
 `FindingsFile` reads, and a step writes one JSON line to it for each finding
 (`tell`). The gate reads them once the step has run, keeps them with the run it
 records, and shows them where the branch is reviewed; landing the branch files
-each as a friction under its subject (`README.md` here, *Findings*).
+each as a friction under its subject.
 """
 
 from pathlib import Path

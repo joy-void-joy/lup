@@ -1,9 +1,13 @@
 """The programs' promises: what a caller can count on of running a program.
 
-Unlike every other promise, these start real programs, each a small one that
-either ends as told or waits for good to open a named pipe nothing writes, so
-no verdict depends on how loaded the machine is (`README.md` here, *Its
-promises*).
+Unlike every other promise, these start real programs, since what they promise
+is how the system's processes are started, fed, read, timed and killed, which
+nothing in the process checking them can stand in for. Each is a small one every
+room has (`sh`, `cat`, `printf`, `true`, `false`, `setsid`), which either ends
+as told or waits for good to open a named pipe nothing writes, so a time limit
+always fires on it, and no verdict depends on how loaded the machine is. A
+promise waits on what a program says through another named pipe, never on a
+sleep, and asserts nothing of how long a call took.
 """
 
 import asyncio

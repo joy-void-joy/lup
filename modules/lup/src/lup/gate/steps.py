@@ -2,8 +2,7 @@
 
 Any module declares its steps as a field, a selection a project's or the
 operator's layer changes as any field (`Steps().drop("imports", why=…)`), and
-the gate runs every module's, in the declaration's order (`README.md` here,
-*Steps*).
+the gate runs every module's, in the declaration's order.
 """
 
 from typing import Annotated, override

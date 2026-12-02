@@ -1,4 +1,4 @@
-"""What an agent is told right after a write: what the write introduced on the lines it changed, each finding once, as type errors are told (`README.md` here, *Told after a write*).
+"""What an agent is told right after a write: what the write introduced on the lines it changed, each finding once, as type errors are told.
 
 Of what a check of the files written finds:
 - **told** is what first appears on a line the write changed: lup's design
