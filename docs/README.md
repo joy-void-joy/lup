@@ -24,13 +24,13 @@ Each module's doc is in its directory:
 - `modules/lup/src/lup/core/setup/README.md`: setting a repository up for lup, `lup init` and `lup new`, and what they write.
 - `lup docs lifecycle`: lup's machine started, stopped, restarted and read: `lup start`, `lup stop`, `lup restart` and `lup status`.
 - `modules/lup/src/lup/core/store/README.md`: the store, the records modules keep their state as, the database keeping them, and the door every module keeps and reads them through (`lup.store`).
-- `modules/lup/src/lup/core/roles/README.md`: path roles, what each file of a worktree is by its path, which every module reading files reads the same way.
+- `lup docs roles`: path roles, what each file of a worktree is by its path, which every module reading files reads the same way.
 - `modules/lup/src/lup/inbox/README.md`: the inbox, parties, concerns and piles, what's said between them, and where each stands.
 - `lup docs transcripts`: transcripts, every session's record read where the runtimes keep it, indexed with what the operator said through lup, and searched.
 - `lup docs runtimes`: the runtimes lup holds sessions on, behind one interface, and reading each one's records of its conversations as lup's model of one.
 - `lup docs gate`: the gate, the steps every module declares, run on a worktree's files, and a pass recorded by the files it passed on.
 - `modules/lup/src/lup/landing/README.md`: landing a branch, the operator's review, what's on trial in what their lup runs, and accepting it onto the integration branch.
-- `modules/lup/src/lup/review/README.md`: the review, what agents change while they work, recorded call by call in their own rooms.
+- `lup docs review`: the review, what agents change while they work, recorded call by call in their own rooms, and a branch's review from the operator's marks.
 - `modules/lup/src/lup/remote/README.md`: a room's `git push` and `git fetch`, carried out with the operator's credentials within what the declaration allows, and `git-remote-lup`, the room's side.
 - `lup docs github`: the tools sessions act on GitHub through, with the operator's own login, within what the declaration allows.
 - `lup docs private`: what never leaves under the operator's name, the list the machine alone holds, refused at `Publishing` and failed at the gate.

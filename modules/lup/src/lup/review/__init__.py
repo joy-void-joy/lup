@@ -1,7 +1,29 @@
-"""The review: what agents change while they work, recorded call by call in their own rooms, for the operator to follow, mark and hold.
+"""The review: what agents change while they work, recorded call by call in their own rooms, for the operator to follow and mark.
 
-`Review` is a module of its own among lup's default modules; its reasons are in
-`README.md` here. What its views are given is here, for whoever reads them.
+`Review` is a module of its own among lup's default modules (`DESIGN.md`,
+*Looking in*).
+
+**Each call is kept as it left the worktree.** A part in each session's own
+room (`Recorder`) keeps the worktree as the session first finds it, then
+snapshots it after every call, whichever conversation of the session made it,
+and keeps the call where the worktree changed: a version of the session's
+`Writes` in the store, with each file it added, changed or removed. A
+snapshot is the worktree as `git add --all` would commit it, so a command's
+writes count as a file tool's, and nothing reads what a call was given. The
+room is the wall: the machine never reads a worktree a room writes, so whatever
+reads an agent's writes reads what the room's part kept, git's objects in the
+repository's store, each checked against its id, and lup's store.
+
+**A branch is reviewed from the operator's marks** (`Following.changes`): each
+file that differs from the version they last marked reviewed on its branch,
+else from where the branch left the integration branch, so what the
+integration branch took in since never shows as the branch undoing it. A
+file's role (`lup docs roles`) decides how it shows: a test, data or a
+generated file folds whole (`Review.folded`), scratch never shows nor is kept
+among what a call changed (`Review.hidden`). Space d on a file marks it
+reviewed at the version shown (`Following.reviewed`), the version's text kept
+with the mark; standing there it's settled, and written again it shows only
+what changed since.
 """
 
 from lup.core.doors.parties import Agent
