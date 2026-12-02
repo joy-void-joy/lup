@@ -36,7 +36,7 @@ members = ["modules/*", "modules/lup/src/lup/core/setup/shipped/*/modules/*"]
 [tool.uv.sources]
 lup-agents = { workspace = true }
 papers = { workspace = true }
-lup-dev = { git = "https://github.com/joy-void-joy/lup-legacy-2", subdirectory = "packages/lup-dev", rev = "1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+lup-dev = { git = "https://github.com/joy-void-joy/lup-legacy-2", subdirectory = "packages/lup-dev", rev = "01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 
 [tool.ruff]
 target-version = "py315"
