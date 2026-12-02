@@ -7,7 +7,7 @@
 
 import { getCM } from "@replit/codemirror-vim";
 
-import { foldKind, nodeAt, ownLines, type Node } from "../document/tree";
+import { counted, foldKind, nodeAt, ownLines, type Node } from "../document/tree";
 import { commandOf, said, verbBindings, vimBindings } from "./keymap";
 import { standings } from "./palette";
 import { told } from "./ticking";
@@ -214,7 +214,8 @@ export function framed(shell: Shell, header: HTMLElement | null, keys: HTMLEleme
             letter.textContent = declared?.letter ?? "";
             letter.style.color = `var(--lup-${declared?.colour ?? "muted"})`;
             const said = document.createElement("span");
-            said.textContent = node.head[0] ?? "";
+            // A run of a file's unchanged lines is said by how many it holds, its first line being the file's.
+            said.textContent = node.kind === "lines" ? counted(node.head.length, "unchanged line") : (node.head[0] ?? "");
             const standing = node.block?.standing ?? null;
             if (standing !== null) {
                 const glyph = document.createElement("span");
