@@ -4,7 +4,7 @@
 what lup asked of it: the gate never reaches GitHub. The project's repository
 on GitHub is named by its remote, as `remote` says where that is: a clone made
 for the promise, git run for real, its `origin` at `git@github.com:…`, and ssh
-stood in for, resolving the host as itself (`README.md` here, *Promises*).
+stood in for, resolving the host as itself.
 """
 
 import json

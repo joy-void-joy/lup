@@ -7,8 +7,10 @@ for each subagent, with `agent-<id>.meta.json` beside it naming the call that
 spawned them (`toolUseId`) and the subagent who did, where one did
 (`parentAgentId`). A command's output too long for the record is saved whole in
 `<session>/tool-results/`. What each line is read as rests on what was measured
-of them (`docs/field-notes.md`, *Where each runtime keeps its sessions' records*
-and what follows it, *A fork of a session*):
+of them, on Claude Code 2.1.301 and 2.1.302 (2026-10-17 and 18) and 2.1.325
+(2026-11-16) (the second lup's `docs/field-notes.md`, *Where each runtime
+keeps its sessions' records* and what follows it, *A fork of a session*), and
+to 2.1.328 on the records lup keeps (2026-11-20):
 - **Who said what** is a `user` line's `origin`: `human` the operator, typed or
   queued; `channel` lup's push; `peer` and `coordinator` another conversation's
   message; any other, such as `task-notification`, Claude Code's own. A line
@@ -28,6 +30,14 @@ and what follows it, *A fork of a session*):
   the file holding it whole, read from the session's own folder alone.
 - **A turn's end** is a `system` line of `turn_duration`; a compaction one of
   `compact_boundary`.
+- **A call a hook refused** is an `attachment` of `hook_permission_decision`,
+  `decision` `deny`, naming the call (`toolUseID`): each of the 46 in the
+  records lup keeps came from a `PermissionRequest` hook, so a `PreToolUse`
+  denial's is unmeasured. What the call returned is its `tool_result`, as for
+  any other.
+- **A message's usage** is written on each of the `assistant` lines its
+  message is spread over, which share its `message.id`, one to eight of
+  them: it's counted once a message.
 - **A fork's copied history** keeps the parent's `uuid`s, which are steps'
   keys; a subagent forked from the session's own conversation names it
   (`fork-context-ref`) rather than copying it.

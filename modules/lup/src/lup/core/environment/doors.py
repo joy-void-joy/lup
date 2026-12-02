@@ -2,18 +2,20 @@
 
 Resolving a declaration lists every part each module serves (`Doors.of`),
 refusing a part that can't be made with the module listing it, a method that
-can't be behind its door, and what two methods would share: a name across the
+can't be behind its door, what two methods would share: a name across the
 project's modules where their door names them so, as a tool's or a service's
-(`Door.named_across`), else within one module.
+(`Door.named_across`), else within one module; a part saying it calls a part
+nothing serves; and a part in each session's room that can't be reached
+there, as one the operator may call (`roomed`).
 
 Starting what's served (`Doors.started`) makes each part once, with its module
 and what it holds, runs what each runs at `Starting`, and carries a service's
 call made in it to the part serving it (`Running`). Calling through a door
 (`Running.call`, `.serve`, `.run`) finds the method, checks who calls,
 reads what it's given as the model it takes, and runs it on its part, answering
-`Accepted` or `Refused`: what the harness and the containers call (`README.md`
-in `lup/core/doors/`, *Starting, calling and stopping*). Stopping (`Running.stopped`)
-runs what each runs at `Stopping`, then cancels what it started.
+`Accepted` or `Refused`: what the harness and the containers call. Stopping
+(`Running.stopped`) runs what each runs at `Stopping`, then cancels what it
+started.
 """
 
 import asyncio

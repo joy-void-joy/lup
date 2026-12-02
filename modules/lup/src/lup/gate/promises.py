@@ -4,7 +4,7 @@ Each runs the check through the harness on a scratch repository in a temporary
 directory, git run for real (`lup.core.testing.RealGit`) and each step's program
 stood in for as the promise scripts it (ruff laying out what it's given), and
 reads what ran, where, in what order, and whether the check was refused, never
-its words (`README.md` here, *Promises*).
+its words.
 """
 
 import sys

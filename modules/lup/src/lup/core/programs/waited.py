@@ -1,8 +1,4 @@
-"""Running a program to its end: `run`, its caller waiting, and `awaited`, on an event loop that goes on meanwhile.
-
-Their reasons (arguments never a shell's line, a program started from C, a time
-limit, and the process group `awaited` kills) are in `README.md` here.
-"""
+"""Running a program to its end: `run`, its caller waiting, and `awaited`, on an event loop that goes on meanwhile."""
 
 import asyncio
 import os
@@ -129,7 +125,15 @@ async def awaited(
 
     It runs as the leader of a process group of its own, and where it's killed,
     past `within` or `limit` or as the wait is cancelled, the whole group is,
-    before anything goes on. Raise `ProgramMissingError` where it can't be
+    before anything goes on: a child still holding its pipes, as `ssh` holds
+    git's for a push, holds the wait past the program's own end. On Python
+    3.14.7, `sh -c 'sleep 8 & sleep 100'` awaited and cancelled at 1 second,
+    `sh` alone killed, was still waited on at 30 seconds, and with its group
+    killed the wait ended at 1.0 seconds (2026-11-10; the second lup's
+    `docs/field-notes.md`, *Host-side git in a repository the room writes*).
+    On Python 3.15.2 asyncio's wait answers at the program's exit (CPython
+    gh-119710), but reading its pipes to their end still took the child's
+    whole run (2026-11-17). Raise `ProgramMissingError` where it can't be
     started, `ProgramOverdueError` where it runs past `within`,
     `ProgramOverflowError` where it prints past `limit`, and `ProgramFailedError`
     where it ends with a status not accepted.

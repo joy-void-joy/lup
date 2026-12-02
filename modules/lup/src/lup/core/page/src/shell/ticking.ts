@@ -18,13 +18,13 @@ export function passed(seconds: number): string {
     return `${Math.floor(whole / 86400)}d`;
 }
 
-/** Return what `ticking` says at `now`, in milliseconds since the epoch: what it says for its first minute where it says other, else its words with the time since its moment for `{}`. */
+/** Return what `ticking` says at `now`, in milliseconds since the epoch: what it says for its first minute where it says other, else the time since its moment between what goes before and after it. */
 export function ticked(ticking: Ticking, now: number): string {
     const seconds = (now - Date.parse(ticking.since)) / 1000;
     if (ticking.first !== null && seconds < 60) {
         return ticking.first;
     }
-    return ticking.said.replace("{}", passed(seconds));
+    return `${ticking.before}${passed(seconds)}${ticking.after}`;
 }
 
 /** Return what `span` says at `now`: what its ticking says then where it ticks, else its text. */

@@ -1,8 +1,9 @@
 """The runtimes' promises: what whoever reads a conversation from its runtime's record can count on, the dashboard's buffer and transcripts among them.
 
 Each record here is written as its runtime writes one, line by line, with only
-the fields its reader reads (`docs/field-notes.md`, *Where each runtime keeps its
-sessions' records*).
+the fields its reader reads, as measured of Claude Code 2.1.302's records and
+Codex 0.128.0 to 0.163.0's rollouts (2026-10-18 and 23; the second lup's
+`docs/field-notes.md`, *Where each runtime keeps its sessions' records*).
 """
 
 import io

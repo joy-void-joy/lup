@@ -1,6 +1,6 @@
 """Finding what never leaves under the operator's name in a text: each value literally, ignoring case, never inside a longer word.
 
-A value is a string, never a pattern (`README.md` here, *How a value is found*):
+A value is a string, never a pattern:
 - **ignoring case:** both sides are case-folded (`str.casefold`), so `Op`
   starting a sentence is `op`; a place is counted in the text as written, even
   where folding changes a character's length (`ß` folds to `ss`);

@@ -113,7 +113,7 @@ ignore = [
 task-tags = ["lup"]
 # A method behind a door may take `by` for its type alone, which says who may call
 # it, so `by` goes unused without a finding (`ARG002`), as `_` does by default
-# (`lup/core/doors/README.md`, *Who calls*).
+# (`lup.core.doors.parties`).
 dummy-variable-rgx = "^(_+|(_+[\\p{XID_Continue}]*[\\p{XID_Continue}--_]+?)|by)$"
 
 [tool.ruff.lint.flake8-type-checking]
@@ -134,8 +134,7 @@ runtime-evaluated-base-classes = [
 ]
 # A door reads the annotations of the method it's put on, at run time, so an
 # import they alone use stays out of a `TYPE_CHECKING` block, which would leave it
-# undefined where the door reads it (`lup/core/doors/README.md`, *A method behind a
-# door*).
+# undefined where the door reads it (`lup.core.doors.door.Method.checked`).
 runtime-evaluated-decorators = [
     "lup.tool",
     "lup.action",

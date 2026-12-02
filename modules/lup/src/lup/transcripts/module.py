@@ -1,6 +1,6 @@
 """`Transcripts`: every session's record on the machine, read where the runtimes keep it, indexed with what the operator said through lup, and searched, among lup's default modules.
 
-`README.md` here. Its index is one part for the whole machine (`Transcribing`),
+Its index is one part for the whole machine (`Transcribing`),
 which reads before each answer what every record added since, and copies the
 operator's own records so a runtime's cleanup can't lose them; what a session
 is told of it is a part of its own (`Telling`), since a part holding something
@@ -211,12 +211,7 @@ def archived(archive: Path, runtime: str) -> list[Path]:
 
 
 class Transcripts(Module):
-    """Every session's record, searched.
-
-    Every session's record on the machine, both runtimes', read where the runtimes keep
-    it, indexed with what the operator said through lup, and searched: what the operator
-    said, and what it answered.
-    """
+    """Every session's record, searched."""
 
     name = "transcripts"
     homes: Path = HOMES

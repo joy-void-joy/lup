@@ -15,8 +15,9 @@ import json
 import os
 import sys
 import tempfile
+from datetime import timedelta
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, get_args, override
 
 from pydantic import Field, JsonValue
 
@@ -220,6 +221,31 @@ class Hiding(Model):
         return {kind: path for kind, (asked, path) in kinds.items() if asked}
 
 
+class Homed(Model):
+    """A home a promise gives a container: none, one a passwd entry holds, or one it can't hold; and whether the container's variables name `HOME` beside it."""
+
+    home: (
+        Literal[
+            "/home/op",
+            "/home/with space",
+            "home/op",
+            "/home/op:0",
+            "/home/op\nroot::0:0::/root:/bin/sh",
+        ]
+        | None
+    ) = None
+    named: bool = False
+
+    def refused(self) -> bool:
+        """Say whether a container given it is refused: a home a passwd entry can't hold, or `HOME` named beside one."""
+        return self.home is not None and (
+            self.named
+            or not self.home.startswith("/")
+            or ":" in self.home
+            or "\n" in self.home
+        )
+
+
 class Unpinned(Model):
     """A base image named otherwise than by its digest."""
 
@@ -404,6 +430,50 @@ class HostingPromises(Part):
         assert isinstance(run, Accepted)
         [command] = podman_ran(started, "run")
         assert f"--name={asked.name}" in command
+
+    @lup.scenario
+    async def a_container_given_a_home_has_it_as_its_users(self, by: Testing) -> None:
+        """A container given a home has it as its user's, in the passwd entry podman writes for them as in `HOME`, since ssh reads `~` from the passwd entry alone; one given none is left podman's. One whose home a passwd entry can't hold, or naming `HOME` among its variables beside it, is refused, and podman never runs."""
+        asked, homed = by.any(Asked), by.any(Homed)
+        spec: dict[str, JsonValue] = {
+            **asked.spec(),
+            "home": homed.home,
+            "env": {"HOME": "/srv/elsewhere"} if homed.named else {},
+        }
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        run = await started.serve("started", spec, Machine())
+        if homed.refused():
+            assert isinstance(run, Refused)
+            assert acted(started) == []
+            return
+        assert isinstance(run, Accepted), run
+        [command] = podman_ran(started, "run")
+        entries = [
+            each.removeprefix("--passwd-entry=")
+            for each in command
+            if each.startswith("--passwd-entry=")
+        ]
+        homes = [each for each in command if each.startswith("--env=HOME=")]
+        if homed.home is None:
+            assert entries == []
+            assert homes == (["--env=HOME=/srv/elsewhere"] if homed.named else [])
+            return
+        [entry] = entries
+        [fields] = csv.reader([entry], delimiter=":", quoting=csv.QUOTE_NONE)
+        assert fields == [
+            "$USERNAME",
+            "*",
+            "$UID",
+            "$GID",
+            "$NAME",
+            homed.home,
+            "/bin/sh",
+        ]
+        assert homes == [f"--env=HOME={homed.home}"]
 
     @lup.scenario
     async def a_mount_is_read_only_unless_it_says(self, by: Testing) -> None:
@@ -1454,6 +1524,74 @@ the plan of a part holding nothing and one holding a secret, and every run and
 stop succeeding."""
 
 
+class Noting(Responding):
+    """podman as a promise opening a project of one part serving a tool stands it in, the image there and every run and stop succeeding, saying as it's asked to stop each container: what a promise waits on, rather than on time."""
+
+    def __init__(self) -> None:
+        """Stand in for podman, no container stopped yet."""
+        self.stops: dict[str, asyncio.Event] = {}
+
+    def stop_of(self, container: str) -> asyncio.Event:
+        """Return what's set once podman is asked to stop `container`."""
+        return self.stops.setdefault(container, asyncio.Event())
+
+    @override
+    def answered(self, arguments: list[str], given: bytes | None) -> Answering | None:
+        """Answer one run as `NOTES_PLAN`'s project's podman would."""
+        del given
+        match arguments:
+            case ["version", *_]:
+                return VERSIONED
+            case ["stop", *_, container]:
+                self.stop_of(container).set()
+                return Answering()
+            case ["run", "--interactive", *_]:
+                return Answering(output=json.dumps(NOTES_PLAN))
+            case ["image", "exists", *_] | ["run", "--detach", *_]:
+                return Answering()
+            case _:
+                return None
+
+
+class Held(Model):
+    """How many calls a container is answering as its project opens again, and how long it may go on answering them once replaced (`Projects.draining`)."""
+
+    calls: int = Field(ge=1, le=3)
+    draining: timedelta = Field(
+        default=timedelta(days=7), ge=timedelta(days=7), le=timedelta(days=7)
+    )
+
+
+async def seated_room(started: Started, repository: str) -> str:
+    """Seat a session's room of `repository`, as the machine's parts do as it starts, and return its directory of sockets."""
+    made = await started.serve("directory", {"container": "room"}, Machine())
+    assert isinstance(made, Accepted)
+    room: str = json.loads(made.answer())["path"]
+    seated: JsonValue = {
+        "repository": repository,
+        "session": "s1",
+        "container": "room",
+        "directory": room,
+    }
+    await started.serve("seated", seated, Machine())
+    return room
+
+
+async def noted(started: Started, room: str) -> str | None:
+    """Route a call to the `note` tool from the session's room on `room`, as the machine routes one coming in there, and return the container it goes to."""
+    call: JsonValue = {
+        "format": 1,
+        "kind": "tool",
+        "tool": "note",
+        "given": {},
+        "by": None,
+    }
+    route = await started.serve("routed", {"directory": room, "call": call}, Machine())
+    assert isinstance(route, Accepted), route
+    container: str | None = json.loads(route.answer())["container"]
+    return container
+
+
 class Repository(Model):
     """A project a caller may say they ask about."""
 
@@ -1625,6 +1763,34 @@ class ProjectsPromises(Part):
             index for index, each in enumerate(runs) if each and each[0] == "stop"
         )
         assert last_start < first_stop
+
+    @lup.scenario
+    async def a_replaced_container_answers_its_calls_to_their_end(
+        self, by: Testing
+    ) -> None:
+        """Opening a project again routes each call after it to this opening's containers, and stops one it ran before only once each call it was answering is delivered, however long that one was held, or once a week has passed on the clock (`Projects.draining`): a wait on the operator outlives the opening."""
+        held, podman = by.any(Held), Noting()
+        loop = asyncio.get_running_loop()
+        started = await started_approved(by, podman)
+        first = await started.serve("opened", Opens().given(), Machine())
+        assert isinstance(first, Accepted), first
+        [old] = json.loads(first.answer())["containers"]
+        room = await seated_room(started, "harmon")
+        routed = [await noted(started, room) for _ in range(held.calls)]
+        assert routed == [old] * held.calls
+        replacing = loop.time()
+        again = await started.serve("opened", Opens().given(), Machine())
+        assert isinstance(again, Accepted), again
+        [new] = json.loads(again.answer())["containers"]
+        assert await noted(started, room) == new
+        stopping, delivered = podman.stop_of(old), 0
+        while delivered < held.calls and not stopping.is_set():
+            answered = await started.serve("delivered", {"container": old}, Machine())
+            assert isinstance(answered, Accepted), answered
+            delivered += 1
+        await stopping.wait()
+        draining = held.draining.total_seconds()
+        assert delivered == held.calls or loop.time() - replacing >= draining
 
     @lup.scenario
     async def a_restart_that_fails_leaves_the_project_running(
