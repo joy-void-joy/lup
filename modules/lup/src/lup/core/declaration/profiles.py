@@ -1,4 +1,4 @@
-"""Profiles and accounts: the setting a repository's sessions run with, declared in its layers (`README.md` here, *Profiles and accounts*).
+"""Profiles and accounts: the setting a repository's sessions run with, declared in its layers.
 
 An account is a login per runtime, kept by its name, so every room on it shares
 one login. A profile names the account its sessions log in with, one for every

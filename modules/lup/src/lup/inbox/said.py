@@ -296,12 +296,15 @@ class ItemsSeen(Done):
 
 
 class Naming(Model):
-    """An agent of a repository named, as their session says its name, under the agent who spawned them where one did."""
+    """An agent of a repository named, as their session says its name, under the agent who spawned them where one did, in the project's room their session runs in where it's said."""
 
     repository: str
     agent: Agent
     name: str
     spawner: Agent | None = None
+    room: str | None = None
+    """The project's room their session runs in, by its name: the dev side's
+    `dev`, or one on the project side."""
 
 
 class Ending(Model):
@@ -346,11 +349,12 @@ class Untold(Model):
 
 
 class Posting(Model):
-    """An item of a module's own kind, said by an agent to the operator in the concern the agent works in: a branch that waits on the operator's review, as a landing says it."""
+    """An item of a module's own kind, said to the operator by an agent, in the concern the agent works in, or by lup itself: a branch that waits on the operator's review, as a landing says it, or a commit waiting on their approval."""
 
-    by: Agent
+    by: Agent | None = None
     """The agent it's said by, in whose conversation it shows: the one whose
-    call it came from."""
+    call it came from; none for lup itself, as what lup's own parts post for
+    the operator, under lup's own party (`lup`)."""
     repository: str
     """The repository whose inbox keeps it."""
     kind: str
@@ -377,11 +381,11 @@ class Posting(Model):
         kind: type[Item],
         said: BaseModel | None = None,
         *,
-        by: Agent,
+        by: Agent | None = None,
         repository: str,
         text: str,
     ) -> Posting:
-        """Return an item of `kind`, its own fields `said`'s, said by `by` in `repository`'s inbox in `text`: whether it waits and how it's laid out as its kind says of it, which the inbox keeps with it, holding no class of a project's own kind.
+        """Return an item of `kind`, its own fields `said`'s, said by `by`, lup itself where it's none, in `repository`'s inbox in `text`: whether it waits and how it's laid out as its kind says of it, which the inbox keeps with it, holding no class of a project's own kind.
 
         Raise `ValidationError` where `said` doesn't make an item of `kind`.
         """
@@ -614,9 +618,13 @@ class SaidSince(Model):
 
 
 class PartiesOf(Model):
-    """A repository whose parties to show."""
+    """A repository whose parties to show: every one, or some agents alone, each with the parties under them, as a project's dashboard shows a run's session and its subagents."""
 
     repository: Repository
+    agents: list[str] | None = None
+    """The agents to show alone, by lup's id for each (`lup.Agent.id`), which
+    stays put as they're renamed: each laid out as the list of every party
+    lays it out, what's under them in it. None for every party."""
 
 
 class PartyOf(Model):

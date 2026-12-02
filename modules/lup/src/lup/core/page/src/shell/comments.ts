@@ -17,7 +17,7 @@ import type { ViewUpdate } from "@codemirror/view";
 import { getCM, Vim } from "@replit/codemirror-vim";
 
 import type { Comment, Delivered, Draft, JsonValue, Party, Quote, Within } from "../generated/read";
-import { comment as remark, every, nodeAt, offsetOf, ownLines, viewKey, type Node } from "../document/tree";
+import { comment as remark, commented, every, nodeAt, offsetOf, ownHead, ownLines, viewKey, type Node } from "../document/tree";
 import { fromCore, redrawn } from "./annotations";
 import type { Shell } from "./shell";
 import type { Choice } from "./window";
@@ -414,7 +414,7 @@ export class Comments {
             if (block === null) {
                 continue;
             }
-            const node = remark(`comment:${held.comment.id}`, held.comment.words, seat(block.head, held.comment.on));
+            const node = remark(`comment:${held.comment.id}`, held.comment.words, seat(ownHead(block), held.comment.on));
             const changes = this.#shell.document.remark(block.key, node);
             held.key = node.key;
             this.#shell.view.dispatch({ changes, annotations: fromCore.of(true) });
@@ -429,7 +429,7 @@ export class Comments {
         const ranges: { from: number; to: number }[] = [];
         for (const held of this.#held.values()) {
             const node = held.key === null ? null : this.#shell.document.node(held.key);
-            const block = node?.parent ?? null;
+            const block = node === null ? null : commented(node);
             const quote = held.comment.on;
             if (block === null || quote.lines.length === 0) {
                 continue;
@@ -474,13 +474,14 @@ export class Comments {
     said(key: string): Said | null {
         const held = this.#heldBy(key);
         const node = this.#shell.document.node(key);
-        const block = node?.parent ?? null;
+        const block = node === null ? null : commented(node);
         if (held === undefined || block === null) {
             return null;
         }
         const quote = held.comment.on;
         const shown = block.block?.version ?? null;
-        const lines = quote.lines.length === 0 || quote.lines.every((line, at) => block.head[quote.line + at] === line);
+        const head = ownHead(block);
+        const lines = quote.lines.length === 0 || quote.lines.every((line, at) => head[quote.line + at] === line);
         return {
             to: held.comment.to !== null ? named(held.comment.to) : reachesOf(block),
             outdated: (quote.version !== null && shown !== null && shown !== quote.version) || !lines,
@@ -583,9 +584,11 @@ export class Comments {
         const id = crypto.randomUUID();
         const quote: Quote = {
             viewing: section.viewing,
+            // Its project, which the source writing it says (`Server.write`).
+            repository: null,
             block: block.block.id,
             version: block.block.version,
-            lines: on.whole ? [] : block.head.slice(on.first, on.last + 1),
+            lines: on.whole ? [] : ownHead(block).slice(on.first, on.last + 1),
             line: on.whole ? 0 : on.first,
             start: on.start,
             end: on.end,
@@ -723,7 +726,7 @@ function parties(shell: Shell): Choice<Reached>[] {
     });
 }
 
-/** Return which of a block's own lines a comment on `quote` goes under: the last it quotes, found again by what the quoted lines say where they moved. */
+/** Return which of a block's own lines (`ownHead`) a comment on `quote` goes under: the last it quotes, found again by what the quoted lines say where they moved. */
 function seat(head: readonly string[], quote: Quote): number {
     const count = quote.lines.length;
     if (count === 0) {

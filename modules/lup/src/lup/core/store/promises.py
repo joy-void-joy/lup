@@ -157,8 +157,8 @@ class Pins(Model):
     current: list[Pin]
 
 
-class Jotter(Part):
-    """Jotting on pages through the store's door, as a project's own module keeps its records."""
+class Jotter(Part, project=True):
+    """Jotting on pages through the store's door, as a project's own module keeps its records: the project's own part, which an agent's tools hand what they made to."""
 
     @lup.tool
     async def jot(self, jotting: Jotting, by: Agent) -> Jotted:
@@ -217,6 +217,25 @@ class Jotters(Module):
 
     name = "jotters"
     parts: Parts = Parts.of(Jotter)
+
+
+class Scribbler(Part):
+    """Scribbling on a page from a session's room, the agent's own code, which keeps no record."""
+
+    @lup.tool
+    async def scribble(self, jotting: Jotting, by: Agent) -> Jotted:
+        """Scribble something on a new page."""
+        del by
+        page = await lup.store.kept(Page())
+        jot = await lup.store.kept(Jot(text=jotting.text), drawn=[On(target=page.key)])
+        return Jotted(jot=jot.key, page=page.key)
+
+
+class Scribbling(Module):
+    """Scribbling on pages, from a session's room."""
+
+    name = "scribbling"
+    parts: Parts = Parts.of(Scribbler)
 
 
 class Read(Model, extra="ignore"):
@@ -386,3 +405,13 @@ class StorePromises(Part):
             code,
         )
         assert isinstance(operator, Refused)
+
+    @lup.promise
+    async def a_room_keeps_no_record_through_the_door(self, by: Testing) -> None:
+        """A part in a session's room, the agent's own code, which nobody approved, keeps no record and reads none through the store's door: an agent's records are kept by the project's own code their tools call."""
+        session = by.any(str)
+        started = await by.started(
+            Project(modules=Modules.default().add(Scribbling())), room=session
+        )
+        scribbled = await started.call("scribble", by.any(Jotting), Agent.of(session))
+        assert isinstance(scribbled, Refused)

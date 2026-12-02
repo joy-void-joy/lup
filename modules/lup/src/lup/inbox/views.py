@@ -356,7 +356,11 @@ def item_blocks(
     )
     first = next(iter(item.words().strip().splitlines()), "") if nested else ""
     # How long it's waited on the operator, where it waits; else how long ago it came.
-    ticking = Ticking(since=item.at, said="waiting {}" if waits else "{} ago")
+    ticking = (
+        Ticking(since=item.at, before="waiting ")
+        if waits
+        else Ticking(since=item.at, after=" ago")
+    )
     return [
         Fold(
             id=f"item-{item.number}",
@@ -458,9 +462,11 @@ def part_blocks(inbox: Inbox, found: ItemPart, shows: Shows) -> list[Block]:
     ]
 
 
-def parties(inbox: Inbox, shows: Shows) -> Blocks:
-    """Return the list of parties: each at the top, an agent no other spawned or a pile under none, each opening on its buffer; an agent ended with nothing open for the operator set aside at the end, in one fold of the `cleared` kind saying how many, closed, which a comment starting them again, or something of theirs opening, brings them back out of."""
-    top = inbox.top()
+def parties(
+    inbox: Inbox, shows: Shows, among: list[PartyRecord] | None = None
+) -> Blocks:
+    """Return the list of parties: each at the top, an agent no other spawned or a pile under none, or each of `among` alone where it's given, each opening on its buffer; an agent ended with nothing open for the operator set aside at the end, in one fold of the `cleared` kind saying how many, closed, which a comment starting them again, or something of theirs opening, brings them back out of."""
+    top = inbox.top() if among is None else among
     gone = [
         each
         for each in top
@@ -596,17 +602,22 @@ def cited(inbox: Inbox, found: Node | ItemPart, shows: Shows) -> Blocks:
             raise InboxError(message, about=[inbox.called(found)])
 
 
-def waiting(inbox: Inbox, shows: Shows) -> Blocks:
-    """Return what waits on the operator, oldest first: each item they're to answer, then each concern its agent says is done."""
+def waiting(
+    inbox: Inbox, shows: Shows, among: list[PartyRecord] | None = None
+) -> Blocks:
+    """Return what waits on the operator, oldest first: each item they're to answer, then each concern its agent says is done; where `among` is given, only what one of them or a party under one wrote or holds."""
+    keys = None if among is None else [each.key for each in inbox.with_beneath(among)]
+    waits = inbox.waits_on_operator()
     blocks: list[Block] = [
         block
-        for each in inbox.waits_on_operator()
-        if isinstance(each, Item)
+        for each in waits
+        if isinstance(each, Item) and (keys is None or inbox.by(each).key in keys)
         for block in item_blocks(inbox, each, shows)
     ]
     concerns = [
         concern_fold(inbox, each, shows)
-        for each in inbox.waits_on_operator()
+        for each in waits
         if isinstance(each, Concern)
+        and (keys is None or inbox.holder(each).key in keys)
     ]
     return Blocks.of(*blocks, *concerns)

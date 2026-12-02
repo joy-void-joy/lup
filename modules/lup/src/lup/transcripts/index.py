@@ -1,6 +1,6 @@
 """The index of every conversation's words, calls and results, in one SQLite database, kept current by reading only what each record added.
 
-`README.md` here, *The index*. Its tables are declared as SQLAlchemy's `Table`s,
+Its tables are declared as SQLAlchemy's `Table`s,
 every query built from them; the full-text table is SQLite's FTS5, kept in step
 with the steps it indexes by triggers, which SQLAlchemy can't declare, so its
 statements are written once here.

@@ -17,11 +17,12 @@ what it synced and kept before, and code running in one container never writes
 what another imports or reads what another keeps.
 """
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, SkipValidation, TypeAdapter, ValidationError
 from tenacity import (
     AsyncRetrying,
     retry_if_exception_type,
@@ -37,14 +38,14 @@ from lup.core.doors.events import Stopping
 from lup.core.doors.parties import Agent, Machine, Operator
 from lup.core.doors.parts import Data, Part, Program, Runtime, SshAgent
 from lup.core.errors import LupError
-from lup.core.running.plan import Name, PartPlan, Plan
+from lup.core.running.plan import DEV, Name, PartPlan, Plan
 from lup.core.running.wire import Planning, Rendering, Start, read
 from lup.core.shell.blocks import Blocks, Fold, Line, Span
 from lup.core.store import layout
 from lup.core.told.guidance import Guidance
 from lup.core.types import Model
 from lup.machine.approvals import Approvals, Asking
-from lup.machine.carrying import Carrying, Naming, Placement, Placing
+from lup.machine.carrying import Carrying, Draining, Naming, Placement, Placing
 from lup.machine.containers import (
     Bind,
     Clearing,
@@ -134,10 +135,13 @@ class Located(Model):
 
 
 class Telling(Model):
-    """A session of a project, whose guidance at its start is asked for: the project, and the session's own agent."""
+    """A session of a project, whose guidance at its start is asked for: the project, the session's own agent, and the room it's in."""
 
     repository: str
     agent: Agent
+    room: str = DEV
+    """The project's room the session is in, whose modules' sections alone
+    it's told."""
 
 
 class Sharing(Model):
@@ -173,6 +177,12 @@ class Shared(Model):
 
 class Statusing(Model):
     """Asking what the machine runs, giving nothing."""
+
+
+class Listed(Model):
+    """The projects the machine runs, by their repositories' names, in the order they were opened."""
+
+    repositories: list[str] = []
 
 
 class Registered(Done):
@@ -291,6 +301,14 @@ class Projects(
     """How many times a project was opened since the machine's parts started:
     each opening's containers are named with it, so they start beside those
     they replace."""
+    draining: timedelta = timedelta(days=7)
+    """How long a container a newer opening replaced may go on answering the
+    calls it was answering, at most, before it's stopped with them: as long as
+    a wait on the inbox holds where it says no `within` (`Inboxes.longest`),
+    so a held wait ends first."""
+    retiring: dict[str, SkipValidation[asyncio.Task[None]]] = {}
+    """Each container a newer opening replaced that still answers a call, by
+    its name, and what stops it once it answers none."""
 
     def container(self, source: Source, part: PartPlan | None) -> str:
         """Return the name of the container of this opening running `part`, or the project's own for its parts holding nothing."""
@@ -587,7 +605,7 @@ class Projects(
 
     @lup.service
     async def guided(self, telling: Telling, by: Machine) -> Guidance:
-        """Render what a session of a project running is told at its start, its declaration at the commit it runs loaded in a container, run to its end, which prints it.
+        """Render what a session of a project running is told at its start, in the room it's in, its declaration at the commit it runs loaded in a container, run to its end, which prints it.
 
         Raise `RefusedError` where it isn't running, or its guidance doesn't
         render.
@@ -607,6 +625,7 @@ class Projects(
             root=source.root,
             declaration=located.opening.declaration,
             agent=telling.agent,
+            room=telling.room,
         )
         name = f"lup-told-{telling.repository}"
         finished = await Containers.ran(
@@ -699,16 +718,20 @@ class Projects(
 
     @lup.on(Stopping)
     async def closed(self, stopping: Stopping) -> None:
-        """Stop each container of each project running, and of each part one for the whole machine, as the machine's parts stop: nothing would route calls to it.
+        """Stop each container of each project running, each one a newer opening replaced that still answers a call, and each of a part one for the whole machine, as the machine's parts stop: nothing would route calls to it.
 
         Each is asked to stop, whichever another failed to; raise
         `ContainerError` naming each that didn't.
         """
         del stopping
+        for task in self.retiring.values():
+            task.cancel()
         names = [
             *(name for opened in self.projects.values() for name in opened.containers),
+            *self.retiring,
             *self.machinewides.containers,
         ]
+        self.retiring = {}
         refusals: list[str] = []
         for name in names:
             try:
@@ -720,6 +743,12 @@ class Projects(
         if refusals:
             raise ContainerError("; ".join(refusals))
 
+    @lup.service
+    async def projects_open(self, asking: Statusing, by: Machine) -> Listed:
+        """Return the projects the machine runs, by their repositories: what its dashboard serves beside the home repository's, a tab each."""
+        del asking, by
+        return Listed(repositories=list(self.projects))
+
     @lup.view
     async def status(self, asking: Statusing, by: Operator) -> Blocks:
         """Show what the machine runs, a line each.
@@ -727,14 +756,15 @@ class Projects(
         The containers of its parts one for the whole machine, then each
         project open, the commit it runs, each of its containers, whether it's
         running and where what it prints goes, and the parts waiting for a
-        secret or what the machine couldn't lend them; and each project
+        secret or what the machine couldn't lend them; each container a newer
+        opening replaced that still answers the calls it had; and each project
         registered that isn't open, with why where opening it was refused.
         """
         del asking, by
         shared = self.machinewides
         alive = (
             (await Containers.alive(Clearing())).names
-            if self.projects or shared.containers
+            if self.projects or shared.containers or self.retiring
             else []
         )
 
@@ -820,7 +850,25 @@ class Projects(
             for repository in self.kept()
             if repository not in self.projects
         ]
-        shown = [*machine, *running, *closed]
+        replaced = (
+            [
+                Fold(
+                    id="replaced",
+                    kind="project",
+                    summary=[
+                        Span(text="replaced", tone="strong"),
+                        Span(
+                            text=" by a newer opening, answering the calls they had",
+                            tone="muted",
+                        ),
+                    ],
+                    content=[container(name) for name in self.retiring],
+                )
+            ]
+            if self.retiring
+            else []
+        )
+        shown = [*machine, *running, *replaced, *closed]
         return Blocks.of(
             *(shown or [Line.of("nothing", "nothing is registered or open", "muted")])
         )
@@ -894,7 +942,8 @@ class Projects(
 
         A restart cuts no call: this opening's containers start beside those
         the project runs, calls are routed to them, and only then are those
-        stopped, each finishing the calls it's answering. Where one of this
+        stopped, each once it answers no call (`retire`), however long one is
+        held, `draining` at most. Where one of this
         opening's containers doesn't start, those that did are stopped, and
         the project runs on as it did. Raise `RefusedError` where nothing of
         it is approved yet, or a container doesn't start.
@@ -980,8 +1029,13 @@ class Projects(
             Placing(repository=opening.repository, plan=plan, placements=placements)
         )
         before = self.projects.get(opening.repository)
-        for name in [] if before is None else before.containers:
-            await Containers.stopped(Named(name=name))
+        replaced = [] if before is None else before.containers
+        busy = await Carrying.drained(Draining(containers=replaced, within=timedelta()))
+        for name in replaced:
+            if name in busy.left:
+                self.retire(name)
+            else:
+                await Containers.stopped(Named(name=name))
         opened = Opened(
             repository=opening.repository,
             commit=approved.commit,
@@ -994,6 +1048,18 @@ class Projects(
         self.projects = {**self.projects, opening.repository: opened}
         self.kept_with(opening)
         return opened
+
+    def retire(self, name: str) -> None:
+        """Stop the container named `name` once it answers no call, or `draining` from now with what it still answers, without holding the opening that replaced it: it's routed no new call."""
+
+        async def retired() -> None:
+            await Carrying.drained(Draining(containers=[name], within=self.draining))
+            self.retiring = {
+                each: task for each, task in self.retiring.items() if each != name
+            }
+            await Containers.stopped(Named(name=name))
+
+        self.retiring = {**self.retiring, name: asyncio.ensure_future(retired())}
 
     async def planned(self, source: Source) -> Plan:
         """Plan the project's declaration in a container, and read the plan it prints.
@@ -1159,15 +1225,8 @@ class Projects(
                 "image": image,
                 "binds": [*spec.binds, *lending(lent)],
                 "hidden": [*spec.hidden, *keys(lent)],
-                "env": {
-                    **spec.env,
-                    **(
-                        {}
-                        if lent is None or lent.ssh is None
-                        else {"HOME": str(lent.ssh.home)}
-                    ),
-                    "LUP_ASKED": start.model_dump_json(),
-                },
+                "env": {**spec.env, "LUP_ASKED": start.model_dump_json()},
+                "home": None if lent is None or lent.ssh is None else lent.ssh.home,
                 "output": self.output(name),
             }
         )

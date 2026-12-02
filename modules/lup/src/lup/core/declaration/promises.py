@@ -2,19 +2,21 @@
 
 Each is checked through the harness, as lup's start loads and resolves a
 declaration, over example modules defined here and declarations the harness
-generates (`README.md` here, *Promises*).
+generates.
 """
 
 from functools import reduce
 from importlib import import_module
 from pathlib import Path
 from pkgutil import iter_modules
-from typing import Literal
+from typing import ClassVar, Literal
 
 from packaging.utils import canonicalize_name
 
 import lup
 from lup import (
+    Cache,
+    Caches,
     Lend,
     Lending,
     Model,
@@ -26,6 +28,10 @@ from lup import (
     Profiles,
     Project,
     ProjectError,
+    Room,
+    Rooms,
+    Selected,
+    Side,
     chosen,
 )
 from lup.core.testing import Repository, Testing, raises
@@ -383,3 +389,107 @@ class ProfilesPromises(Part):
                 Profile(name=name)
             with raises(ValueError):
                 Profile(name="fine", account=name)
+
+
+class Proofing(Module):
+    """Proofreading the code, for the sessions working on it."""
+
+    name = "proofing"
+    side: ClassVar[Side] = "dev"
+    caches: Caches = Caches()
+
+
+class Sharing(Module):
+    """Notes every session of the project reads, on either side."""
+
+    name = "sharing"
+    side: ClassVar[Side] = "both"
+    caches: Caches = Caches()
+
+
+type Roomed = Literal["core", "inbox", "narration", "captions", "proofing", "sharing"]
+"""A module a room's selection names: lup's core and the inbox it requires, or
+one of the examples."""
+
+
+class Furnishing(Model):
+    """A room a declaration adds, as the verbs its selection writes: starting from its side's modules, or from those it names alone, then leaving some out."""
+
+    only: list[Roomed] | None = None
+    """The modules it names alone; none starts from its side's."""
+    drop: list[Roomed] = []
+
+    def room(self) -> Room:
+        """Return the room these verbs declare, called `runs`."""
+        start = Selected.default() if self.only is None else Selected.only(*self.only)
+        chosen = start.drop(*self.drop) if self.drop else start
+        return Room(name="runs", modules=chosen)
+
+
+EXAMPLES = Modules.default().add(Narration(), Captions(), Proofing(), Sharing())
+"""lup's default modules, and the examples, of each side."""
+
+
+class SidesPromises(Part):
+    """What a project can count on of its rooms: each side's modules reach its sessions alone, and every room holds the core."""
+
+    @lup.promise
+    async def each_room_holds_the_modules_of_its_side(self, by: Testing) -> None:
+        """A project declaring no rooms has `dev`, holding every module serving the dev side or both, and `project`, holding every module serving the project side or both: a project's own module never reaches the sessions working on its code, nor lup's gate a session using the project."""
+        started = await by.started(Project(modules=EXAMPLES))
+        sides = {each.name: type(each).side for each in started.modules}
+        rooms = {each.name: each.modules for each in started.plan.rooms}
+        assert list(rooms) == ["dev", "project"]
+        for room, holding in rooms.items():
+            assert all(
+                (sides[name] in [room, "both"]) == (name in holding) for name in sides
+            )
+
+    @lup.promise
+    async def every_room_holds_the_core(self, by: Testing) -> None:
+        """A room declared by any selection of the project's modules either resolves, holding the core, the inbox it requires, and every module each module it holds requires, or is refused with `ProjectError`; one leaving out the core is refused."""
+        furnishing = by.any(Furnishing)
+        project = Project(modules=EXAMPLES, rooms=Rooms().add(furnishing.room()))
+        try:
+            started = await by.started(project)
+        except ProjectError:
+            return
+        modules = {each.name: each for each in started.modules}
+        for room in started.plan.rooms:
+            assert "core" in room.modules
+            assert "inbox" in room.modules
+            assert all(
+                required.name in room.modules
+                for name in room.modules
+                for required in type(modules[name]).requires
+            )
+        coreless = Room(name="runs", modules=Selected().drop("core"))
+        with raises(ProjectError):
+            await by.started(Project(modules=EXAMPLES, rooms=Rooms().add(coreless)))
+
+    @lup.promise
+    async def dev_and_project_are_every_projects(self, by: Testing) -> None:
+        """Rooms leaving out `dev` or `project`, every project's two sides, are refused, as is a room naming a module the project doesn't hold."""
+        with raises(ProjectError):
+            await by.started(Project(rooms=Rooms.of(Room(name="runs"))))
+        with raises(ProjectError):
+            await by.started(Project(rooms=Rooms().drop("project")))
+        stray = Room(name="runs", modules=Selected.only("narration"))
+        with raises(ProjectError):
+            await by.started(Project(rooms=Rooms().add(stray)))
+
+    @lup.promise
+    async def modules_declaring_one_cache_share_it(self, by: Testing) -> None:
+        """Modules declaring a cache of one name alike share it, the plan holding it once; declaring it differently is refused."""
+        cache = Cache(name="elan", why="Lean's toolchains", variable="ELAN_HOME")
+        alike = Modules.default().add(
+            Sharing(caches=Caches.of(cache)), Proofing(caches=Caches.of(cache))
+        )
+        started = await by.started(Project(modules=alike))
+        assert started.plan.caches == [cache]
+        other = cache.model_copy(update={"variable": "LEAN_HOME"})
+        unlike = Modules.default().add(
+            Sharing(caches=Caches.of(cache)), Proofing(caches=Caches.of(other))
+        )
+        with raises(ProjectError):
+            await by.started(Project(modules=unlike))

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.15"
 
 [options]
@@ -463,7 +463,7 @@ wheels = [
 [[package]]
 name = "lup"
 version = "0.1.0"
-source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65#1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1#01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 dependencies = [
     { name = "mcp" },
     { name = "pydantic" },
@@ -523,7 +523,7 @@ provides-extras = ["environment", "dashboard"]
 [[package]]
 name = "lup-dev"
 version = "0.1.0"
-source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-dev&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65#1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-dev&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1#01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 dependencies = [
     { name = "filelock" },
     { name = "httpx" },
@@ -543,7 +543,7 @@ dependencies = [
 [[package]]
 name = "lup-ledger"
 version = "0.1.0"
-source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-ledger&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65#1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-ledger&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1#01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 dependencies = [
     { name = "lup" },
     { name = "pydantic" },
@@ -584,12 +584,12 @@ dev = [
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.16.10" },
 ]
-second-lup = [{ name = "lup-dev", git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-dev&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65" }]
+second-lup = [{ name = "lup-dev", git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-dev&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1" }]
 
 [[package]]
 name = "lup-transcripts"
 version = "0.1.0"
-source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-transcripts&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65#1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-transcripts&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1#01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 dependencies = [
     { name = "lup" },
 ]

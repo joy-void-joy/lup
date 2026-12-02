@@ -282,8 +282,8 @@ class Telling(ABC):
     """A started lup's guidance, as a session's start renders it."""
 
     @abstractmethod
-    async def guidance(self, by: Agent) -> Guidance:
-        """Render what the session `by` is told at its start of the modules: each section, on its part as made here."""
+    async def guidance(self, by: Agent, room: str | None = None) -> Guidance:
+        """Render what the session `by` is told at its start of the modules, those of the project's room called `room` alone where it's given: each section, on its part as made here."""
 
 
 class Page(Model, ABC):
@@ -385,13 +385,14 @@ class Started(Model, arbitrary_types_allowed=True):
         """Check the promise named `promise` of the module named `module`, or every one where none is named, as the gate does, and say how each fared."""
         return await self.doors.checked(module, promise)
 
-    async def guidance(self, by: Agent) -> Guidance:
-        """Render what the session `by` is told at its start of its modules: each section they serve, in the declaration's order, on its part as started here.
+    async def guidance(self, by: Agent, room: str | None = None) -> Guidance:
+        """Render what the session `by` is told at its start of its modules, those of the project's room called `room` alone where it's given, as a session in it is told: each section they serve, in the declaration's order, on its part as started here.
 
         Raise `GuidanceError`, naming its module, where a section doesn't
-        render.
+        render, and `ProjectError` where the project has no room called
+        `room`.
         """
-        return await self.telling.guidance(by)
+        return await self.telling.guidance(by, room)
 
     async def happened(self, event: Event) -> Heeded:
         """Run every method run at `event` of the classes started, wherever each runs, a session's room among them, and say what they answered: their words, in order, and the first refusal, as a session's hook would tell them.

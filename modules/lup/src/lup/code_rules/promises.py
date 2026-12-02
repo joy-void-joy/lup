@@ -4,8 +4,8 @@ Each runs the command through the harness on a worktree in a temporary
 directory. git, node (the engine), pnpm and ruff are stood in for: git answers
 as a repository there would, and the engine answers the findings and `# lup:`
 comments each promise draws. Each promise reads whether the check was refused,
-what the engine was asked, and the files as they're left, never its words
-(`README.md` here). The rules' own examples are the engine's, which build
+what the engine was asked, and the files as they're left, never its words.
+The rules' own examples are the engine's, which build
 pyright's program for real.
 """
 
@@ -312,13 +312,20 @@ def ran(runs: list[ProgramRun], program: str, word: str) -> list[ProgramRun]:
 
 
 def project(dropped: list[Named] | None = None) -> Project:
-    """Return a project of lup's default modules and the code rules, the rules of `dropped` left out where it's given."""
+    """Return a project of lup's default modules and the code rules, the rules of `dropped` left out where it's given; the review dropped, whose part hearing each call asks git what the promises' stand-in for it doesn't answer."""
     selected = (
         CodeRules()
         if dropped is None
         else CodeRules(rules=Rules.all().drop(*dropped, why="the promise drops it"))
     )
-    return Project(modules=Modules.default().add(selected))
+    return Project(
+        modules=Modules.default()
+        .drop(
+            "review",
+            why="its part snapshots the worktree at each call, through a git the promises stand in for as the code rules ask it alone",
+        )
+        .add(selected)
+    )
 
 
 @contextmanager

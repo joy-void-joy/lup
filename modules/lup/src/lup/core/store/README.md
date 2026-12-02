@@ -40,8 +40,8 @@ class Submitted(Model):
     key: int
 
 
-class Runs(Part):
-    """Keeping each run's submissions."""
+class Runs(Part, project=True):
+    """Keeping each run's submissions: the project's own part, which the agent's `submit` tool, in their room, calls."""
 
     @lup.service
     async def submitted(self, submitting: Submitting, by: Agent) -> Submitted:
@@ -78,7 +78,7 @@ A module lists its kinds in a `Recorded` field, a selection as `Parts` is. Resol
 
 **Who may write what:**
 - **A project's own code** (`Codebase`) keeps and reads its own repository's records alone: another's node reads as none, and an edge to it, or naming another repository, is refused. The machine's own parts name the repository they keep or read.
-- **An agent reaches the store through a module's code,** never from their room: a tool or service whose code runs in the project's container, from the commit the operator approved, keeps what the agent's call says, so code an agent wrote and nobody approved writes no record.
+- **An agent reaches the store through a module's code,** never from their room: a part in a session's room, the worktree's code, is refused, and a service of the project's own part (`project=True`), running in the project's container from the commit the operator approved, keeps what the agent's call says, so code an agent wrote and nobody approved writes no record.
 - **The store says each record's repository, writer and time,** from who lup says calls, whatever the record holds: the writer is an agent of the project the module's code names (`by=`), whose call it answers, or nobody, for the module's own record, and never the operator. A record by the operator is one lup saw come from them, through a module's part holding the database: the inbox's commands.
 - **The door keeps no kind of a module keeping its records on the database directly,** nor one deriving from one: the inbox's parties, concerns and items, and the operator's acts on them, are the inbox's alone. A module's own kind of item goes through the inbox's `post` (`lup/inbox/README.md`).
 
