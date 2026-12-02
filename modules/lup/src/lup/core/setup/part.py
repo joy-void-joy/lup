@@ -334,8 +334,9 @@ class Setup(Part, project=True):
         """Return the modules a declaration written for `template`, or for none, selects: the preset named `preset` among those the core offers (`Core.presets`), or, `custom`, those `picked` names, or lup's defaults where it names none; each beside the core and what it requires, in the order lup lists its modules.
 
         Refuse a preset the core doesn't offer, a module lup doesn't ship, one
-        whose module it requires isn't picked too, and modules picked for a
-        template laid as a tree, whose own declaration selects its modules.
+        picked without a module it requires or whose parts its parts call
+        (`Part.calls`), and modules picked for a template laid as a tree, whose
+        own declaration selects its modules.
         """
         if template is not None and template.tree() is not None:
             if preset != DEFAULTS.name or picked is not None:
@@ -375,11 +376,32 @@ class Setup(Part, project=True):
             if each.name in always or each.name in named
         ]
         names = [each.name for each in chosen]
-        lacking = [
-            f"`{each.name}` requires `{need.name}`"
+        serving = [
+            (part, each.name)
+            for each in self.declared.modules
+            for part in each.held(Parts)
+        ]
+        calling = [
+            (each.name, module)
             for each in chosen
-            for need in each.requires
-            if need.name not in names
+            for part in each.held(Parts)
+            for called in part.calls
+            if not (called.machine or called.shared)
+            for serves, module in serving
+            if issubclass(serves, called)
+        ]
+        lacking = [
+            *(
+                f"`{each.name}` requires `{need.name}`"
+                for each in chosen
+                for need in each.requires
+                if need.name not in names
+            ),
+            *(
+                f"`{module}` calls on `{needed}`"
+                for module, needed in dict.fromkeys(calling)
+                if needed not in names
+            ),
         ]
         if lacking:
             message = f"{', '.join(lacking)}: pick it too, or leave out what needs it"

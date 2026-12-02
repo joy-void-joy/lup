@@ -458,7 +458,7 @@ class SetupPromises(Part):
     async def the_modules_picked_are_those_the_declaration_selects(
         self, by: Testing
     ) -> None:
-        """`lup init` and `lup new` write a declaration selecting the modules picked: a preset's, lup's defaults for `default`, or, `custom`, those named, lup's defaults where none are; the core and what it requires always among them, in the order lup lists its modules. A module picked without one it requires is refused."""
+        """`lup init` and `lup new` write a declaration selecting the modules picked: a preset's, lup's defaults for `default`, or, `custom`, those named, lup's defaults where none are; the core and what it requires always among them, in the order lup lists its modules. A module picked without one it requires, or one whose parts its parts call, is refused."""
         picking = by.any(Picking)
         initializing = by.any(bool)
         shipped = (await by.started(Project())).modules
@@ -487,12 +487,27 @@ class SetupPromises(Part):
             else:
                 given = {"name": "grove", "directory": str(root), **chosen}
                 answered = await started.run("core", "new", given, Operator())
+            serving = [
+                (part, each.name) for each in shipped for part in each.held(lup.Parts)
+            ]
             lacking = [
-                need.name
-                for each in shipped
-                if each.name in expected
-                for need in each.requires
-                if need.name not in expected
+                *(
+                    need.name
+                    for each in shipped
+                    if each.name in expected
+                    for need in each.requires
+                    if need.name not in expected
+                ),
+                *(
+                    module
+                    for each in shipped
+                    if each.name in expected
+                    for part in each.held(lup.Parts)
+                    for called in part.calls
+                    if not (called.machine or called.shared)
+                    for serves, module in serving
+                    if issubclass(serves, called) and module not in expected
+                ),
             ]
             if lacking:
                 assert isinstance(answered, Refused)
