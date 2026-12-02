@@ -10,7 +10,8 @@ it works (`lup.saying`), the fields the command line fills from where it's
 typed (`Repository`, `Common`) or asks at a terminal (`Ask`, `Hidden`), lup's
 events (a
 part's own start and stop, and a session's: `CallFinished` and the rest),
-what a module declares for its sessions' rooms (`Packages`, `SecretFiles`), and
+what a module declares for its sessions' rooms (`Packages`, `SecretFiles`), what
+each path of a project is (`PathRoles`, each a `PathRole` naming a `Role`), and
 the parts a module is made of (`Part`, listed in its `Parts`, holding its
 `Secret`s, its `Data` and what lasts while it runs, its `Runtime`, what
 every module declares, `Declared`, and what the operator's machine lends it,
@@ -92,6 +93,7 @@ from lup.core.doors.saying import saying
 from lup.core.doors.service import UncarriedError, heeded, service, within
 from lup.core.doors.tool import tool
 from lup.core.errors import LupError
+from lup.core.roles import PathRole, PathRoles, Role
 from lup.core.running.packages import Package, Packages
 from lup.core.running.secret_files import SecretFile, SecretFiles
 from lup.core.setup.templates import Template, Templates
@@ -204,6 +206,8 @@ __all__ = [
     "Part",
     "Parts",
     "Party",
+    "PathRole",
+    "PathRoles",
     "Profile",
     "Profiles",
     "Program",
@@ -213,6 +217,7 @@ __all__ = [
     "Referred",
     "RefusedError",
     "Repository",
+    "Role",
     "Runtime",
     "RuntimeDefaults",
     "Secret",

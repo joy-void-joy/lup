@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import ClassVar
 
+from lup.core import roles as path_roles
 from lup.core.command_line.promises import CommandLinePromises
 from lup.core.declaration.module import Module
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
@@ -20,6 +21,9 @@ from lup.core.lifecycle.part import Lifecycle
 from lup.core.lifecycle.promises import LifecyclePromises
 from lup.core.programs.git.promises import GitPromises
 from lup.core.programs.promises import ProgramsPromises
+from lup.core.roles import PathRoles
+from lup.core.roles.part import Placed
+from lup.core.roles.promises import RolesPromises
 from lup.core.running import secret_files
 from lup.core.running.packages import Packages, standard
 from lup.core.running.plan import CORE
@@ -94,6 +98,8 @@ class Core(Module):
         LifecyclePromises,
         Reading,
         DocsPromises,
+        Placed,
+        RolesPromises,
     )
     requires: ClassVar[list[type[Module]]] = [Inbox]
     tones: Tones = Tones.of(*SHELL_TONES)
@@ -130,6 +136,10 @@ class Core(Module):
     """The files that hold secrets by the names tools give them, which every
     session's room hides where the repository's git objects don't hold their
     content, and which a module's own add to (`lup.machine.rooms`)."""
+    roles: PathRoles = PathRoles.of(*path_roles.standard())
+    """What each path of a project is, by the patterns every project's paths
+    start from, which a module's own roles say more than, declared after them
+    (`lup.core.roles`)."""
     templates: Templates = Templates.of(EMPTY)
     """The templates `lup new` and `lup init` offer, in the order offered:
     `empty`, a module of the project's own named after it, first, the one `lup
