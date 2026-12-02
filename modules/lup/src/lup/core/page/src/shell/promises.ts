@@ -1572,6 +1572,7 @@ function paperOf(run: number): Viewing {
 /** A layout as a project's dashboard declares one: the runs, the paper of the run the cursor is in beside them, and that paper's outline. */
 const papers: Layout = {
     name: "papers",
+    side: "project",
     columns: [
         { width: 2, characters: null, panes: [{ pane: "viewed", name: "runs", shows: root, height: 1 }] },
         { width: 3, characters: null, panes: [{ pane: "following", name: "paper", follows: "runs", height: 1 }] },
@@ -1669,7 +1670,7 @@ scenario("gt and gT go between the dashboard's tabs, each layout kept as it was,
     const memory = runsIn([1, 2]);
     const parent = document.createElement("div");
     document.body.append(parent);
-    const core: Layout = { name: "lup", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
+    const core: Layout = { name: "lup", side: "dev", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
     const tabs: Tab[] = [
         { repository: null, owned: { module: "core", kind: core }, address: "/" },
         { repository: null, owned: { module: "papers", kind: papers }, address: "/lup-next/papers" },
@@ -1700,7 +1701,7 @@ scenario("gt and gT go between the dashboard's tabs, each layout kept as it was,
 });
 
 scenario("The dashboard's tabs are every project's layouts: the home repository's first, lup's own at /, then each other project's, each at its repository's address", async (by) => {
-    const core: Layout = { name: "lup", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
+    const core: Layout = { name: "lup", side: "dev", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
     const others = by.any(fc.uniqueArray(fc.constantFrom("thesis", "harmon", "notes"), { maxLength: 3 }));
     const tabs = tabsOf(
         { ...looks, layouts: [{ module: "papers", kind: papers }, { module: "core", kind: core }] },
