@@ -1,4 +1,4 @@
-"""What a project's modules declare for their views to name: every tone, fold kind and mark kind, each with its module.
+"""What a project's modules declare for their views to name, and for the dashboard's page to draw: every tone, fold kind and mark kind, and every layout, each with its module.
 
 Resolving a declaration gathers them (`Looks.of`), refusing two that share a
 name, or two fold kinds that share a letter, since the page has one table of
@@ -23,6 +23,7 @@ from lup.core.shell.kinds import (
     Verb,
     Verbs,
 )
+from lup.core.shell.layouts import Layout, Layouts
 from lup.core.types import Model
 
 if TYPE_CHECKING:
@@ -46,20 +47,21 @@ class Used(Model):
 
 
 class Looks(Model):
-    """Every tone, fold kind and mark kind a project's modules declare, each with its module: what their views may name."""
+    """Every tone, fold kind and mark kind a project's modules declare, each with its module: what their views may name; and every layout they declare, which the dashboard's page draws."""
 
     tones: list[Owned[Tone]] = []
     folds: list[Owned[FoldKind]] = []
     marks: list[Owned[MarkKind]] = []
     verbs: list[Owned[Verb]] = []
+    layouts: list[Owned[Layout]] = []
 
     @classmethod
     def of(cls, modules: list[Module]) -> Looks:
         """Return what `modules` declare, the core's first.
 
-        Raise `ProjectError` where two modules declare kinds of one name, two
-        fold kinds take one letter, or a tone takes the look of a tone neither
-        the core nor its module declares.
+        Raise `ProjectError` where two modules declare kinds or layouts of
+        one name, two fold kinds take one letter, or a tone takes the look of a
+        tone neither the core nor its module declares.
         """
 
         def owned[K](selection: type[Named[K]]) -> list[Owned[K]]:
@@ -74,6 +76,11 @@ class Looks(Model):
             folds=owned(Folds),
             marks=owned(Marks),
             verbs=owned(Verbs),
+            layouts=owned(Layouts),
+        )
+        apart(
+            "layout",
+            [Owned(module=each.module, kind=each.kind.name) for each in looks.layouts],
         )
         apart(
             "tone",
@@ -133,7 +140,7 @@ class Looks(Model):
         [('core', 'Do it.'), ('machine', 'Stop.')]
         """
 
-        def added[K: Tone | FoldKind | MarkKind | Verb](
+        def added[K: Tone | FoldKind | MarkKind | Verb | Layout](
             own: list[Owned[K]], theirs: list[Owned[K]]
         ) -> list[Owned[K]]:
             taken = [each.kind.name for each in own]
@@ -144,6 +151,7 @@ class Looks(Model):
             folds=added(self.folds, other.folds),
             marks=added(self.marks, other.marks),
             verbs=added(self.verbs, other.verbs),
+            layouts=added(self.layouts, other.layouts),
         )
 
     def named[K: Tone | FoldKind | MarkKind | Verb](

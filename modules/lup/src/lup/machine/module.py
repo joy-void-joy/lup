@@ -8,8 +8,9 @@ this module.
 
 from datetime import timedelta
 from pathlib import Path
+from typing import ClassVar
 
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import (
     FoldKind,
@@ -21,6 +22,7 @@ from lup.core.shell.kinds import (
     Verb,
     Verbs,
 )
+from lup.core.store.records import Recorded
 from lup.machine.approvals import Approvals
 from lup.machine.carrying import Carrying
 from lup.machine.containers import Containers
@@ -39,10 +41,11 @@ from lup.machine.promises import (
     TreesPromises,
     WithoutPromises,
 )
+from lup.machine.reviews import ApprovalWaits, Reviews
 from lup.machine.rooms.part import Rooms
 from lup.machine.secrets import Secrets
 from lup.machine.sessions.part import Sessions
-from lup.machine.sessions.promises import SessionsPromises
+from lup.machine.sessions.promises import RoomedSessionsPromises, SessionsPromises
 from lup.machine.trees import Trees
 
 
@@ -58,12 +61,15 @@ class Hosting(Module):
     """
 
     name = "machine"
+    side: ClassVar[Side] = "both"
+    """The machine starts and holds every session, on either side."""
     parts: Parts = Parts.of(
         Containers,
         Secrets,
         Logins,
         Trees,
         Approvals,
+        Reviews,
         Carrying,
         Projects,
         Sessions,
@@ -80,6 +86,7 @@ class Hosting(Module):
         MachinewidePromises,
         AimingPromises,
         SessionsPromises,
+        RoomedSessionsPromises,
     )
     tones: Tones = Tones.of(
         Tone(name="up", colour="ok"),
@@ -95,10 +102,20 @@ class Hosting(Module):
             called="project",
             starts_open=True,
             colour="cyan",
-        )
+        ),
+        FoldKind(
+            name="approval",
+            letter="y",
+            called="approval",
+            colour="orange",
+            outlined=True,
+        ),
     )
     """A project `status` shows, its containers under it, or the machine's own
-    parts."""
+    parts; and a commit waiting on your approval, its review under it."""
+    kinds: Recorded = Recorded.of(ApprovalWaits)
+    """A commit waiting on your approval in its project's inbox, lup's own
+    item (`Reviews.ask`)."""
     verbs: Verbs = Verbs.of(
         Verb(name="spawn", says="Start a session in this project."),
         Verb(name="interrupt", says="Interrupt its turn under way."),

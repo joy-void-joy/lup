@@ -1,8 +1,9 @@
 """`Landing`: the module an agent finishing a piece lands it through, and the operator puts it on trial and accepts it, among lup's default modules."""
 
+from datetime import timedelta
 from typing import ClassVar
 
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import FoldKind, Folds
 from lup.core.store.records import Recorded
@@ -22,6 +23,8 @@ class Landing(Module):
     """
 
     name = "landing"
+    side: ClassVar[Side] = "dev"
+    """A dev session lands what it built for the operator's review."""
     requires: ClassVar[list[type[Module]]] = [Gate]
     integration: str = "dev"
     """The branch work starts from and accepted work lands on, which only the
@@ -29,6 +32,12 @@ class Landing(Module):
     remote: str = "origin"
     """The remote the integration branch is read from and pushed to, by its
     name in the repository's configuration."""
+    attempts: int = 15
+    """How many times the queue tries a branch where what refused it isn't the
+    branch's, as the project not open yet as the machine starts, before it
+    says lup couldn't accept it: about ten minutes, as `pausing` spaces them."""
+    pausing: timedelta = timedelta(minutes=1)
+    """The longest the queue waits between two tries of one branch."""
     released: str = "main"
     """The branch a release lands on, which only the operator merges into: no
     branch of that name lands."""

@@ -30,6 +30,9 @@ class Quote(Model):
 
     viewing: Viewing
     """The view whose block it's on, its module named."""
+    repository: str | None = None
+    """The project whose view it is, by its repository's name, a send running
+    what the part does there; none for the dashboard's home repository's."""
     block: str
     """The block's id."""
     version: str | None = None

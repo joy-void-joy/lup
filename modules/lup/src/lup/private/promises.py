@@ -3,7 +3,7 @@
 Checked through the harness, lup's parts started in one process: `Withholding`
 builds its list there, no project the machine runs among it, so the operator's
 home, user name and machine name are withheld, and the values a promise's
-machine layer gives (`README.md` here, *Promises*).
+machine layer gives.
 """
 
 import tempfile

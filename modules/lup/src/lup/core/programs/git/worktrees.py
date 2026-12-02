@@ -4,7 +4,11 @@ For code acting on the worktree it's typed in, the gate's files, the code rules'
 or a command's own: git finds the repository through the worktree's `.git`, as
 the agent's own git does, reading the operator's configuration, so what it says
 of the files is what their `git add` or `git commit` would. The machine reading
-a repository a room writes pins git to it instead (`Store`).
+a repository a room writes pins git to it instead (`Store`): found from a
+worktree, git 2.55.0's `rev-parse --git-common-dir` followed the worktree's
+`.git` and its entry's `commondir`, which a room writes, wherever they named
+(2026-11-09; the second lup's `docs/field-notes.md`, *Host-side git in a
+repository the room writes*).
 """
 
 import shutil
@@ -155,6 +159,21 @@ class Worktree(Model):
                 return None
             case _:
                 message = f"git can't read {self.root}'s HEAD: {ran.said()}"
+                raise GitError(message)
+
+    async def branch(self) -> str | None:
+        """Return the branch the worktree has checked out, by its short name; none where its `HEAD` is detached.
+
+        Raise `GitError` where git fails otherwise.
+        """
+        ran = await self.ran("symbolic-ref", "--quiet", "--short", "HEAD")
+        match ran.status:
+            case 0:
+                return line(ran)
+            case 1:
+                return None
+            case _:
+                message = f"git can't read {self.root}'s branch: {ran.said()}"
                 raise GitError(message)
 
     async def changed(self, since: str) -> list[Changed]:

@@ -8,8 +8,8 @@ import { join } from "node:path";
 import fc from "fast-check";
 import { expect, test } from "vitest";
 
-import type { Block, Blocks, Fold, Line, Markdown, Offer, Viewing } from "../generated/read";
-import { every, foldKind, nodeAt, offsetOf, section, textOf, type Node } from "../document/tree";
+import type { Block, Blocks, Diff, Fold, Layout, Line, Markdown, Offer, Viewing } from "../generated/read";
+import { every, foldKind, nodeAt, offsetOf, ownLines, section, textOf, type Node } from "../document/tree";
 import { blocks, fold } from "../testing/blocks";
 import { press } from "../testing/keys";
 import { Memory, looks } from "../testing/memory";
@@ -23,7 +23,8 @@ import { hiddenOn } from "./markdown";
 import { formulas } from "./maths";
 import { colours } from "./palette";
 import { beside, cursorFolds, type Beside } from "./margin";
-import { Shell, type ShellState } from "./shell";
+import { Dashboard, Laid, tabsOf, type Tab } from "./layout";
+import { Shell, type ShellState, type Tabbing } from "./shell";
 import { ticked } from "./ticking";
 
 bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))]);
@@ -337,7 +338,7 @@ scenario("A view answering again keeps what an open fold read under it, the fold
         reaches: null,
         sighted: null, standing: null,
         aside: [],
-        home: null,
+        home: null, beside: null,
         kind: "note",
         summary: [{ text: "note", tone: "plain", ticking: null, gauge: null, refers: null }],
         open: true,
@@ -411,8 +412,9 @@ scenario("Moving in the outline takes the document to that fold, and the documen
         expect(opened.foldAt()?.key).toBe(chosen.block.id);
         await press(opened, ["G"]);
         const marked = nodeAt(outline.document.root, outline.view.state.selection.main.head);
+        // The innermost fold holding the cursor that the outline shows: a note, or a file.
         let around = opened.foldAt();
-        while (around !== null && !(around.block?.block === "fold" && around.block.kind === "note")) {
+        while (around !== null && opened.kinds.folds.get(foldKind(around) ?? "")?.outlined !== true) {
             around = around.parent;
         }
         expect(marked.block?.id).toBe(around?.key ?? marked.block?.id);
@@ -431,9 +433,9 @@ scenario("Esc twice in Normal mode enters pane mode, an Esc leaving insert mode 
         keyed(opened, "Escape");
         expect(opened.panes?.chosen()).toBeNull();
         keyed(opened, "Escape");
-        expect(opened.panes?.chosen()).toBe("document");
+        expect(opened.panes?.chosen()).toBe(opened);
         keyed(opened, "h");
-        expect(opened.panes?.chosen()).toBe("outline");
+        expect(opened.panes?.chosen()).toBe(opened.outline?.shell);
         keyed(opened, "Enter");
         expect(opened.panes?.chosen()).toBeNull();
     } finally {
@@ -530,11 +532,11 @@ scenario("Space s on a comment sends it to the party chosen in the window among 
         reaches: { party: "pile", repository: "harness", path: name },
         sighted: null, standing: null,
         aside: [],
-        home: null,
+        home: null, beside: null,
         kind: "party",
         summary: [{ text: name, tone: "strong", ticking: null, gauge: null, refers: null }],
         open: null,
-        content: [{ block: "line", id: "said", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, spans: [{ text: "said", tone: "plain", ticking: null, gauge: null, refers: null }] }],
+        content: [{ block: "line", id: "said", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, spans: [{ text: "said", tone: "plain", ticking: null, gauge: null, refers: null }] }],
     };
     const other: Fold = { ...party, id: "other", reaches: { party: "pile", repository: "harness", path: "other" }, summary: [{ text: "other", tone: "strong", ticking: null, gauge: null, refers: null }] };
     const { shell: opened, memory, parent } = shellOn([other, party]);
@@ -563,7 +565,7 @@ scenario("A span that ticks says, when it's drawn, the time since its moment in 
     const seconds = by.any(fc.integer({ min: 0, max: 30 * 86400 }));
     const first = by.any(fc.constantFrom(null, "just in"));
     const [size, unit] = ([[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]] as const).find(([each]) => seconds >= each) ?? [1, "s"];
-    const said = ticked({ since: new Date(since).toISOString(), said: "waiting {}", first }, since + seconds * 1000);
+    const said = ticked({ since: new Date(since).toISOString(), before: "waiting ", after: "", first }, since + seconds * 1000);
     expect(said).toBe(seconds < 60 && first !== null ? first : `waiting ${Math.floor(seconds / size)}${unit}`);
 });
 
@@ -625,6 +627,23 @@ scenario("A fold of a kind that starts closed shows its summary alone until it's
     }
 });
 
+scenario("za on a selection holding folds one inside another closes each of them, however deep they nest", async (by) => {
+    const depth = by.any(fc.integer({ min: 2, max: 5 }));
+    let made: Fold = foldOf(`f${depth}`, [lineOf("deepest", "the deepest line")]);
+    for (let at = depth - 1; at >= 1; at--) {
+        made = foldOf(`f${at}`, [made, lineOf(`after${at}`, "after it")]);
+    }
+    const { shell: opened, parent } = shellOn([made]);
+    try {
+        opened.go(0);
+        await press(opened, ["V", "G", "z", "a"]);
+        expect(opened.state().closed).toEqual(Array.from({ length: depth }, (_, at) => ["root", ...Array.from({ length: at + 1 }, (_, each) => `f${each + 1}`)].join("/")));
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
 scenario("A fold read as it opens reads its view once opened, and shows its answer under its summary", async (by) => {
     const reads: Viewing = { module: "notes", view: "note", given: { number: 1 } };
     const summary = by.any(fc.string({ maxLength: 8 }));
@@ -636,7 +655,7 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
         reaches: null,
         sighted: null, standing: null,
         aside: [],
-        home: null,
+        home: null, beside: null,
         kind: "note",
         summary: [{ text: summary, tone: "plain", ticking: null, gauge: null, refers: null }],
         open: null,
@@ -656,9 +675,39 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
     }
 });
 
+scenario("A fold reads its view only while it's open and shows: closing it, or a fold over it, stops the reading, and it reads afresh as it shows again", async (by) => {
+    const reads: Viewing = { module: "notes", view: "note", given: { number: 1 } };
+    const said = by.any(fc.constantFrom("what it reads", "a note"));
+    const reading: Fold = { ...foldOf("n", []), content: reads };
+    const memory = single(answer([foldOf("outer", [lineOf("first", "first"), reading])]));
+    memory.set(reads, answer([lineOf("said", said)]));
+    const opened = new Shell(document.createElement("div"), root, looks, memory);
+    const at = (key: string): void => {
+        opened.go(offsetOf(opened.document.node(key) ?? opened.document.root));
+    };
+    try {
+        expect(memory.watching(reads)).toBe(1);
+        at("root/outer/n");
+        await press(opened, ["z", "c"]);
+        expect(memory.watching(reads)).toBe(0);
+        await press(opened, ["z", "o"]);
+        expect(memory.watching(reads)).toBe(1);
+        expect(opened.state().text).toContain(said);
+        at("root/outer");
+        await press(opened, ["z", "c"]);
+        expect(memory.watching(reads)).toBe(0);
+        await press(opened, ["z", "o"]);
+        expect(memory.watching(reads)).toBe(1);
+        memory.set(root, answer([lineOf("first", "first")]));
+        expect(memory.watching(reads)).toBe(0);
+    } finally {
+        opened.destroy();
+    }
+});
+
 /** Return a Markdown block saying `text`, keyed `id`. */
 function written(id: string, text: string): Markdown {
-    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, text, tone: "plain", anchors: [], refers: [], macros: {} };
+    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, text, tone: "plain", anchors: [], refers: [], macros: {} };
 }
 
 /** Return where the Markdown hides marks on the line `number` of `shell`'s text, from 1, as stretches from the line's start. */
@@ -900,12 +949,12 @@ function offersOf(id: string, verbs: readonly string[]): Offer[] {
 
 /** A line saying `text`, of id `id`. */
 function lineOf(id: string, text: string): Line {
-    return { block: "line", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, spans: [{ text, tone: "plain", ticking: null, gauge: null, refers: null }] };
+    return { block: "line", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, spans: [{ text, tone: "plain", ticking: null, gauge: null, refers: null }] };
 }
 
 /** Markdown saying `text`, of id `id`. */
 function markdownOf(id: string, text: string): Markdown {
-    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, text, tone: "plain", anchors: [], refers: [], macros: {} };
+    return { block: "markdown", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, text, tone: "plain", anchors: [], refers: [], macros: {} };
 }
 
 /** An open fold of the kind `note`, of id `id`, holding `content`. */
@@ -919,7 +968,7 @@ function foldOf(id: string, content: Block[]): Fold {
         sighted: null,
         standing: null,
         aside: [],
-        home: null,
+        home: null, beside: null,
         kind: "note",
         summary: [{ text: `the fold ${id}`, tone: "plain", ticking: null, gauge: null, refers: null }],
         open: true,
@@ -937,7 +986,7 @@ function offering(made: readonly Block[], pick: (id: string) => readonly string[
 
 scenario("Space d marks done on the innermost block at the cursor that offers it, Space x puts decline in its place there, and the second Ctrl+Enter sends what's marked", async (by) => {
     const item: Line = { ...lineOf("item", "an item"), offers: offersOf("item", ["done"]) };
-    const body: Markdown = { block: "markdown", id: "body", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, text: by.any(fc.constantFrom("the body", "a\nb")), tone: "plain", anchors: [], refers: [], macros: {} };
+    const body: Markdown = { block: "markdown", id: "body", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, text: by.any(fc.constantFrom("the body", "a\nb")), tone: "plain", anchors: [], refers: [], macros: {} };
     const concern: Fold = { ...foldOf("c", [item, body]), offers: offersOf("c", ["done", "decline"]) };
     const { shell: opened, memory, parent } = shellOn([concern]);
     try {
@@ -1210,7 +1259,7 @@ scenario("The header says what cites the line the cursor is on, the nearest anch
 scenario("A comment typed above another leaves the lower one drawn as it is: its first line says whom it reaches, at each key typed", async (by) => {
     const upper = by.any(fc.constantFrom("a", "first line"));
     const lower = by.any(fc.constantFrom("b", "second line"));
-    const block: Markdown = { block: "markdown", id: "text", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, anchors: [], refers: [], text: `${upper}\n${lower}`, tone: "plain", macros: {} };
+    const block: Markdown = { block: "markdown", id: "text", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, anchors: [], refers: [], text: `${upper}\n${lower}`, tone: "plain", macros: {} };
     const { shell: opened, parent } = shellOn([block]);
     const firsts = (): string[] => [...parent.querySelectorAll(".lup-comment-first")].map((line) => line.textContent ?? "");
     try {
@@ -1275,7 +1324,7 @@ scenario("Once Space is pressed the line of keys lists each key that may follow 
 });
 
 /** A file's change, of path `path`, from `before` to `after`, closed under its header. */
-function diffOf(path: string, before: string, after: string): Block {
+function diffOf(path: string, before: string, after: string): Diff {
     return {
         block: "diff",
         id: path,
@@ -1285,14 +1334,15 @@ function diffOf(path: string, before: string, after: string): Block {
         sighted: null,
         standing: null,
         aside: [],
-        home: null,
+        home: null, beside: null,
         path,
         before: { kind: "text", text: before },
         after: { kind: "text", text: after },
         says: [],
         marks: [],
+        context: 3,
         open: false,
-    } as Block;
+    };
 }
 
 scenario("A file's added and removed lines are drawn as such, and ]f and ]c go to the next file and the next change, ]c opening the file", async (by) => {
@@ -1313,6 +1363,78 @@ scenario("A file's added and removed lines are drawn as such, and ]f and ]c go t
         expect(drawn).toEqual(["-old", "+new"]);
         await press(opened, ["]", "c"]);
         expect(nodeAt(opened.document.root, opened.view.state.selection.main.head).key).toBe("root/b.py");
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("A change's unchanged lines farther than its context from what changed fold away closed, as unchanged lines; one opened, a comment written under a line in it quotes the file's line, and stays under it as the change moves", async (by) => {
+    const changed = by.any(fc.integer({ min: 8, max: 12 }));
+    const lines = Array.from({ length: 20 }, (_, at) => `l${at + 1}`);
+    const text = (each: readonly string[]): string => each.map((line) => `${line}\n`).join("");
+    const file: Diff = { ...diffOf("a.py", text(lines), text(lines.map((line, at) => (at + 1 === changed ? "changed" : line)))), open: true };
+    const { shell: opened, memory, parent } = shellOn([file]);
+    try {
+        const runs = (): Node[] => every(opened.document.root).filter((node) => node.kind === "lines");
+        // Three lines either side of the line removed and the one put in its place show; the rest fold.
+        expect(runs().map((node) => [node.head[0], node.head.length, opened.isOpen(node)])).toEqual([
+            ["l1", changed - 4, false],
+            [`l${changed + 4}`, 17 - changed, false],
+        ]);
+        const first = runs()[0];
+        expect(first === undefined ? [] : opened.state().closed).toContain(first?.key);
+        opened.go(offsetOf(first ?? opened.document.root));
+        await press(opened, ["z", "a"]);
+        expect(first === undefined ? false : opened.isOpen(first)).toBe(true);
+        const block = opened.document.node("root/a.py") ?? opened.document.root;
+        // The file's own lines count its header first, then each of its rows: l3 is its fourth.
+        opened.go(ownLines(block)[3]?.from ?? 0);
+        await press(opened, ["o", "w", "h", "y", "<Esc>"]);
+        expect(memory.draft.comments.map((each) => [each.on.block, each.on.line, each.on.lines])).toEqual([["a.py", 3, ["l3"]]]);
+        const under = (): string | undefined => {
+            const node = every(opened.document.root).find((each) => each.kind === "comment");
+            const start = node === undefined ? 0 : offsetOf(node);
+            return opened.view.state.doc.sliceString(0, Math.max(start - 1, 0)).split("\n").at(-1);
+        };
+        expect(under()).toBe("l3");
+        // The change moves next to it: l3 shows among the lines around it, its comment under it.
+        memory.set(root, answer([{ ...file, after: { kind: "text", text: text(lines.map((line, at) => (at === 1 ? "moved" : line))) } }]));
+        await press(opened, []);
+        expect(runs().every((node) => !node.head.includes("l3"))).toBe(true);
+        expect(under()).toBe("l3");
+        expect(memory.draft.comments.map((each) => each.words)).toEqual(["why"]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("Ctrl+D and Ctrl+U stop at the edge of an open file: on its last line before going on into the next, then on the next's header; going up, on its header, then on the last line before it", async (by) => {
+    const step = by.any(fc.integer({ min: 2, max: 5 }));
+    const rows = (name: string): string => Array.from({ length: 12 }, (_, at) => `${name}${at + 1}\n`).join("");
+    const { shell: opened, parent } = shellOn([lineOf("top", "the top"), { ...diffOf("a.py", "", rows("a")), open: true }, { ...diffOf("b.py", "", rows("b")), open: true }]);
+    try {
+        // Line 1 the top, 2 a.py's header, 3 to 14 its rows, 15 b.py's header, 16 to 27 its rows.
+        const line = (): number => opened.view.state.doc.lineAt(opened.view.state.selection.main.head).number;
+        const paging = async (keys: string): Promise<number> => {
+            await press(opened, [...String(step), keys]);
+            return line();
+        };
+        opened.go(opened.view.state.doc.line(3).from);
+        // As many presses as reach the end, and a few more: paging never stops short of it for good.
+        const down: number[] = [];
+        for (let pressed = 0; pressed < 27 && down.at(-1) !== 27; pressed++) {
+            down.push(await paging("<C-d>"));
+        }
+        const across = (from: number, to: number): number[] => Array.from({ length: Math.ceil((to - from) / step) }, (_, at) => Math.min(from + (at + 1) * step, to));
+        expect(down).toEqual([...across(3, 14), 15, ...across(15, 27)]);
+        const up: number[] = [];
+        for (let pressed = 0; pressed < 27 && up.at(-1) !== 1; pressed++) {
+            up.push(await paging("<C-u>"));
+        }
+        // Up to b.py's header, across onto a.py's last line, up to its header, across onto the top.
+        expect(up).toEqual([...across(-27, -15).map((each) => -each), 14, ...across(-14, -2).map((each) => -each), 1]);
     } finally {
         opened.destroy();
         parent.remove();
@@ -1440,4 +1562,157 @@ scenario("A verb's key marks nothing a closed fold hides, where the cursor rests
         opened.destroy();
         parent.remove();
     }
+});
+
+/** The view of a run's paper, as a pane following the runs shows it. */
+function paperOf(run: number): Viewing {
+    return { module: "papers", view: "paper", given: { run } };
+}
+
+/** A layout as a project's dashboard declares one: the runs, the paper of the run the cursor is in beside them, and that paper's outline. */
+const papers: Layout = {
+    name: "papers",
+    columns: [
+        { width: 2, characters: null, panes: [{ pane: "viewed", name: "runs", shows: root, height: 1 }] },
+        { width: 3, characters: null, panes: [{ pane: "following", name: "paper", follows: "runs", height: 1 }] },
+        { width: 1, characters: 30, panes: [{ pane: "outlining", name: "sections", outlines: "paper", height: 1 }] },
+    ],
+};
+
+/** Return a memory answering the runs `runs`, each a fold whose `beside` is its paper, a line said in it, and each run's paper, a section fold of its own. */
+function runsIn(runs: readonly number[]): Memory {
+    const memory = new Memory();
+    memory.set(
+        root,
+        answer(runs.map((run) => ({ ...foldOf(`run-${run}`, [lineOf("said", `run ${run} says hello`)]), beside: paperOf(run) }))),
+    );
+    for (const run of runs) {
+        memory.set(paperOf(run), answer([foldOf(`section-${run}`, [written("text", `run ${run}'s paper`)])]));
+    }
+    return memory;
+}
+
+/** Return the layout `papers` drawn over `memory` in a page the document holds. */
+function laidOut(memory: Memory, tabs: Tabbing | null = null): { readonly laid: Laid; readonly parent: HTMLElement } {
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const laid = new Laid(parent, papers, looks, memory, root, { extensions: [], outlining: [], tabs });
+    return { laid, parent };
+}
+
+scenario("A layout draws each of its panes where it puts them: a view in a pane showing one, beside it the view the cursor's block has beside it, and the outline of the pane outlined", async (by) => {
+    const runs = by.any(fc.uniqueArray(fc.integer({ min: 1, max: 9 }), { minLength: 1, maxLength: 4 }));
+    const { laid, parent } = laidOut(runsIn(runs));
+    try {
+        const columns = [...parent.querySelectorAll(".lup-column")].map((column) => [...column.querySelectorAll<HTMLElement>(".lup-pane")].map((pane) => pane.dataset["pane"]));
+        expect(columns).toEqual([["runs"], ["paper"], ["sections"]]);
+        expect(laid.shellOf("runs")?.state().text).toContain(`run ${runs[0]} says hello`);
+        expect(laid.shellOf("paper")?.state().text).toContain(`run ${runs[0]}'s paper`);
+        expect(laid.shellOf("paper")?.outline?.shell.state().text).toContain(`the fold section-${runs[0]}`);
+        expect(parent.querySelectorAll(".lup-keys")).toHaveLength(1);
+    } finally {
+        laid.destroy();
+        parent.remove();
+    }
+});
+
+scenario("A pane following another shows what the block holding the cursor there has beside it, the paper of the run the cursor moves into", async (by) => {
+    const runs = by.any(fc.uniqueArray(fc.integer({ min: 1, max: 9 }), { minLength: 2, maxLength: 4 }));
+    const into = by.any(fc.integer({ min: 0, max: runs.length - 1 }));
+    const { laid, parent } = laidOut(runsIn(runs));
+    try {
+        const shell = laid.shellOf("runs");
+        if (shell === null) {
+            throw new Error("the runs pane shows no view");
+        }
+        const run = runs[into] ?? 0;
+        const node = shell.document.node(`root/run-${run}/said`);
+        if (node === null) {
+            throw new Error(`run ${run} has no line said`);
+        }
+        shell.go(offsetOf(node));
+        expect(laid.shellOf("paper")?.state().text).toContain(`run ${run}'s paper`);
+        expect(laid.shellOf("paper")?.state().text).not.toContain(`run ${runs[(into + 1) % runs.length] ?? 0}'s paper`);
+    } finally {
+        laid.destroy();
+        parent.remove();
+    }
+});
+
+scenario("Pane mode moves between a layout's panes where they sit: l from the runs to the paper beside them, then to its outline, h back", async () => {
+    const { laid, parent } = laidOut(runsIn([1, 2]));
+    try {
+        const runs = laid.shellOf("runs");
+        const paper = laid.shellOf("paper");
+        if (runs === null || paper === null) {
+            throw new Error("a pane shows no view");
+        }
+        keyed(runs, "Escape");
+        keyed(runs, "Escape");
+        expect(laid.panes.chosen()).toBe(runs);
+        keyed(runs, "l");
+        expect(laid.panes.chosen()).toBe(paper);
+        keyed(runs, "l");
+        expect(laid.panes.chosen()).toBe(paper.outline?.shell);
+        keyed(runs, "h");
+        keyed(runs, "h");
+        expect(laid.panes.chosen()).toBe(runs);
+        keyed(runs, "Enter");
+        expect(laid.panes.chosen()).toBeNull();
+    } finally {
+        laid.destroy();
+        parent.remove();
+    }
+});
+
+scenario("gt and gT go between the dashboard's tabs, each layout kept as it was, the address following the tab shown", async (by) => {
+    const memory = runsIn([1, 2]);
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const core: Layout = { name: "lup", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
+    const tabs: Tab[] = [
+        { repository: null, owned: { module: "core", kind: core }, address: "/" },
+        { repository: null, owned: { module: "papers", kind: papers }, address: "/lup-next/papers" },
+    ];
+    const going = by.any(fc.constantFrom(["g", "t"], ["g", "T"]));
+    const dashboard = new Dashboard(parent, tabs, "/", (into, tab, tabbing) => new Laid(into, tab.owned.kind, looks, memory, root, { extensions: [], outlining: [], tabs: tabbing }));
+    try {
+        const first = dashboard.shown();
+        const shell = first?.shells()[0];
+        if (first === null || shell === undefined) {
+            throw new Error("the first tab shows no layout");
+        }
+        await press(shell, going);
+        expect(dashboard.shown()?.layout.name).toBe("papers");
+        expect(location.pathname).toBe("/lup-next/papers");
+        expect(first.element.parentElement?.hidden).toBe(true);
+        const second = dashboard.shown()?.shells()[0];
+        if (second === undefined) {
+            throw new Error("the second tab shows no layout");
+        }
+        await press(second, going);
+        expect(dashboard.shown()).toBe(first);
+        expect(location.pathname).toBe("/");
+    } finally {
+        dashboard.destroy();
+        parent.remove();
+    }
+});
+
+scenario("The dashboard's tabs are every project's layouts: the home repository's first, lup's own at /, then each other project's, each at its repository's address", async (by) => {
+    const core: Layout = { name: "lup", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
+    const others = by.any(fc.uniqueArray(fc.constantFrom("thesis", "harmon", "notes"), { maxLength: 3 }));
+    const tabs = tabsOf(
+        { ...looks, layouts: [{ module: "papers", kind: papers }, { module: "core", kind: core }] },
+        "lup-next",
+        others.map((repository) => ({ repository, layouts: [{ module: "core", kind: core }, { module: "papers", kind: papers }] })),
+    );
+    expect(tabs.map((each) => [each.repository, each.owned.kind.name, each.address])).toEqual([
+        [null, "lup", "/"],
+        [null, "papers", "/lup-next/papers"],
+        ...others.flatMap((repository) => [
+            [repository, "lup", `/${repository}/lup`],
+            [repository, "papers", `/${repository}/papers`],
+        ]),
+    ]);
 });

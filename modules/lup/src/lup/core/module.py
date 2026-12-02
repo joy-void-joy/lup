@@ -3,10 +3,15 @@
 from pathlib import Path
 from typing import ClassVar
 
+from lup.core import roles as path_roles
 from lup.core.command_line.promises import CommandLinePromises
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
-from lup.core.declaration.promises import DeclarationPromises, ProfilesPromises
+from lup.core.declaration.promises import (
+    DeclarationPromises,
+    ProfilesPromises,
+    SidesPromises,
+)
 from lup.core.docs.part import Reading
 from lup.core.docs.promises import DocsPromises
 from lup.core.doors.parts import Parts
@@ -20,6 +25,9 @@ from lup.core.lifecycle.part import Lifecycle
 from lup.core.lifecycle.promises import LifecyclePromises
 from lup.core.programs.git.promises import GitPromises
 from lup.core.programs.promises import ProgramsPromises
+from lup.core.roles import PathRoles
+from lup.core.roles.part import Placed
+from lup.core.roles.promises import RolesPromises
 from lup.core.running import secret_files
 from lup.core.running.packages import Packages, standard
 from lup.core.running.plan import CORE
@@ -41,6 +49,7 @@ from lup.core.shell.kinds import (
     Tones,
     Verbs,
 )
+from lup.core.shell.layouts import Column, Layout, Layouts, Outlining, Viewed
 from lup.core.shell.pages import Dashboarding, Pages
 from lup.core.shell.promises import PagesPromises, ShellPromises
 from lup.core.store.part import Store
@@ -53,25 +62,17 @@ from lup.inbox.module import Inbox
 class Core(Module):
     """What every project has, the inbox beside it.
 
-    What every project has: loading the declaration and its layers, the doors its
-    modules are reached through, checking their promises, running programs, the shell's
-    kinds, rendering guidance, the command line, setting a repository up for
-    lup, and the profiles its sessions run on; the core's other submodules as they're
-    built. It requires the inbox (`lup.inbox.module.Inbox`), a module of its own,
-    typed `lup inbox …`.
-
-    A project changes it with `.edit` as it would any module, or puts another in
-    its place with `.replace`, but can't drop it: resolving a selection without a
-    module named `core` fails, and so does one without the inbox it requires.
-    What it serves is its submodules' parts and promises; what it declares, the
-    shell's tones, fold kinds and verbs, which every module's views and commands
-    may name, and which a layer changes as any field.
+    What it declares, the shell's tones, fold kinds and verbs, every module's
+    views and commands may name, and a layer changes as any field.
     """
 
     name = CORE
+    side: ClassVar[Side] = "both"
+    """Every session, on either side, is one of the core's."""
     parts: Parts = Parts.of(
         DeclarationPromises,
         ProfilesPromises,
+        SidesPromises,
         DoorsPromises,
         PartsPromises,
         RoomsPromises,
@@ -95,6 +96,8 @@ class Core(Module):
         LifecyclePromises,
         Reading,
         DocsPromises,
+        Placed,
+        RolesPromises,
     )
     requires: ClassVar[list[type[Module]]] = [Inbox]
     tones: Tones = Tones.of(*SHELL_TONES)
@@ -108,6 +111,19 @@ class Core(Module):
     dashboard: Dashboarding = Dashboarding()
     """Whether the machine serves the dashboard, and on which port; read from
     the home repository's declaration with the machine's layer over it."""
+    layouts: Layouts = Layouts.of(
+        Layout(
+            name="lup",
+            columns=[
+                Column(
+                    characters=34,
+                    panes=[Outlining(name="outline", outlines="document")],
+                ),
+                Column(panes=[Viewed(name="document")]),
+            ],
+        )
+    )
+    """lup's own dashboard: the document, its outline beside it."""
     document: Viewing | None = None
     """The view the dashboard's document is, its root: a view listing the
     parties, each a fold of the `party` kind whose content reads what's shown of
@@ -131,6 +147,10 @@ class Core(Module):
     """The files that hold secrets by the names tools give them, which every
     session's room hides where the repository's git objects don't hold their
     content, and which a module's own add to (`lup.machine.rooms`)."""
+    roles: PathRoles = PathRoles.of(*path_roles.standard())
+    """What each path of a project is, by the patterns every project's paths
+    start from, which a module's own roles say more than, declared after them
+    (`lup.core.roles`)."""
     templates: Templates = Templates.of(EMPTY)
     """The templates `lup new` and `lup init` offer, in the order offered:
     `empty`, a module of the project's own named after it, first, the one `lup

@@ -261,6 +261,11 @@ class Records(Model, ABC):
 
         Only whole lines are read, a line still being written left for the next
         read, and a line no step could fit in skipped without being held.
+        Read in pieces, each read from where the last stopped, the four largest
+        Codex rollouts lup keeps, cut at nine points, and the five largest
+        Claude Code records, cut at seven, up to 80 MB, gave the steps one read
+        of each whole gave (Codex 0.128.0 to 0.169.0, Claude Code to 2.1.328,
+        2026-11-20).
         """
 
     @abstractmethod

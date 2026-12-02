@@ -2,7 +2,8 @@
 
 Each is checked through the harness, lup started on its default modules with
 transcripts reading a rooms' home made for the promise, written as Claude Code
-writes its records (`docs/field-notes.md`, *A session's record*), and none of
+writes its records (`lup-legacy-2`'s `docs/field-notes.md`, *A session's
+record*, Claude Code 2.1.302), and none of
 the machine's own.
 """
 

@@ -12,6 +12,8 @@ first program, hooks and tool server run from; and the room's directory of
 sockets, the machine's and its holder's (`README.md` here).
 """
 
+import shlex
+import shutil
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,8 +24,10 @@ from pydantic import Field
 import lup
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine
-from lup.core.doors.parts import Data, Part, Program
-from lup.core.programs.git.running import Git
+from lup.core.doors.parts import Data, Finished, Part, Program
+from lup.core.programs.git.answers import line
+from lup.core.programs.git.running import Git, unconfigured
+from lup.core.running.caches import Cache
 from lup.core.running.packages import Package
 from lup.core.running.plan import Name
 from lup.core.running.secret_files import SecretFile, standard
@@ -33,9 +37,11 @@ from lup.core.runtimes.runtime import Begin, Bridge, Fetched, Got, Placed, Runti
 from lup.core.types import Model
 from lup.machine.carrying import Carrying, Naming
 from lup.machine.containers import Bind, Containers, Image, Named, Once, Spec, imported
+from lup.machine.rooms.environments import environment
 from lup.machine.rooms.environments import launcher as placing
 from lup.machine.rooms.hiding import Found, Search, hidden
 from lup.machine.rooms.layout import InRoom, Kept, digest
+from lup.machine.trees import Commit
 from lup.remote.rooms import configured, launcher
 
 
@@ -59,6 +65,9 @@ class RoomFor(Model):
     """The files its project keeps secrets in, which the room hides where its
     git objects don't hold their content: lup's own names where none are
     given."""
+    caches: list[Cache] = []
+    """The caches its project's modules declare, which every room of the
+    project shares."""
     declaration: Path = Path("lup_project.py")
     """The project's declaration, relative to its root, which the room's own
     parts are made from, at the worktree."""
@@ -67,19 +76,55 @@ class RoomFor(Model):
     history, each account's logins."""
     serving: list[str] = []
     """The parts run in the room, each `module.Part`: none starts nothing."""
+    code: Path | None = None
+    """The project's tree the room's parts run from, written out on the
+    machine and mounted read-only at its own path: the commit the project
+    runs, for a session on its project side. None runs them from the
+    worktree's own code, as on the dev side."""
     held: bool = True
     """Whether lup holds it over its input and output; a terminal's otherwise."""
 
 
+class Unattended(Model):
+    """A command a project's room runs to its end with no session in it, as the gate on a commit lup made: where, what, and what of the machine's it reads."""
+
+    repository: str
+    """The project, as lup names it."""
+    common: Path
+    """Its common git directory on the machine."""
+    name: Name
+    """What the run is called beside the project: its container's name, and
+    its environment's, each of its own."""
+    workdir: Path
+    """Where it runs: a worktree of the repository, or the directory holding
+    them."""
+    command: list[str]
+    packages: list[Package] = []
+    """What the project's modules add to the standard machine, as a session's
+    room has them."""
+    secret_files: list[SecretFile] = Field(default_factory=standard)
+    """The files its project keeps secrets in, hidden as a session's room hides
+    them."""
+    read: list[Path] = []
+    """Files of the machine's it reads, each mounted read-only at its own path:
+    the declaration's layers outside the repository, which a gate's pass is
+    keyed on."""
+    env: dict[str, str] = {}
+    """Its variables beyond a room's own."""
+
+
 class WorktreeFor(Model):
-    """A session's own worktree to make: in which repository, on a new branch of its name, from which branch."""
+    """A session's own worktree to make: in which repository, on a new branch of its name, from which branch or commit."""
 
     repository: str
     common: Path
     name: Name
     """Its branch's name, and its directory's under the repository's `tree/`."""
     start: Name
-    """The branch it starts from."""
+    """The branch it starts from, unless it's given a `commit`."""
+    commit: Commit | None = None
+    """The commit it starts from in place of `start`'s tip: the one a project
+    runs, for a session on its project side."""
     packages: list[Package] = []
     """The room's packages, whose image runs git."""
 
@@ -182,6 +227,34 @@ def made(base: Path, *names: str) -> Path:
             here.unlink()
         here.mkdir(exist_ok=True)
     return here
+
+
+def typed(python: Path, uv: Path, image: Path) -> str:
+    """Return the room's `lup`: the lup of the project the working directory is in, run through the room's own `uv`, as `uv run lup` runs it; else the machine's own, its `python` mounted at its own path, as the room's hooks run.
+
+    A command that runs where it's typed (`lup check`) loads the worktree's
+    declaration and runs its gate in the worktree's environment, so it needs
+    the worktree's lup, not the commit the machine runs. The image's uv
+    (`image`) says whether the working directory is in a project, its input
+    closed, since a held session's input is its socket.
+
+    >>> print(typed(Path("/srv/lup/bin/python"), Path("/s/bin/uv"), Path("/usr/bin/uv")), end="")
+    #!/bin/sh
+    if /usr/bin/uv workspace dir </dev/null >/dev/null 2>&1; then
+        exec /s/bin/uv run lup "$@"
+    fi
+    exec /srv/lup/bin/python -I -m lup.core.environment.command_line "$@"
+    """
+    probe = shlex.join([str(image), "workspace", "dir"])
+    project = shlex.join([str(uv), "run", "lup"])
+    machine = shlex.join([str(python), "-I", "-m", "lup.core.environment.command_line"])
+    return (
+        "#!/bin/sh\n"
+        f"if {probe} </dev/null >/dev/null 2>&1; then\n"
+        f'    exec {project} "$@"\n'
+        "fi\n"
+        f'exec {machine} "$@"\n'
+    )
 
 
 def replaced(path: Path, text: str) -> None:
@@ -308,9 +381,13 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
         uv = helping / "uv"
         uv.write_text(placing(python, environments, self.inside.uv))
         uv.chmod(0o755)
+        typing = helping / "lup"
+        typing.write_text(typed(python, uv, self.inside.uv))
+        typing.chmod(0o755)
         await configured(
             Git.pinned(room.common, through=self.git), files / "gitconfig", self.git
         )
+        await self.identified(room.common, files / "gitconfig")
         for name, text in prepared.homed.items():
             replaced(directory / name, text)
         history = room.kept.history(room.common, runtime.name)
@@ -335,13 +412,23 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
             interpreters=interpreters,
             hiding=[*found.files, *found.unlisted, *found.environments],
         )
+        code = (
+            []
+            if room.code is None or not room.serving
+            else [
+                "--code",
+                str(room.code),
+                "--environment",
+                str(environment(environments, room.code)),
+            ]
+        )
         serving = (
             []
             if not room.serving
             else [
                 "--serving",
                 Start(
-                    root=room.worktree,
+                    root=room.worktree if room.code is None else room.code,
                     declaration=room.declaration,
                     repository=room.repository,
                     session=room.session,
@@ -361,6 +448,7 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
             "--sync",
             str(home / "sync.log"),
             *serving,
+            *code,
             str(self.inside.holder()),
             "--",
             *prepared.command,
@@ -378,6 +466,7 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
                 else []
             ),
             Bind(source=history, read_only=False),
+            *([] if room.code is None else [Bind(source=room.code)]),
         ]
         started = spec.model_copy(
             update={
@@ -390,7 +479,7 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
 
     @lup.service
     async def worktree(self, making: WorktreeFor, by: Machine) -> Worktree:
-        """Make a session's own worktree, at `tree/<name>` in the repository's git directory, on a new branch named so, from `start`, by git in a container of the room's image run to its end, never by the machine's own git.
+        """Make a session's own worktree, at `tree/<name>` in the repository's git directory, on a new branch named so, from `start` or `commit`, by git in a container of the room's image run to its end, never by the machine's own git.
 
         A room writes the repository's git directory, so git run on the
         machine could be led by what a room planted there (a filter, a hook,
@@ -405,7 +494,8 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
             project=making.repository,
         )
         await Containers.built(image)
-        await lup.saying(f"making {making.name}'s worktree, from {making.start}")
+        start = making.start if making.commit is None else making.commit
+        await lup.saying(f"making {making.name}'s worktree, from {start}")
         tree = mounted(making.common)
         path = making.common / "tree" / making.name
         hooks = making.common / "hooks"
@@ -425,7 +515,9 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
                 "-b",
                 making.name,
                 str(path),
-                f"refs/heads/{making.start}",
+                f"refs/heads/{making.start}"
+                if making.commit is None
+                else making.commit,
             ],
             workdir=tree,
             binds=[
@@ -446,10 +538,94 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
         return Worktree(path=path, branch=making.name)
 
     @lup.service
+    async def unattended(self, alone: Unattended, by: Machine) -> Finished:
+        """Run a command to its end in a room of a project with no session in it, and say how it ended: the room's image, the repository read-write as a session's room has it, its git `config` and `hooks/` read-only, the files holding its secrets and each worktree's environment hidden, uv's cache and an environment of the run's own, removed as it ends, and the machine's Python.
+
+        No runtime, no socket to the machine, nothing of a session's: what runs
+        reaches nothing of lup's, as a gate on a commit lup made needs nothing
+        of it. Raise `RefusedError` where podman itself fails.
+        """
+        del by
+        image = Image(
+            base=self.base.image,
+            definition=self.base.definition(alone.packages),
+            project=alone.repository,
+        )
+        await Containers.built(image)
+        tree = mounted(alone.common)
+        hooks = alone.common / "hooks"
+        hooks.mkdir(exist_ok=True)
+        rooms = made(self.rooms.path, digest(alone.common))
+        cache = made(rooms, "cache")
+        own = made(rooms, "alone", alone.name)
+        home, environment = made(own, "home"), own / "environment"
+        interpreters = await self.interpreters()
+        found = await hidden(
+            Search(secret_files=alone.secret_files),
+            tree,
+            Git.pinned(alone.common, through=self.git),
+        )
+        spec = Spec(
+            name=f"lup-{alone.repository}-{alone.name}",
+            image=image,
+            command=alone.command,
+            workdir=alone.workdir,
+            binds=[
+                Bind(source=tree, read_only=False),
+                *(
+                    [Bind(source=alone.common, read_only=False)]
+                    if alone.common != tree
+                    else []
+                ),
+                Bind(source=alone.common / "config"),
+                Bind(source=hooks),
+                Bind(source=rooms, read_only=False),
+                Bind(source=interpreters.resolve(), target=interpreters),
+                *[Bind(source=each) for each in alone.read if each.is_file()],
+            ],
+            hidden=[*found.files, *found.unlisted, *found.environments],
+            env={
+                "HOME": str(home),
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                "LANG": self.base.locale,
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "UV_CACHE_DIR": str(cache),
+                "UV_PROJECT_ENVIRONMENT": str(environment),
+                "UV_PYTHON_DOWNLOADS": "never",
+                "UV_PYTHON_INSTALL_DIR": str(interpreters),
+                **alone.env,
+            },
+        )
+        try:
+            return await Containers.ran(Once(spec=spec))
+        finally:
+            shutil.rmtree(own, ignore_errors=True)
+
+    @lup.service
     async def closed(self, named: Named, by: Machine) -> None:
         """Stop a session's room: its runtime made to end, where it hasn't."""
         del by
         await Containers.stopped(named)
+
+    async def identified(self, common: Path, file: Path) -> None:
+        """Add to a room's git configuration `file` who commits: `user.name` and `user.email` as the operator's own git reads them in the repository whose common git directory is `common`, its `config` first, then theirs, `includeIf` among it; each left out where neither sets it.
+
+        A room reads none of the operator's configuration, and git refuses a
+        commit naming nobody. git is pointed at the common git directory alone
+        (`GIT_DIR` and `GIT_COMMON_DIR`), so it reads no `commondir` a room
+        planted, and runs with every run's hardening (`Git.options`): it only
+        reads configuration, and runs nothing a room's files name.
+        """
+        git = Git(through=self.git)
+        pinned = {"GIT_DIR": str(common), "GIT_COMMON_DIR": str(common)}
+        for key in ["user.name", "user.email"]:
+            found = await git.ran("config", "get", key, env=pinned, cwd=common)
+            value = line(found)
+            if found.status == 0 and value:
+                await git.done(
+                    "config", "--file", str(file), key, value, env=unconfigured()
+                )
 
     def runtime(self, name: str) -> Runtime:
         """Return the runtime lup names `name`.
@@ -544,6 +720,7 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
         hooks = room.common / "hooks"
         hooks.mkdir(exist_ok=True)
         cache = made(rooms, "cache")
+        caches = {each.name: made(rooms, "caches", each.name) for each in room.caches}
         lup_environment = Path(sys.prefix)
         binds = [
             Bind(source=tree, read_only=False),
@@ -574,11 +751,44 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
                     for name, each in clis.items()
                 ],
                 str(placed.session / "bin"),
+                *[
+                    str(caches[each.name] / each.programs)
+                    for each in room.caches
+                    if each.programs is not None
+                ],
                 "/usr/local/bin",
                 "/usr/bin",
                 "/bin",
             ]
         )
+        own = {
+            "HOME": str(placed.home),
+            "PATH": path,
+            "LANG": self.base.locale,
+            "LUP_CALLING": str(self.inside.calling()),
+            "GIT_CONFIG_GLOBAL": str(placed.session / "gitconfig"),
+            "LUP_SESSION": room.session,
+            "UV_CACHE_DIR": str(cache),
+            "UV_PYTHON_DOWNLOADS": "never",
+            "UV_PYTHON_INSTALL_DIR": str(interpreters),
+            **env,
+        }
+        told = {
+            each.variable: str(caches[each.name])
+            for each in room.caches
+            if each.variable is not None
+        }
+        taken = [
+            f"`{each.name}` names `{each.variable}`"
+            for each in room.caches
+            if each.variable in own
+        ]
+        if taken:
+            message = (
+                f"the cache {'; '.join(taken)}, which the room sets itself: a "
+                "cache is told in a variable of its own"
+            )
+            raise RefusedError(message)
         return Spec(
             name=container,
             image=Image(
@@ -590,18 +800,7 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers]):
             workdir=room.worktree,
             binds=binds,
             hidden=hiding,
-            env={
-                "HOME": str(placed.home),
-                "PATH": path,
-                "LANG": self.base.locale,
-                "LUP_CALLING": str(self.inside.calling()),
-                "GIT_CONFIG_GLOBAL": str(placed.session / "gitconfig"),
-                "LUP_SESSION": room.session,
-                "UV_CACHE_DIR": str(cache),
-                "UV_PYTHON_DOWNLOADS": "never",
-                "UV_PYTHON_INSTALL_DIR": str(interpreters),
-                **env,
-            },
+            env={**told, **own},
         )
 
     async def interpreters(self) -> Path:

@@ -3,8 +3,7 @@
 Each runs real git on scratch repositories it makes in a directory of its own
 (`lup.core.testing.RealGit`), and asks them through the companion as lup's own code
 does, through `lup.core.programs`, on an event loop of asyncio's own in a thread of
-its own, since the harness's loop starts no process (`README.md` here, *Its
-promises*). A part asking through its own program is promised by the parts that
+its own, since the harness's loop starts no process. A part asking through its own program is promised by the parts that
 do, `lup init` among them.
 """
 
