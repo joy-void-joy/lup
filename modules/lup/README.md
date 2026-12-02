@@ -25,7 +25,7 @@ lup declares itself as any project does, in `lup_declaration.py` at the reposito
 
 ## Modules
 
-- **The core** (`lup/core/`, `Core`), which every project holds and can't drop: the declaration and its grammar, the doors, running a project's parts, promises, programs, guidance, the shell and the dashboard's page, the command line, setting a repository up, the machine's lifecycle at the terminal, the store, the runtimes, and publishing. `README.md` there.
+- **The core** (`lup/core/`, `Core`), which every project holds and can't drop: the declaration and its grammar, the doors, running a project's parts, promises, programs, guidance, the shell and the dashboard's page, the command line, setting a repository up, the machine's lifecycle at the terminal, the store, the runtimes, and publishing. `lup docs core`.
 - **The inbox** (`lup/inbox/`, `Inbox`, typed `lup inbox …`), a module of its own the core requires: parties, the concerns they hold, what's said between them, and where each stands, kept in the store. `README.md` there.
 - **The machine** (`lup/machine/`, `Hosting`, typed `lup machine …`), a module of its own the home repository selects: the parts that run on the operator's machine, starting every container behind the same walls, carrying calls, keeping approvals and secrets, brokering credentials, holding sessions (`sessions/`) and making their rooms (`rooms/`). Its class is `Hosting` because `Machine` is the party a call the machine makes itself is by. `README.md` there, and in each part's directory.
 - **The gate** (`lup/gate/`), among lup's default modules: the steps every module declares, run on a worktree's files where `lup check` is typed, and a pass recorded by the files it passed on. `lup docs gate`.
