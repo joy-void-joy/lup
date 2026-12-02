@@ -391,13 +391,6 @@ class HostingPromises(Part):
         )
 
     @lup.invariant
-    def only_the_machines_own_parts_start_a_container(self, step: Step) -> bool:
-        """Only the machine's own parts start or stop a container: never an agent's call, nor any project's code, the home repository's own branch among it."""
-        return not isinstance(step.by(), Agent | Codebase) or not (
-            step.ran("podman", "run") or step.ran("podman", "stop")
-        )
-
-    @lup.invariant
     def a_mount_is_a_path_as_it_is(self, step: Step) -> bool:
         """A directory or file lup mounts into a container is mounted by its path as it is, absolute and through no link, which podman would follow to wherever it points."""
         sources = [

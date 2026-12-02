@@ -75,7 +75,7 @@ class RoomFor(Model):
 class Unattended(Model):
     """A command a project's room runs to its end with no session in it, as the gate on a commit lup made: where, what, and what of the machine's it reads."""
 
-    repository: str
+    repository: Name
     """The project, as lup names it."""
     common: Path
     """Its common git directory on the machine."""
