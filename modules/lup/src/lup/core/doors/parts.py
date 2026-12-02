@@ -1,9 +1,8 @@
 """A module's parts: the classes it lists in its `parts` field, each grouping methods behind lup's doors.
 
 A part is made once where it runs, as its container starts, so it may keep what
-it holds between calls: a connection, a cache, a count (`README.md` here,
-*Parts*). What must outlast it, or be read by others, it keeps in the core's
-store.
+it holds between calls: a connection, a cache, a count. What must outlast it,
+or be read by others, it keeps in the core's store.
 
 Where it runs follows from what it holds. A part holding nothing runs in its
 project's container. One holding a secret (a field typed `Secret`), what the
@@ -106,8 +105,11 @@ class SshAgent(Model):
     `~/.ssh` read-only at its own path, every file holding a private key
     hidden behind an empty one: ssh reads their configuration, resolving their
     aliases, and finds the key it asks the agent to sign with by the `.pub`
-    beside where the private key was (`docs/field-notes.md`, *ssh through the
-    operator's agent*).
+    beside where the private key was. With `IdentitiesOnly`, ssh offers the
+    agent only the keys its configuration names, found by their files:
+    OpenSSH 10.5p1 signed through the agent with the private key's file gone
+    and its `.pub` there, or with `IdentityFile` naming the `.pub`, and was
+    refused with both gone (measured in a room, 2026-11-21).
 
     >>> SshAgent(socket=Path("/run/user/1000/ssh-agent.socket"), home=Path("/home/op")).variables()
     {'SSH_AUTH_SOCK': '/run/user/1000/ssh-agent.socket', 'HOME': '/home/op'}
@@ -119,7 +121,15 @@ class SshAgent(Model):
     """The operator's home, whose `.ssh` ssh reads."""
 
     def variables(self) -> dict[str, str]:
-        """Return the variables ssh, and git running it, find the agent and the operator's home by."""
+        """Return the variables ssh, and git running it, find the agent and the operator's home by.
+
+        ssh's `~` is the home of the user's passwd entry, not `HOME`: with
+        `HOME` naming a directory holding `.ssh/config`, OpenSSH 10.5p1's `ssh
+        -G` read none of it (measured in a room, 2026-11-21). Whether the
+        passwd entry podman writes under `--userns=keep-id` takes the `HOME` a
+        container is given wasn't measured: where it doesn't, ssh in a part's
+        container reads none of the operator's configuration.
+        """
         return {"SSH_AUTH_SOCK": str(self.socket), "HOME": str(self.home)}
 
 

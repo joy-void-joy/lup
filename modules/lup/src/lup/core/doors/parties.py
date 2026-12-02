@@ -2,7 +2,7 @@
 
 A party is a class deriving from `Party`, which any module may declare, and a
 method's `by` both says who may call it (`by: Agent`, `by: Agent | Operator`)
-and hands it the caller (`README.md` here, *Who calls*). The core's parties
+and hands it the caller. The core's parties
 carry only what identifies them: what an agent is beyond their ids, their name
 and what they hold, is the inbox's.
 """

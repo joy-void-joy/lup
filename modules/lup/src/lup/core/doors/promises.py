@@ -3,8 +3,7 @@
 Each is checked through the harness over example modules defined here: started
 as a project's declaration starts them, and called as a party calls them. A door
 wrong in a way pyright would refuse is written in a declaration's file, as a
-project's code reaches lup where pyright doesn't hold it (`README.md` here,
-*Promises*).
+project's code reaches lup where pyright doesn't hold it.
 """
 
 import asyncio

@@ -11,9 +11,9 @@ and what it holds, runs what each runs at `Starting`, and carries a service's
 call made in it to the part serving it (`Running`). Calling through a door
 (`Running.call`, `.serve`, `.run`) finds the method, checks who calls,
 reads what it's given as the model it takes, and runs it on its part, answering
-`Accepted` or `Refused`: what the harness and the containers call (`README.md`
-in `lup/core/doors/`, *Starting, calling and stopping*). Stopping (`Running.stopped`)
-runs what each runs at `Stopping`, then cancels what it started.
+`Accepted` or `Refused`: what the harness and the containers call. Stopping
+(`Running.stopped`) runs what each runs at `Stopping`, then cancels what it
+started.
 """
 
 import asyncio
