@@ -22,6 +22,7 @@ import importlib.util
 import logging
 import secrets
 import socket
+import urllib.parse
 import webbrowser
 from datetime import timedelta
 from typing import override
@@ -248,15 +249,18 @@ async def started(
     return Served(serving=serves, stopping=stopping, building=building, places=places)
 
 
-def opened(places: DashboardPlaces) -> str | None:
-    """Open the dashboard the machine serves in the operator's browser, and say what to tell them, its address with its token whole, which they may open in another browser than the one it opened in; none where it serves none.
+def opened(places: DashboardPlaces, path: str | None = None) -> str | None:
+    """Open the dashboard the machine serves in the operator's browser, at `path` where it's given, as a project's layout's (`/thesis/papers`), and say what to tell them, its address with its token whole, which they may open in another browser than the one it opened in; none where it serves none.
 
     Said in their terminal alone, the token reaches no room.
     """
     address = places.address()
     if not address.is_file():
         return None
-    told = address.read_text()
+    served = urllib.parse.urlsplit(address.read_text())
+    told = urllib.parse.urlunsplit(
+        served if path is None else served._replace(path=path)
+    )
     if webbrowser.open(told):
         return f"the dashboard is open in your browser, at {told}"
     return f"open the dashboard at {told}"

@@ -16,6 +16,7 @@ started again, its whole conversation resumed, so a reply always reaches it
 """
 
 import asyncio
+import itertools
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -161,9 +162,9 @@ class Spawning(Model):
     for a project's code, its room `project`, on Claude Code.
     """
 
-    name: Name
+    name: Name | None = None
     """What it's called, as it's cited (`@run-tournaments`), and its branch
-    and worktree's."""
+    and worktree's; left out, its room's name and a number (`project-1`)."""
     room: Name | None = None
     """The project's room it runs in, by its name."""
     prompt: str = ""
@@ -174,6 +175,22 @@ class Spawning(Model):
     """The branch a session in `dev` starts from: `dev`, unless it says
     another. A project-side session starts from the commit the project runs,
     and is refused one."""
+
+
+class Beginning(Model):
+    """A session on a project's project side, as its own command starts one: in which project and room, its first words, and, where it's named, what it's called."""
+
+    repository: Repository
+    """The project, as lup names it: one running (`lup machine open`)."""
+    prompt: str = ""
+    """Its first turn; left out, it starts idle."""
+    room: Name = PROJECT
+    """The project's room it runs in: `project`, unless it says another."""
+    name: Name | None = None
+    """What it's called; left out, its room's name and the first number no
+    session of the project is called with it (`project-1`)."""
+    runtime: str = "claude"
+    """The runtime it runs on, by lup's name for it."""
 
 
 class AgentOf(Model):
@@ -303,13 +320,37 @@ class Sessions(
         Its first turn is the words given; with none, it starts idle. Refused
         as `lup spawn` is (`launch`).
         """
+        room = spawning.room or PROJECT
         return await self.begun(
             NewSession.model_validate(
                 {
                     **spawning.model_dump(exclude_none=True),
+                    "name": spawning.name or self.numbered(by.repository, room),
                     "repository": by.repository,
-                    "room": spawning.room or PROJECT,
+                    "room": room,
                 }
+            )
+        )
+
+    @lup.command
+    async def begin(self, beginning: Beginning, by: Operator) -> SessionBegun:
+        """Start a session on the project side, as its command does.
+
+        It's what the project's own command does typed alone or with words
+        (`harmon`, `papers "Rédei's theorem"`): a session in its room
+        `project`, unless another is named, its first turn the words given,
+        called after the room and a number unless it's named (`project-1`).
+        Refused as `lup spawn` is.
+        """
+        del by
+        return await self.begun(
+            NewSession(
+                name=beginning.name
+                or self.numbered(beginning.repository, beginning.room),
+                repository=beginning.repository,
+                room=beginning.room,
+                prompt=beginning.prompt,
+                runtime=beginning.runtime,
             )
         )
 
@@ -324,11 +365,12 @@ class Sessions(
         `prompt`. It's yours: you're told when it ends.
         """
         session = self.agents(by)
+        room = spawning.room or session.room
         begun = await self.begun(
             NewSession(
-                name=spawning.name,
+                name=spawning.name or self.numbered(session.repository, room),
                 repository=session.repository,
-                room=spawning.room or session.room,
+                room=room,
                 prompt=spawning.prompt,
                 runtime=spawning.runtime or session.runtime,
                 start=spawning.start,
@@ -407,6 +449,15 @@ class Sessions(
             worktree=worktree,
             hid=RoomHid(count=len(run.hidden)) if run.hidden else None,
             hidden=run.hidden,
+        )
+
+    def numbered(self, repository: str, room: str) -> str:
+        """Return a name for a session of `repository` in `room` that none it started has: the room's, then the first number free (`project-1`)."""
+        taken = [each.name for each in self.kept().values() if each.repository == repository]
+        return next(
+            name
+            for number in itertools.count(1)
+            if (name := f"{room}-{number}") not in taken
         )
 
     def room_of(self, plan: Plan, name: str) -> RoomPlan:

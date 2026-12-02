@@ -1806,3 +1806,26 @@ class RoomedSessionsPromises(Part):
             )
             assert isinstance(above, Refused)
             assert await asyncio.to_thread((outside / "elan" / "kept").exists)
+
+    @lup.promise
+    async def the_project_sides_door_starts_a_session_in_project(
+        self, by: Testing
+    ) -> None:
+        """What the project's own command runs typed alone or with words, `lup machine begin`, starts a session in the room `project`, its first turn the words, called after the room and the first number no session of the project has (`project-1`, then `project-2`)."""
+        words = by.any(Words).text
+        async with machined(by, plan=two_sided()) as machine:
+            for _ in range(2):
+                begun = await machine.started.run(
+                    "machine",
+                    "begin",
+                    {"repository": REPOSITORY, "prompt": words},
+                    Operator(),
+                )
+                assert isinstance(begun, Accepted), begun
+            listed = await machine.listed()
+            assert [each.name for each in listed] == ["project-1", "project-2"]
+            assert all(each.room == "project" for each in listed)
+            turns = [
+                each.text for each in machine.holder.orders if each.order == "turn"
+            ]
+            assert turns == [words, words]

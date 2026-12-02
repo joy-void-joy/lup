@@ -30,7 +30,8 @@ from pydantic_settings import DotEnvSettingsSource, EnvSettingsSource
 from lup.core.command_line.answering import Answerer, Here, Offered
 from lup.core.command_line.asking import Questioning
 from lup.core.command_line.filled import TypedIn
-from lup.core.command_line.printing import Saying, note, refuse
+from lup.core.command_line.names import typed_methods
+from lup.core.command_line.printing import Saying, draw, note, refuse
 from lup.core.declaration.errors import ProjectError
 from lup.core.declaration.grammar import listed
 from lup.core.declaration.layout import MachineLayout, RepositoryLayout
@@ -411,6 +412,12 @@ async def developed(modules: list[Module]) -> Project | None:
     command run inside another project's worktree never reads that project's
     declaration.
     """
+    layout = await developing(modules)
+    return None if layout is None else read(layout, machine()).project
+
+
+async def developing(modules: list[Module]) -> RepositoryLayout | None:
+    """Return the worktree tracking the code of one of `modules` and holding a declaration, as `developed` finds it; none where none does, as installed."""
     for module in modules:
         source = Path(inspect.getfile(type(module)))
         worktree = await Git.located(source.parent)
@@ -418,8 +425,79 @@ async def developed(modules: list[Module]) -> Project | None:
             continue
         layout = RepositoryLayout.of(worktree)
         if layout.declaration.is_file():
-            return read(layout, machine()).project
+            return layout
     return None
+
+
+def begins(words: list[str], offered: list[str]) -> bool:
+    """Say whether a project's own command typed with `words` starts a session on its project side, rather than running what it offers, by the names `offered`: typed alone, with words naming none of them and no option, or after `--`.
+
+    >>> begins([], ["run"]), begins(["Rédei's theorem"], ["run"]), begins(["--", "run"], ["run"])
+    (True, True, True)
+    >>> begins(["run", "x"], ["run"]), begins(["--help"], ["run"])
+    (False, False)
+    """
+    match words:
+        case [] | ["--", *_]:
+            return True
+        case [first, *_]:
+            return not first.startswith("-") and first not in offered
+        case _:
+            return False
+
+
+async def begun(
+    name: str, words: list[str], layout: RepositoryLayout, resolved: Resolved
+) -> int:
+    """Start a session on the project side of the project in `layout`, its first turn `words`, through lup's program on the operator's machine, started first where nothing answers, then open the project's dashboard at its own layout, and return the status to end with.
+
+    The layout is the first one the project's own modules declare, else the
+    core's first. Refuse where podman isn't there, so no machine runs, or
+    where the machine refuses the session.
+    """
+    calling = LupSettings().lup_calling
+    places = Places.found()
+    if calling is None:
+        if shutil.which("podman") is None:
+            refuse(name, "podman isn't here, so no machine of lup's runs to start a session", sys.stderr)
+            return 1
+        loader = Loader(
+            places=places,
+            machine=machine(),
+            interactive=sys.stdin.isatty(),
+            saying=Saying(out=sys.stderr),
+        )
+        calling = await loader.ensured()
+        loader.saying.finished()
+    repository = layout.main.name
+    match words:
+        case ["--", *rest]:
+            prompt = " ".join(rest)
+        case _:
+            prompt = " ".join(words)
+    reply = await Calling(socket=calling, repository=repository).answered(
+        CommandCalled(
+            module=Hosting.name,
+            command="begin",
+            given={"repository": repository, "prompt": prompt},
+        )
+    )
+    match reply:
+        case Declined(rejection=rejection):
+            refuse(name, rejection.reason, sys.stderr)
+            return 1
+        case _:
+            if reply.shown is not None:
+                draw(reply.shown, resolved.looks, sys.stdout)
+    own = [each for each in resolved.looks.layouts if each.module != CORE]
+    laid = next(iter(own or resolved.looks.layouts), None)
+    dashboard = DashboardPlaces.of(places.state, places.runtime)
+    shown = opened(
+        dashboard, None if laid is None else f"/{repository}/{laid.kind.name}"
+    )
+    if shown is not None:
+        note(name, shown, sys.stderr)
+    return 0
 
 
 class Secrets(Settings):
@@ -443,7 +521,11 @@ def command_line(name: str, *modules: Module) -> Callable[[], None]:
 
     It offers the methods of `modules` alone, the first's at its top level and
     the others' under their names, never the core's, which are lup's
-    development side: `harmon` isn't `lup`. In development, where one of
+    development side: `harmon` isn't `lup`. Typed alone, or with words naming
+    none of them, it's the project side's door: it starts a session in the
+    project's room `project`, the words its first turn, through lup's program
+    on the operator's machine, and opens the project's dashboard (`begun`).
+    In development, where one of
     `modules` is code a worktree tracks and that worktree holds a declaration,
     the declaration, with its layers, says the modules and their settings
     instead (`developed`). Each secret a part holds is read from the
@@ -458,6 +540,22 @@ def command_line(name: str, *modules: Module) -> Callable[[], None]:
             resolved = resolve(project)
         except ProjectError as failure:
             refused(name, failure)
+        words = sys.argv[1:]
+        offered = [
+            *(typed_methods(modules[0]) if modules else {}),
+            *(typed(each.name) for each in modules[1:]),
+        ]
+        if begins(words, offered):
+            layout = asyncio.run(developing(list(modules)))
+            if layout is None:
+                message = (
+                    f"`{name}` starts a session on the project side of the project "
+                    "it's developed in, and its code is in no worktree holding a "
+                    "declaration"
+                )
+                refuse(name, message, sys.stderr)
+                raise SystemExit(1)
+            raise SystemExit(asyncio.run(begun(name, words, layout, resolved)))
         held = [
             secret
             for each in resolved.doors.served
@@ -475,7 +573,7 @@ def command_line(name: str, *modules: Module) -> Callable[[], None]:
         ran(
             answerer,
             name,
-            sys.argv[1:],
+            words,
             modules[0].name if modules else None,
             TypedIn(directory=Path.cwd(), repository=name),
         )
