@@ -42,6 +42,13 @@ class OperatorRecord(PartyRecord):
     name: Name | None = "operator"
 
 
+class LupRecord(PartyRecord):
+    """lup itself, as a party of a repository: who says what lup's own parts post for the operator, an approval waiting on them among it, rather than an agent."""
+
+    kind: str = "inbox:lup"
+    name: Name | None = "lup"
+
+
 class AgentRecord(PartyRecord):
     """An agent: a session's own conversation, or one they spawned or started as a subagent.
 
@@ -425,6 +432,7 @@ class Turned(Edge):
 NODES: list[type[Node]] = [
     PartyRecord,
     OperatorRecord,
+    LupRecord,
     AgentRecord,
     PileRecord,
     Concern,

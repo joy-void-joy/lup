@@ -50,6 +50,7 @@ from lup.inbox.records import (
     Friction,
     In,
     Item,
+    LupRecord,
     Message,
     OperatorRecord,
     Outcome,
@@ -185,6 +186,23 @@ class Inbox(Model, arbitrary_types_allowed=True):
             return found
         return self.database.kept(
             OperatorRecord(repository=self.repository, by=None, at=self.now())
+        )
+
+    def lup(self) -> LupRecord:
+        """Return lup itself, as a party of the repository, made the first time it's needed.
+
+        Raise `InboxError` where another party holds its name, `lup`.
+        """
+        found = self.database.named(self.repository, "lup")
+        if isinstance(found, LupRecord):
+            return found
+        if found is not None:
+            message = (
+                "`lup` names another party already, so lup can't say what it posts"
+            )
+            raise InboxError(message, about=["lup"])
+        return self.database.kept(
+            LupRecord(repository=self.repository, by=None, at=self.now())
         )
 
     def agent(
@@ -1049,9 +1067,13 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return end
 
     def posted[I: Item](
-        self, by: AgentRecord, kind: type[I], text: str, fields: dict[str, JsonValue]
+        self,
+        by: AgentRecord | LupRecord,
+        kind: type[I],
+        text: str,
+        fields: dict[str, JsonValue],
     ) -> I:
-        """Keep an item of `kind`, a module's own, as `by`'s to the operator in `text`, its own fields `fields`, in the concern `by` works in where they work in one, and return it as kept.
+        """Keep an item of `kind`, a module's own, as `by`'s to the operator in `text`, its own fields `fields`, in the concern `by` works in where it's an agent working in one, and return it as kept.
 
         Raise `InboxError` where `fields` aren't its kind's.
         """
@@ -1070,7 +1092,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
             message = f"what's posted isn't a `{kind.declared()}`: {wrong}"
             raise InboxError(message, about=[kind.__name__]) from wrong
         kept = self.database.kept(item)
-        concern = self.working_in(by)
+        concern = self.working_in(by) if isinstance(by, AgentRecord) else None
         if concern is not None:
             self.edge(In, concern, kept, by)
         return kept

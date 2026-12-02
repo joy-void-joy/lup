@@ -1424,14 +1424,15 @@ class InboxPromises(Part):
     async def a_modules_own_item_waits_until_the_module_settles_it(
         self, by: Testing
     ) -> None:
-        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent, waits on the operator, laid out as its kind says, until the module settles it, and what came of it is told to the agent, never news to the operator; the inbox's own kinds can't be posted, nor an item opening another module's view."""
+        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, until the module settles it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
         started = await by.started(reviewing())
         agent = by.any(Agent)
         kind = by.any(Declaring).kind
+        itself = by.any(bool)
         waits = Posting.of(
             ChangeWaits if kind == "declared" else ProposalWaits,
             Change(change="tidy"),
-            by=agent,
+            by=None if itself else agent,
             repository="harness",
             text="it waits",
         )
@@ -1452,12 +1453,14 @@ class InboxPromises(Part):
         assert [(each.module, each.command) for each in fold.offers[1:]] == [
             ("reviewing", "accept")
         ]
+        listed = await viewed(started, "parties", PartiesOf(repository="harness"))
+        assert ("lup" in listed.text()) == itself
         new = (await inboxed(started)).new
         settled = Settling(repository="harness", item=number, text="accepted")
         assert isinstance(await started.serve("settle", settled, HERE), Accepted)
         assert number not in (await inboxed(started)).waiting
         assert (await inboxed(started)).new == new
-        assert any(
+        assert itself or any(
             each.text == "accepted" for each in (await told(started, agent)).items
         )
         question = Posting.of(Question, by=agent, repository="harness", text="may I?")

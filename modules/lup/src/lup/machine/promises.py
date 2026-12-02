@@ -34,6 +34,7 @@ from lup.core.testing import (
     Started,
     Testing,
 )
+from lup.inbox import Inboxed, Nothing
 
 HOME = """
 from lup import Modules, Project
@@ -1408,6 +1409,62 @@ class ApprovalsPromises(Part):
         holding = [path for path in changed if path.startswith("src/")]
         assert [each["path"] for each in question["holding"]] == holding
         assert question["dependencies"] == ("uv.lock" in changed)
+
+    @lup.promise
+    async def asked_in_the_inbox_it_waits_until_approved_or_kept(
+        self, by: Testing
+    ) -> None:
+        """A commit asked about in its project's inbox waits on the operator there, lup's own item, asked once however often it's asked, its review a diff of each file changed between the two commits written out, until they approve it, which records the approval, or keep what runs, which records none; either answers it."""
+        was, now = by.any(Files), by.any(Files)
+        approving = by.any(bool)
+        before, after = Committed.of(was), Committed.of(now)
+        store = Store(objects=[*before.store.objects, *after.store.objects])
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"git": store},
+            machine=True,
+        )
+        operator = lup.Operator()
+        approve = {"repository": "harmon", "commit": before.commit}
+        await started.run("machine", "approve", approve, operator)
+        questioned = {
+            "project": "harmon",
+            "common": "/srv/harmon.git",
+            "tip": after.commit,
+        }
+        asked = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(asked, Accepted), asked
+        item: int = json.loads(asked.answer())["item"]
+        harmon = Codebase(repository="harmon")
+
+        async def waiting() -> list[int]:
+            standing = await started.serve("standing", Nothing(), harmon)
+            assert isinstance(standing, Accepted), standing
+            return Inboxed.model_validate_json(standing.answer()).waiting
+
+        assert item in await waiting()
+        again = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(again, Accepted), again
+        assert json.loads(again.answer())["item"] == item
+        waits = {**questioned, "before": before.commit, "item": item}
+        review = await started.view("machine", "review", waits, operator)
+        assert isinstance(review, Accepted), review
+        assert isinstance(review.output, lup.Blocks)
+        old, new = was.expected(), now.expected()
+        changed = sorted(
+            path for path in old.keys() | new.keys() if old.get(path) != new.get(path)
+        )
+        diffs = [each for each in review.output.every() if isinstance(each, lup.Diff)]
+        assert [each.path for each in diffs] == changed
+        answered = await started.run(
+            "machine", "yes" if approving else "keep_running", waits, operator
+        )
+        assert isinstance(answered, Accepted), answered
+        approval = await started.serve("approval", {"project": "harmon"}, Machine())
+        assert isinstance(approval, Accepted)
+        runs = after.commit if approving else before.commit
+        assert json.loads(approval.answer())["commit"] == runs
+        assert item not in await waiting()
 
     @lup.promise
     async def the_whole_diff_is_of_what_would_run(self, by: Testing) -> None:
