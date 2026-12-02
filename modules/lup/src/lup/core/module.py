@@ -44,6 +44,7 @@ from lup.core.shell.kinds import (
     Tones,
     Verbs,
 )
+from lup.core.shell.layouts import Column, Layout, Layouts, Outlining, Viewed
 from lup.core.shell.pages import Dashboarding, Pages
 from lup.core.shell.promises import PagesPromises, ShellPromises
 from lup.core.store.part import Store
@@ -113,6 +114,19 @@ class Core(Module):
     dashboard: Dashboarding = Dashboarding()
     """Whether the machine serves the dashboard, and on which port; read from
     the home repository's declaration with the machine's layer over it."""
+    layouts: Layouts = Layouts.of(
+        Layout(
+            name="lup",
+            columns=[
+                Column(
+                    characters=34,
+                    panes=[Outlining(name="outline", outlines="document")],
+                ),
+                Column(panes=[Viewed(name="document")]),
+            ],
+        )
+    )
+    """lup's own dashboard: the document, its outline beside it."""
     document: Viewing | None = None
     """The view the dashboard's document is, its root: a view listing the
     parties, each a fold of the `party` kind whose content reads what's shown of
