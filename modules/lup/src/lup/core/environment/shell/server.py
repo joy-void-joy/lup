@@ -151,6 +151,9 @@ class Keeping(MutableModel, arbitrary_types_allowed=True):
     sending: asyncio.Lock = Field(default_factory=asyncio.Lock)
     """Held while the draft is sent, so two pages sending at once send each
     part once."""
+    readings: dict[str, Reading] = {}
+    """Each view the pages watch, by the view and what it's given: read once
+    however many watch it."""
 
     @classmethod
     def at(cls, path: Path) -> Keeping:
@@ -166,6 +169,40 @@ class Keeping(MutableModel, arbitrary_types_allowed=True):
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.write_text(draft.model_dump_json())
+
+
+class Watching(Model, arbitrary_types_allowed=True):
+    """A page's watch on a view the dashboard reads: the page, and the number it watches the view under."""
+
+    session: Session
+    watch: int
+
+
+class Reading(MutableModel, arbitrary_types_allowed=True):
+    """A view the dashboard reads for every page watching it, once however many do: read again and again, each answer that changed told to every watch."""
+
+    viewing: Viewing
+    served: Served
+    """The project whose view it is."""
+    watches: list[Watching] = []
+    told: Answered | Unanswered | None = None
+    """What it last answered, told to a watch joining it at once; none before
+    its first answer."""
+    woken: asyncio.Event = Field(default_factory=asyncio.Event)
+    """Set to read it again at once, rather than when its wait is up."""
+    task: asyncio.Task[None] | None = None
+    """What reads it, until no page watches it."""
+
+    def tell(self, answer: Answered | Unanswered) -> None:
+        """Keep `answer` as what it last answered, and tell it to every watch, each under its own number."""
+        self.told = answer
+        for each in self.watches:
+            each.session.deliver(answer.model_copy(update={"watch": each.watch}))
+
+
+def read_as(served: Served, viewing: Viewing) -> str:
+    """Say a view of a project as one key: what the dashboard reads it under, once for every page watching it."""
+    return json.dumps([served.repository, viewing.model_dump(mode="json")])
 
 
 class Placed(Model):
@@ -538,6 +575,66 @@ class Dashboard(Model, arbitrary_types_allowed=True):
 
         return application
 
+    def watch(self, session: Session, watch: int, viewing: Viewing) -> None:
+        """Have `session` watch `viewing` under `watch`, of the project the page reads: read once for every page watching it, the page told what it last answered at once, and it read again at once for the page joining."""
+        project = session.served or self.home()
+        key = read_as(project, viewing)
+        reading = self.kept.readings.get(key)
+        if reading is None:
+            reading = Reading(viewing=viewing, served=project)
+            self.kept.readings[key] = reading
+            reading.task = asyncio.get_running_loop().create_task(self.read(reading))
+        if reading.told is not None:
+            session.deliver(reading.told.model_copy(update={"watch": watch}))
+            reading.woken.set()
+        reading.watches = [*reading.watches, Watching(session=session, watch=watch)]
+
+    def unwatch(self, session: Session, watch: int) -> None:
+        """Stop `session` watching what it watches under `watch`, where it does: a view no page watches is read no more."""
+        for key, reading in list(self.kept.readings.items()):
+            reading.watches = [
+                each
+                for each in reading.watches
+                if each.session is not session or each.watch != watch
+            ]
+            if not reading.watches:
+                if reading.task is not None:
+                    reading.task.cancel()
+                del self.kept.readings[key]
+
+    def woken(
+        self, viewing: Viewing | None = None, served: Served | None = None
+    ) -> None:
+        """Read again at once `viewing`, of the project `served` or the home repository's, where some page watches it; or every view watched where none is given: something the operator did may have changed it."""
+        for key, reading in self.kept.readings.items():
+            if viewing is None or key == read_as(served or self.home(), viewing):
+                reading.woken.set()
+
+    async def read(self, reading: Reading) -> None:
+        """Read `reading`'s view, and again and again, telling every watch what it shows each time it changed.
+
+        No module says when its view changes, so the view is read again:
+        `again` after it changed, each read finding it the same waiting twice
+        as long, up to `quiet`, or `refused` where it can't be answered; and at
+        once where it's woken, as after the operator's send.
+        """
+        told: str | None = None
+        wait = self.again
+        while True:
+            reading.woken.clear()
+            answer = await self.answer(0, reading.viewing, reading.served)
+            said = answer.model_dump_json()
+            if said != told:
+                reading.tell(answer)
+                told = said
+                wait = self.again
+            else:
+                longest = self.quiet if isinstance(answer, Answered) else self.refused
+                wait = min(wait * 2, longest)
+            woken = asyncio.ensure_future(reading.woken.wait())
+            await asyncio.wait([woken], timeout=wait.total_seconds())
+            woken.cancel()
+
     async def answer(
         self, watch: int, viewing: Viewing, served: Served | None = None
     ) -> Answered | Unanswered:
@@ -586,8 +683,7 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 done = dict.fromkeys(parts, outcome)
                 outcomes.update(done)
                 await self.changed(self.kept.draft.settled(draft, done))
-                for page in self.kept.pages:
-                    page.woken()
+                self.woken()
 
             async def commenting(comment: Comment) -> None:
                 said = comment.words.strip()
@@ -823,26 +919,46 @@ class Session(MutableModel, arbitrary_types_allowed=True):
     dashboard: Dashboard
     socket: Socket
     sending: asyncio.Lock = Field(default_factory=asyncio.Lock)
-    watching: dict[int, asyncio.Task[None]] = {}
-    """What reads each view the page watches, by the number it watches it
-    under."""
-    acted: asyncio.Event = Field(default_factory=asyncio.Event)
-    """Set once the operator's send ran, so every view watched is read again at
-    once, what the send changed shown without waiting; made anew each time."""
+    watching: list[int] = []
+    """The number of each view the page watches, under which it's told it."""
+    answers: asyncio.Queue[Answered | Unanswered] = Field(
+        default_factory=asyncio.Queue[Answered | Unanswered]
+    )
+    """What the views it watches answered, to tell the page in the order they
+    answered, so an older answer never lands over a newer one."""
+    telling: asyncio.Task[None] | None = None
+    """What tells the page each of `answers`, while it's open: a send that
+    fails ends the page."""
     served: Served | None = None
     """The project the page reads through this socket, as its first frame
     names it; none until it has."""
 
     async def run(self) -> None:
-        """Read the page's frames until it goes, each answered or refused alone, every view watched read as a task of its own, so a slow one holds up no other; once it's gone, stop reading them."""
+        """Read the page's frames until it goes, each answered or refused alone, every view it watches read by the dashboard for every page watching it; once it's gone, stop watching them."""
         kept = self.dashboard.kept
         try:
             async with asyncio.TaskGroup() as answering:
-                await self.read(answering)
-                for each in self.watching.values():
-                    each.cancel()
+                self.telling = answering.create_task(self.relayed())
+                try:
+                    await self.read(answering)
+                finally:
+                    for watch in self.watching:
+                        self.dashboard.unwatch(self, watch)
+                    self.watching = []
+                    self.telling.cancel()
+                    self.telling = None
         finally:
             kept.pages = [page for page in kept.pages if page is not self]
+
+    def deliver(self, told: Answered | Unanswered) -> None:
+        """Tell the page what a view it watches answered, after what it was told before; nothing once it's gone."""
+        if self.telling is not None:
+            self.answers.put_nowait(told)
+
+    async def relayed(self) -> None:
+        """Tell the page each answer of a view it watches, in the order they came, until it's gone."""
+        while True:
+            await self.tell(await self.answers.get())
 
     async def read(self, answering: asyncio.TaskGroup) -> None:
         """Read the page's frames until it goes, each watched view answered as a task of `answering`."""
@@ -894,9 +1010,8 @@ class Session(MutableModel, arbitrary_types_allowed=True):
                     await self.tell(Reviewed(review=kept.review))
                 case Watch(watch=watch, viewing=viewing):
                     self.unwatched(watch)
-                    self.watching[watch] = answering.create_task(
-                        self.watched(watch, viewing)
-                    )
+                    self.watching = [*self.watching, watch]
+                    self.dashboard.watch(self, watch, viewing)
                 case Unwatch(watch=watch):
                     self.unwatched(watch)
                 case Write(comment=comment):
@@ -923,7 +1038,13 @@ class Session(MutableModel, arbitrary_types_allowed=True):
                     await self.tell(await self.dashboard.sent())
 
     async def sighted(self, viewing: Viewing, block: str) -> None:
-        """Run what being seen does for the block of id `block`, as `viewing` answers it at the time, where it says anything; then read every view watched again, what it changed shown at once. A block gone, or saying nothing, runs nothing."""
+        """Run what being seen does for the block of id `block`, as `viewing` answers it at the time, where it says anything; then read `viewing` again, what it changed shown at once. A block gone, or saying nothing, runs nothing.
+
+        Only the view showing the block is read again at once: a page shows
+        many blocks for the first time together, and every view read again for
+        each was the server's work many times over. The others show what being
+        seen changed in them when next read.
+        """
         dashboard = self.dashboard
         around = await dashboard.around(viewing, block, self.served)
         if isinstance(around, str):
@@ -939,47 +1060,13 @@ class Session(MutableModel, arbitrary_types_allowed=True):
         if refused is not None:
             log.warning("what being seen does for %s refused: %s", block, refused)
             return
-        self.woken()
-
-    def woken(self) -> None:
-        """Read every view the page watches again at once: something the operator did may have changed it."""
-        woken, self.acted = self.acted, asyncio.Event()
-        woken.set()
+        dashboard.woken(viewing, self.served)
 
     def unwatched(self, watch: int) -> None:
-        """Stop reading the view watched under `watch`, where one is."""
-        reading = self.watching.pop(watch, None)
-        if reading is not None:
-            reading.cancel()
-
-    async def watched(self, watch: int, viewing: Viewing) -> None:
-        """Answer the view watched under `watch`, and read it again and again, telling the page each time what it shows changed.
-
-        No module says when its view changes, so the view is read again:
-        `again` after it changed, each read finding it the same waiting twice
-        as long, up to `quiet`, or `refused` where it can't be answered; and at
-        once after the operator's send, which changes what it acts on.
-        """
-        dashboard = self.dashboard
-        told: str | None = None
-        wait = dashboard.again
-        while True:
-            answer = await dashboard.answer(watch, viewing, self.served)
-            said = answer.model_dump_json()
-            if said != told:
-                await self.tell(answer)
-                told = said
-                wait = dashboard.again
-            else:
-                longest = (
-                    dashboard.quiet
-                    if isinstance(answer, Answered)
-                    else dashboard.refused
-                )
-                wait = min(wait * 2, longest)
-            acting = asyncio.ensure_future(self.acted.wait())
-            await asyncio.wait([acting], timeout=wait.total_seconds())
-            acting.cancel()
+        """Stop watching the view watched under `watch`, where one is."""
+        if watch in self.watching:
+            self.watching = [each for each in self.watching if each != watch]
+            self.dashboard.unwatch(self, watch)
 
     async def tell(
         self, told: Opened | Answered | Unanswered | Drafted | Delivered | Reviewed
