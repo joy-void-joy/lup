@@ -19,6 +19,7 @@ from lup.code_rules.reports import (
     RuleInfo,
     Span,
 )
+from lup.core.roles import Roles
 from lup.core.types import Model
 
 
@@ -44,19 +45,18 @@ class Checked(Model):
 
 
 class Exemptions(Model):
-    """Where lup's rules for code don't read, as patterns from the worktree's root: tests, whose shapes are a test's own; and where its rules for tests do, tests and promises. pyright and ruff read every file."""
+    """Where lup's rules for code don't read, as patterns from the worktree's root: tests, whose shapes are a test's own; and where its rules for tests do, the files whose role is a test, promises among them (`lup.core.roles`). pyright and ruff read every file."""
 
     patterns: list[str] = []
-    tests: list[str] = []
-    """Where lup's rules for tests read: a test's files and a module's
-    promises."""
+    roles: Roles = Roles()
+    """What each path is, its rules for tests reading those that are tests."""
 
     def reads(self, rule: RuleInfo | None, path: str) -> bool:
-        """Say whether lup's `rule` reads the file at `path`: a rule for code wherever it isn't exempt, a rule for tests where a test's or a promise's checks are; a rule the table doesn't hold, one a check makes itself, everywhere."""
+        """Say whether lup's `rule` reads the file at `path`: a rule for code wherever it isn't exempt, a rule for tests where the path's role is a test; a rule the table doesn't hold, one a check makes itself, everywhere."""
         if rule is None:
             return True
         if rule.reads == "tests":
-            return any(PurePosixPath(path).full_match(each) for each in self.tests)
+            return self.roles.of(path) == "test"
         return not self.exempt(path)
 
     def exempt(self, path: str) -> bool:

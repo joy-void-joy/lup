@@ -791,6 +791,22 @@ class Inbox(Model, arbitrary_types_allowed=True):
             if isinstance(found := self.database.found(key), PartyRecord)
         ]
 
+    def known(self, known_as: str) -> AgentRecord:
+        """Return the repository's agent lup knows by the id `known_as` (`lup.Agent.id`); raise `InboxError` where it knows none."""
+        found = next((each for each in self.agents() if each.id == known_as), None)
+        if found is None:
+            message = f"no agent of {self.repository} is known by `{known_as}`"
+            raise InboxError(message, about=[known_as])
+        return found
+
+    def with_beneath(self, parties: list[PartyRecord]) -> list[PartyRecord]:
+        """Return `parties`, each followed by every party under it however deep, as a buffer nests them: the agents each spawned, the piles under each."""
+        return [
+            found
+            for each in parties
+            for found in [each, *self.with_beneath(self.beneath(each))]
+        ]
+
     def loose(self, party: PartyRecord) -> list[Item]:
         """Return each item `party` wrote or was for that's in no concern, oldest first."""
         return [

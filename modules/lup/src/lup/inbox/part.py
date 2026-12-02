@@ -627,9 +627,15 @@ class Inboxes(Part):
     async def parties(self, of: PartiesOf) -> Blocks:
         """Show a repository's parties, each opening on its buffer.
 
-        Each agent no other spawned, and each pile at the top.
+        Each agent no other spawned, and each pile at the top; or the agents
+        given alone, each with the parties under them.
         """
-        return views.parties(self.inbox(of.repository), self.shows())
+        inbox = self.inbox(of.repository)
+        with refusing():
+            among: list[PartyRecord] | None = (
+                None if of.agents is None else [inbox.known(each) for each in of.agents]
+            )
+        return views.parties(inbox, self.shows(), among)
 
     @lup.view
     async def party(self, of: PartyOf) -> Blocks:
@@ -670,9 +676,16 @@ class Inboxes(Part):
     async def waiting(self, of: PartiesOf) -> Blocks:
         """Show what waits on you.
 
-        Each item you're to answer, then each concern its agent says is done.
+        Each item you're to answer, then each concern its agent says is done;
+        of the agents given alone, what they or the parties under them wrote
+        or hold.
         """
-        return views.waiting(self.inbox(of.repository), self.shows())
+        inbox = self.inbox(of.repository)
+        with refusing():
+            among: list[PartyRecord] | None = (
+                None if of.agents is None else [inbox.known(each) for each in of.agents]
+            )
+        return views.waiting(inbox, self.shows(), among)
 
     def reached(self, party: Agent | Pile) -> PartyRecord:
         """Return the record of the party a block's comment reaches: the pile at its path in its repository, or the agent lup knows by its id, in whichever repository they're of; raise `InboxError` where none is."""
