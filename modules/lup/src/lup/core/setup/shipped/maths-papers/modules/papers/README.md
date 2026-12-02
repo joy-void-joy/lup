@@ -15,9 +15,12 @@ A paper is LaTeX, `papers/<slug>/paper.tex` from the project's root, laid out as
 
 ## Runs and the editor's desk
 
-A run is a session writing one paper. Its tools are `Writing`'s, a part in each session's room, on its worktree as it stands (`papers.writing`): `compile` runs tectonic, declared as the room's program, and `submit` compiles a paper, then hands its LaTeX to the editor's desk. `Editor`, the project's own part (`papers.editor`), keeps each version in lup's store (`papers.kinds`): a `Run` for each session, named after the paper's directory, and each `Submission` drawn to its run. Its views show every run's paper (`papers`), and a run's last version as it reads (`paper`), each block reaching the run's agent, so a comment on a passage goes to whoever wrote it. Each version is told to the operator by an item of `papers`' own kind (`NewVersion`), waiting on them until they comment on it or the next version comes, which settles it, and opening on the paper as it reads.
+A run is a session writing one paper, started by `lup papers run <slug> <topic>` (`Editor.run`): a session of the project's own room, on a branch of its own from the commit the project runs, its first words the topic, its `Run` kept with its session. Its tools are `Writing`'s, a part in each session's room, on its worktree as it stands (`papers.writing`): `compile` runs tectonic, declared as the room's program, and `submit` compiles a paper, then hands its LaTeX to the editor's desk. `Editor`, the project's own part (`papers.editor`), keeps each version in lup's store (`papers.kinds`): a `Run` for each session, named after the paper's directory, and each `Submission` drawn to its run. Its views show every run (`runs`), what's said between the operator and its agent under it (the inbox's `parties`, filtered to the run's agent), and its paper's last version as it reads beside it (`paper`), each block reaching the run's agent, so a comment on a passage goes to whoever wrote it. The project's dashboard (`Papers.layouts`) is the paper of the run the cursor is in, beside the runs; a paper's own macros (`\newcommand`, `\DeclareMathOperator`) draw its maths. Each version is told to the operator by an item of `papers`' own kind (`NewVersion`), waiting on them until they comment on it or the next version comes, which settles it, and opening on the paper as it reads.
 
 ## What a session is told
+
+`papers` serves the project side: its guidance and its room's tools reach the project's own room's sessions, the runs, never one working on its code.
+
 
 `papers.guidance`: how a paper is laid out here, and how to write one a reader can follow and check, from an expert reader's comments on successive drafts of a paper.
 

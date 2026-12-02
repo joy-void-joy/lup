@@ -6,12 +6,16 @@ on a paper reaches the agent whose run it is.
 """
 
 from pathlib import Path
+from typing import Annotated, ClassVar
+
+from pydantic import StringConstraints
 
 import lup
-from lup import Agent, Blocks, Fold, Model, Part, Span, Ticking, Viewing
+from lup import Agent, Blocks, Done, Fold, Model, Operator, Part, Span, Ticking, Viewing
 from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
-from lup.inbox.said import Posting, Settling
+from lup.inbox.said import PartiesOf, Posting, Settling
+from lup.machine.sessions.part import Sessions, Spawning
 from papers.kinds import Of, Run, Submission
 from papers.paper import Paper
 from papers.shown import shown
@@ -36,6 +40,28 @@ class Uploaded(Model):
 
 class Listing(Model):
     """Which papers to show: every run's."""
+
+
+type Slug = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")]
+"""A paper's name: its directory under `papers/`, and its run's session's,
+`run-<slug>`: lowercase letters and digits, words joined by `-`."""
+
+
+class Starting(Model):
+    """A run to start: the paper's name, and what it's to be about."""
+
+    slug: Slug
+    topic: str
+    """What the paper is to be about, in the operator's words, which are the
+    run's first."""
+
+
+class RunStarted(Done):
+    """A run started: its session, writing the paper named."""
+
+    line: ClassVar[str] = "started {session}, writing papers/{slug}/paper.tex"
+    session: str
+    slug: str
 
 
 class RunOf(Model):
@@ -74,7 +100,7 @@ class NewVersion(Item):
         )
 
 
-class Editor(Part, project=True, calls=[Inboxes]):
+class Editor(Part, project=True, calls=[Inboxes, Sessions]):
     """The editor's desk: each run's paper kept as its agent submits it, and shown as it reads."""
 
     @lup.service
@@ -114,12 +140,29 @@ class Editor(Part, project=True, calls=[Inboxes]):
             )
         return Uploaded(run=run.key, versions=versions)
 
+    @lup.command
+    async def run(self, starting: Starting, by: Operator) -> RunStarted:
+        """Start a run: a session writing a paper on a topic.
+
+        It works in the project's own room, on a branch of its own, its first
+        words the topic, and its paper `papers/<slug>/paper.tex`.
+        """
+        del by
+        begun = await Sessions.spawned(
+            Spawning(name=f"run-{starting.slug}", prompt=brief(starting))
+        )
+        await lup.store.kept(
+            Run(session=begun.agent.session, slug=starting.slug, topic=starting.topic)
+        )
+        return RunStarted(session=begun.name, slug=starting.slug)
+
     @lup.view
-    async def papers(self, listing: Listing) -> Blocks:
-        """Show each run's paper, opening on it as it reads.
+    async def runs(self, listing: Listing) -> Blocks:
+        """Show each run, its paper beside it and its items under it.
 
         Each run's line says its paper's title, how many versions it's had and
-        when the last came.
+        when the last came; what's said between you and its agent is under it,
+        and its paper's last version is beside it while the cursor is in it.
         """
         del listing
         runs = await lup.store.nodes(Run)
@@ -167,12 +210,22 @@ async def summary(run: Run) -> Fold:
     """Return a run's line: its paper's title, its versions, and when the last came, its paper opening under it."""
     drawn = await lup.store.drawn_to(run.key, Of)
     last = await latest(run)
-    title = run.slug if last is None else Paper.read(last.source).title or run.slug
+    title = (
+        run.topic or run.slug
+        if last is None
+        else Paper.read(last.source).title or run.slug
+    )
     came = (
         []
         if last is None
-        else [Span(text="", ticking=Ticking(since=last.at, said="  last {} ago"))]
+        else [
+            Span(
+                text="",
+                ticking=Ticking(since=last.at, before="  last ", after=" ago"),
+            )
+        ]
     )
+    agent = Agent.of(run.session)
     return Fold(
         id=f"run-{run.key}",
         kind="paper",
@@ -181,6 +234,22 @@ async def summary(run: Run) -> Fold:
             Span(text=f"  {len(drawn)} versions", tone="muted"),
             *came,
         ],
-        content=Viewing.of(Editor.paper, RunOf(run=run.key)),
-        reaches=Agent.of(run.session),
+        content=Viewing.of(
+            Inboxes.parties,
+            PartiesOf(repository=run.repository, agents=[agent.id]),
+            module="inbox",
+        ),
+        beside=Viewing.of(Editor.paper, RunOf(run=run.key)),
+        reaches=agent,
+    )
+
+
+def brief(starting: Starting) -> str:
+    """Return a run's first words: what its paper is to be about, where it goes, and how the operator reads it."""
+    return (
+        f"Write a paper on this: {starting.topic}\n\n"
+        f"It goes in `papers/{starting.slug}/paper.tex`, laid out as "
+        "`papers/tournaments/paper.tex` is. Compile it with `compile`, and "
+        "`submit` each version you want the operator to read: their comments "
+        "on it come back to you."
     )
