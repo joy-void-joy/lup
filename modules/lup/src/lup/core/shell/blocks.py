@@ -331,6 +331,11 @@ class Shown(Model):
     """Where it lives, one level up, which `gd` goes to with nothing cited
     under the cursor: an item's concern, a concern's holder; none where it
     lives nowhere else."""
+    beside: Viewing | None = None
+    """The view shown beside it while the cursor is in it, in a pane of a
+    layout following the one it's in (`lup.core.shell.layouts.Following`): a
+    run's paper beside the run; none where it shows nothing beside it, and the
+    pane goes on showing what the block holding it does."""
     shows: ClassVar[dict[str, bool]] = {}
     """The fields saying what the block shows itself, apart from what's under
     it, each marked to include, which the version the core works out is a

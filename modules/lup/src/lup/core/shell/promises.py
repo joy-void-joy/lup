@@ -13,18 +13,22 @@ import tempfile
 from pathlib import Path
 from typing import ClassVar, Literal, get_args
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 import lup
 from lup import (
     Agent,
     Anchor,
     Blocks,
+    Column,
     Commented,
     Done,
     Fold,
     FoldKind,
     Folds,
+    Following,
+    Layout,
+    Layouts,
     Line,
     Markdown,
     Model,
@@ -32,6 +36,7 @@ from lup import (
     Modules,
     Offer,
     Operator,
+    Outlining,
     Part,
     Parts,
     Project,
@@ -41,6 +46,7 @@ from lup import (
     Tones,
     Verb,
     Verbs,
+    Viewed,
     Viewing,
 )
 from lup.core.testing import (
@@ -156,6 +162,7 @@ class NotesPart(Part, project=True):
                     kind="note",
                     summary=[Span(text=title, tone="title")],
                     content=Viewing.of(NotesPart.note, NoteOf(number=number)),
+                    beside=Viewing.of(NotesPart.note, NoteOf(number=number)),
                     reaches=Pile(repository="harness", path=f"notes/note-{number}"),
                     sighted=Offer.of(NotesPart.see, Clearing(number=number)),
                     offers=[
@@ -315,6 +322,24 @@ class Notes(Module):
     (`release`): what keeps a send running while a promise writes beside it."""
     folds: Folds = Folds.of(FoldKind(name="note", letter="n", called="note", level=1))
     tones: Tones = Tones.of(Tone(name="title", like="strong"))
+    layouts: Layouts = Layouts.of(
+        Layout(
+            name="notes",
+            columns=[
+                Column(
+                    panes=[
+                        Viewed(
+                            name="pile",
+                            shows=Viewing(
+                                module="notes", view="pile", given={"pile": "p"}
+                            ),
+                        )
+                    ]
+                ),
+                Column(panes=[Following(name="note", follows="pile")]),
+            ],
+        )
+    )
     verbs: Verbs = Verbs.of(
         Verb(name="release", letter="r", says="Let the comments held through.")
     )
@@ -326,6 +351,15 @@ class Echoes(Module):
 
     name = "echoes"
     folds: Folds = Folds.of(FoldKind(name="echo", letter="n", called="echo"))
+
+
+class Shadow(Module):
+    """A layout of the name the notes' takes."""
+
+    name = "shadow"
+    layouts: Layouts = Layouts.of(
+        Layout(name="notes", columns=[Column(panes=[Viewed(name="document")])])
+    )
 
 
 def noted(notes: int, *, holding: bool = False, titled: str = "note") -> Project:
@@ -433,6 +467,49 @@ class ShellPromises(Part):
         with raises(ProjectError) as clash:
             await by.started(project)
         assert all(name in clash.raised().about for name in ["notes", "echoes"])
+
+    @lup.promise
+    async def a_layout_joins_only_its_own_panes(self, by: Testing) -> None:
+        """A layout naming two panes alike, or a pane following or outlining one it hasn't that shows a view, fails as it's declared; two modules' layouts of one name fail the declaration as it starts, naming both, since a layout's address is its name."""
+        with raises(ValidationError):
+            Layout(
+                name="x",
+                columns=[Column(panes=[Viewed(name="a"), Viewed(name="a")])],
+            )
+        with raises(ValidationError):
+            Layout(
+                name="x",
+                columns=[Column(panes=[Following(name="a", follows="b")])],
+            )
+        with raises(ValidationError):
+            Layout(
+                name="x",
+                columns=[
+                    Column(
+                        panes=[
+                            Outlining(name="a", outlines="b"),
+                            Outlining(name="b", outlines="a"),
+                        ]
+                    )
+                ],
+            )
+        project = Project(modules=Modules.default().add(Notes(), Shadow()))
+        with raises(ProjectError) as clash:
+            await by.started(project)
+        assert all(name in clash.raised().about for name in ["notes", "shadow"])
+
+    @lup.promise
+    async def a_page_is_told_each_layout_its_modules_declare(self, by: Testing) -> None:
+        """A page that has said its token is told every layout the project's modules declare, lup's own first, which the page draws as its address names one, and the project's repository, which a layout's address names."""
+        started = await by.started(noted(1))
+        page = await started.dashboard()
+        await page.say(Hello(token=page.token))
+        opened = await heard(page)
+        assert isinstance(opened, Opened)
+        named = [(each.module, each.kind.name) for each in opened.looks.layouts]
+        assert named[0] == ("core", "lup")
+        assert ("notes", "notes") in named
+        await page.leave()
 
     @lup.promise
     async def a_block_offers_only_a_command_with_a_key(self, by: Testing) -> None:

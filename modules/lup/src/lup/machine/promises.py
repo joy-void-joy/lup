@@ -219,6 +219,31 @@ class Hiding(Model):
         return {kind: path for kind, (asked, path) in kinds.items() if asked}
 
 
+class Homed(Model):
+    """A home a promise gives a container: none, one a passwd entry holds, or one it can't hold; and whether the container's variables name `HOME` beside it."""
+
+    home: (
+        Literal[
+            "/home/op",
+            "/home/with space",
+            "home/op",
+            "/home/op:0",
+            "/home/op\nroot::0:0::/root:/bin/sh",
+        ]
+        | None
+    ) = None
+    named: bool = False
+
+    def refused(self) -> bool:
+        """Say whether a container given it is refused: a home a passwd entry can't hold, or `HOME` named beside one."""
+        return self.home is not None and (
+            self.named
+            or not self.home.startswith("/")
+            or ":" in self.home
+            or "\n" in self.home
+        )
+
+
 class Unpinned(Model):
     """A base image named otherwise than by its digest."""
 
@@ -369,6 +394,50 @@ class HostingPromises(Part):
         assert all(wall in command for wall in get_args(Wall.__value__))
         assert any(each.startswith("--pids-limit=") for each in command)
         assert f"--name={asked.name}" in command
+
+    @lup.promise
+    async def a_container_given_a_home_has_it_as_its_users(self, by: Testing) -> None:
+        """A container given a home has it as its user's, in the passwd entry podman writes for them as in `HOME`, since ssh reads `~` from the passwd entry alone; one given none is left podman's. One whose home a passwd entry can't hold, or naming `HOME` among its variables beside it, is refused, and podman never runs."""
+        asked, homed = by.any(Asked), by.any(Homed)
+        spec: dict[str, JsonValue] = {
+            **asked.spec(),
+            "home": homed.home,
+            "env": {"HOME": "/srv/elsewhere"} if homed.named else {},
+        }
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        run = await started.serve("started", spec, Machine())
+        if homed.refused():
+            assert isinstance(run, Refused)
+            assert acted(started) == []
+            return
+        assert isinstance(run, Accepted), run
+        [command] = podman_ran(started, "run")
+        entries = [
+            each.removeprefix("--passwd-entry=")
+            for each in command
+            if each.startswith("--passwd-entry=")
+        ]
+        homes = [each for each in command if each.startswith("--env=HOME=")]
+        if homed.home is None:
+            assert entries == []
+            assert homes == (["--env=HOME=/srv/elsewhere"] if homed.named else [])
+            return
+        [entry] = entries
+        [fields] = csv.reader([entry], delimiter=":", quoting=csv.QUOTE_NONE)
+        assert fields == [
+            "$USERNAME",
+            "*",
+            "$UID",
+            "$GID",
+            "$NAME",
+            homed.home,
+            "/bin/sh",
+        ]
+        assert homes == [f"--env=HOME={homed.home}"]
 
     @lup.promise
     async def a_mount_is_read_only_unless_it_says(self, by: Testing) -> None:

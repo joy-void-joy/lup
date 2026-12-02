@@ -1159,15 +1159,8 @@ class Projects(
                 "image": image,
                 "binds": [*spec.binds, *lending(lent)],
                 "hidden": [*spec.hidden, *keys(lent)],
-                "env": {
-                    **spec.env,
-                    **(
-                        {}
-                        if lent is None or lent.ssh is None
-                        else {"HOME": str(lent.ssh.home)}
-                    ),
-                    "LUP_ASKED": start.model_dump_json(),
-                },
+                "env": {**spec.env, "LUP_ASKED": start.model_dump_json()},
+                "home": None if lent is None or lent.ssh is None else lent.ssh.home,
                 "output": self.output(name),
             }
         )

@@ -505,7 +505,7 @@ What `lup/machine/README.md`, *Lending*, rests on: a part signing through the op
 
 - **`~` is the passwd entry's home, not `HOME`:** with `HOME` naming a directory holding `.ssh/config`, `ssh -G` read none of it.
 
-Not measured yet: the home of the passwd entry podman writes under `--userns=keep-id`, and whether it takes the `HOME` the container is given. Where it doesn't, ssh in a part's container reads no configuration of the operator's.
+Read in podman's source (`libpod/container_internal_common.go`, `userPasswdEntry`, its main branch on 2026-12-01), not measured: under `--userns=keep-id` the passwd entry podman writes takes the operator's name and uid from the machine, and their home only where a mount's destination is that home or one of its parents, else the container's working directory; `HOME` given with `--env` changes nothing of it. A container mounting `~/.ssh` alone so has a home ssh finds no configuration in. `--passwd-entry` writes an entry of its own instead, `$USERNAME`, `$UID`, `$GID` and `$NAME` filled in from the machine's user, and `$HOME` with the same guess, so a home that must be theirs is written out whole. Measured on the operator's machine on 2026-12-01: the remote part's container, mounting `~/.ssh` and nothing at the home itself, had its working directory, under lup's state directory, as its passwd home, and ssh resolved none of their aliases; a room of the second lup's, mounting a home of its own at the operator's home path, had theirs.
 
 ## Rooms
 

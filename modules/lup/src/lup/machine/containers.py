@@ -23,9 +23,15 @@ import stat
 import sys
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, StringConstraints, TypeAdapter
+from pydantic import (
+    AfterValidator,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    model_validator,
+)
 from tenacity import (
     AsyncRetrying,
     retry_if_exception_type,
@@ -104,8 +110,25 @@ def imported() -> list[Path]:
     ]
 
 
+def passwd_home(value: Path) -> Path:
+    """Return `value` where it can be a home in a passwd entry: an absolute path holding no `:`, which ends a field there, and no line break, which ends the entry.
+
+    >>> passwd_home(Path("/home/op"))
+    PosixPath('/home/op')
+    """
+    if not value.is_absolute():
+        message = f"a home is an absolute path, not {value}"
+        raise ValueError(message)
+    if any(each in str(value) for each in [":", "\n"]):
+        message = (
+            f"a home in a passwd entry holds no `:` and no line break, unlike {value!r}"
+        )
+        raise ValueError(message)
+    return value
+
+
 class Spec(Model):
-    """A container to start: its name, its image, what it runs, what's mounted, its variables and its network."""
+    """A container to start: its name, its image, what it runs, what's mounted, its variables, its user's home and its network."""
 
     name: Name
     """Its name while it runs, one container's at a time."""
@@ -119,12 +142,26 @@ class Spec(Model):
     the machine's own, as what the bind mounts there is then
     (`Containers.covering`)."""
     env: dict[str, str] = {}
+    home: Annotated[Path, AfterValidator(passwd_home)] | None = None
+    """Its user's home, in the passwd entry podman writes for them as in
+    `HOME`, which `env` then names none of: ssh reads `~` from the passwd entry
+    alone, never from `HOME` (`docs/field-notes.md`, *ssh through the
+    operator's agent*), and podman makes that the working directory unless
+    something is mounted at the user's home itself. None for podman's own."""
     network: Literal["host", "private"] = "host"
     """The machine's network, as rooms share it, or one of its own."""
     gpu: bool = False
     output: Path | None = None
     """The file what it prints goes to, capped in size; none to keep nothing,
     as for a container run to its end, whose output its caller reads."""
+
+    @model_validator(mode="after")
+    def one_home(self) -> Self:
+        """Refuse a spec naming `HOME` among its variables beside a `home`, which `HOME` is taken from."""
+        if self.home is not None and "HOME" in self.env:
+            message = "a container given a `home` takes `HOME` from it, so its `env` names none"
+            raise ValueError(message)
+        return self
 
     def linked(self) -> list[Path]:
         """Return each directory or file it mounts whose path isn't its own: relative, or through a link, which podman would follow to wherever the link points."""
@@ -214,6 +251,14 @@ def command_of(spec: Spec, walls: Walls, *, detached: bool = True) -> list[str]:
         f"--workdir={spec.workdir}",
         *(["--device=nvidia.com/gpu=all"] if spec.gpu else []),
         *(f"--env={name}={value}" for name, value in spec.env.items()),
+        *(
+            []
+            if spec.home is None
+            else [
+                f"--passwd-entry=$USERNAME:*:$UID:$GID:$NAME:{spec.home}:/bin/sh",
+                f"--env=HOME={spec.home}",
+            ]
+        ),
         *binds,
         spec.image.tag(),
         *spec.command,
