@@ -20,6 +20,7 @@ from lup.core.doors.tool import ToolSpec
 from lup.core.running.caches import Cache
 from lup.core.running.packages import Package
 from lup.core.running.secret_files import SecretFile, standard
+from lup.core.shell.blocks import Viewing
 from lup.core.shell.looks import Looks
 from lup.core.types import JsonObject, Model
 
@@ -182,6 +183,9 @@ class Plan(Model):
     """The project's rooms, each with the modules its sessions get
     (`lup.core.declaration.rooms`): none in a plan made before plans said
     them, whose every module is the dev side's (`room`)."""
+    document: Viewing | None = None
+    """The view its dashboard's document is (`Core.document`); none for the
+    inbox's parties of its repository."""
 
     def together(self) -> list[PartPlan]:
         """Return the parts the project's own container runs: those holding nothing but being the project's own, from approved code, never those run in each session's own room."""

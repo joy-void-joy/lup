@@ -16,8 +16,10 @@ The sockets themselves, binding and forwarding, are the environment's
 (`Listens`); this part keeps where each part runs and decides each route.
 """
 
+import asyncio
 import hashlib
 from abc import ABC, abstractmethod
+from datetime import timedelta
 from pathlib import Path
 
 from pydantic import Field, JsonValue, TypeAdapter, ValidationError
@@ -142,6 +144,30 @@ class Route(Model):
     """The socket of the container whose part answers it; none where the
     machine's own parts do."""
     call: Call
+    container: str | None = None
+    """The project's container answering it, by its name, where one does: it
+    answers the call until whoever carries it says it's delivered
+    (`Carrying.delivered`), which a container a newer opening replaced is
+    stopped after."""
+
+
+class Delivered(Model):
+    """A call carried to a project's container, answered or cut: one fewer it answers."""
+
+    container: str
+
+
+class Draining(Model):
+    """Containers to wait on until none answers a call, and how long at most."""
+
+    containers: list[str]
+    within: timedelta
+
+
+class Drained(Model):
+    """The containers still answering a call as a wait on them ended: none where each came to answer none in time."""
+
+    left: list[str] = []
 
 
 class Naming(Model):
@@ -218,6 +244,12 @@ class Carrying(Part, machine=True, shared=True):
     hold the machine, from the home repository's approved commit."""
     rooms: list[SessionRoom] = []
     """Each session's room that's running."""
+    answering: dict[str, int] = {}
+    """How many calls each project's container answers, by its name: routed to
+    it, and not yet delivered."""
+    changes: asyncio.Event = Field(default_factory=asyncio.Event)
+    """Set as a container comes to answer one call fewer, then made anew: what
+    a wait for a container to drain waits on."""
 
     def operator(self) -> Path:
         """Return the operator's directory of sockets, which no container mounts: a call coming in there is the operator's."""
@@ -534,7 +566,43 @@ class Carrying(Part, machine=True, shared=True):
                 "a part holding something waits for the operator"
             )
             raise RefusedError(message)
-        return Route(to=placement.listening(), call=call)
+        self.answering = {
+            **self.answering,
+            placement.container: self.answering.get(placement.container, 0) + 1,
+        }
+        return Route(to=placement.listening(), call=call, container=placement.container)
+
+    @lup.service
+    async def delivered(self, delivered: Delivered, by: Machine) -> None:
+        """Say a call carried to a project's container was answered, or cut: one fewer it answers, which a wait for it to drain hears."""
+        del by
+        left = self.answering.get(delivered.container, 0) - 1
+        self.answering = {
+            **{
+                each: count
+                for each, count in self.answering.items()
+                if each != delivered.container
+            },
+            **({delivered.container: left} if left > 0 else {}),
+        }
+        woken, self.changes = self.changes, asyncio.Event()
+        woken.set()
+
+    @lup.service
+    async def drained(self, draining: Draining, by: Machine) -> Drained:
+        """Hold until none of `draining`'s containers answers a call, `within` at most, and return those that still do: what a container a newer opening of its project replaced is stopped after, routed no new call, so its calls end on the code they began on."""
+        del by
+
+        def left() -> list[str]:
+            return [each for each in draining.containers if each in self.answering]
+
+        try:
+            async with asyncio.timeout(draining.within.total_seconds()):
+                while left():
+                    await self.changes.wait()
+        except TimeoutError:
+            return Drained(left=left())
+        return Drained(left=left())
 
     @lup.service
     async def offered(self, visiting: Visiting, by: Machine) -> Offer:

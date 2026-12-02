@@ -2,7 +2,7 @@
 
 Every part lives in a module, so reading one module says what it does; `Project`
 holds the modules a project is made of, and the rooms saying which of them
-reach which of its sessions (`README.md` here, *A project*, *Rooms*).
+reach which of its sessions (`lup.core.declaration.rooms`).
 """
 
 from lup.core.declaration.module import Modules

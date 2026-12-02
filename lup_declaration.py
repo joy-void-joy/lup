@@ -8,7 +8,7 @@ in `pyproject.toml`'s pytest settings).
 
 from typing import ClassVar
 
-from lup import Gate, Module, Modules, Project, Side, Step, Steps
+from lup import Gate, Module, Modules, Package, Packages, Project, Side, Step, Steps
 from lup.code_rules import CodeRules
 from lup.machine.module import Hosting
 
@@ -41,6 +41,16 @@ class Page(Module):
             together=True,
         )
     )
+    packages: Packages = Packages.of(
+        Package(
+            name="nodejs", why="runs the page's type check, its promises and its build"
+        ),
+        Package(
+            name="pnpm",
+            why="installs the page's packages from its lockfile, and runs its gate",
+        ),
+    )
+    """What a room needs to run the page's step."""
 
 
 project = Project(

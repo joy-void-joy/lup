@@ -5,8 +5,7 @@ in lup's directory of the operator's configuration, and applies to every
 repository on this machine; a repository's own local layer sits beside it, under
 the repository's name, so every worktree of the repository shares it and no
 room, which writes the repository but never mounts the operator's
-configuration, can write what their own `lup` loads (`README.md` here,
-*Layers*).
+configuration, can write what their own `lup` loads.
 
 Git says where a worktree's root and its main worktree are, asked through git's
 companion (`found`, `lup.core.programs.git`): by lup's own code, through

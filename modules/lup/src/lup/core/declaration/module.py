@@ -2,8 +2,8 @@
 
 A module is a `Module` subclass: its name, the modules it requires and what it
 needs from outside the project as class attributes, its docstring as its one
-sentence, and its parts and settings as fields whose defaults are the module's own
-(`README.md` here, *What a module is*).
+sentence, and its parts and settings as fields whose defaults are the module's
+own.
 
 A module is a layer. Wherever it's written, in `.add` or `.edit` or bound to a
 name, it means the module below with the fields it set (pydantic's
@@ -103,7 +103,9 @@ def plain(annotation: object) -> bool:
 class Module(Model, extra="forbid"):
     """A part of lup or of a project: what it brings, taken away when it's dropped.
 
-    Subclass it to declare one, as lup's own are declared:
+    A setting it doesn't declare is refused, so a misspelled one fails the load
+    rather than vanishing. Subclass it to declare a module, as lup's own are
+    declared:
 
     >>> class Narration(Module):
     ...     '''Turning a page into an episode.'''

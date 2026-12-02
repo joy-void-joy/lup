@@ -1,13 +1,30 @@
-"""`Following`: the review's views, read from what the rooms' parts kept, never from a worktree."""
+"""`Following`: the review's views and the operator's marks, read from what the rooms' parts kept and from git's objects, each checked against its id, never from a worktree."""
+
+from typing import ClassVar
 
 import lup
+from lup.core.doors.done import Done
 from lup.core.doors.parties import Agent, Operator
-from lup.core.doors.parts import Declared, Part
+from lup.core.doors.parts import Declared, GitDirectory, Part, Program
+from lup.core.programs.git import Git, GitError, Store
 from lup.core.roles import Roles
-from lup.core.shell.blocks import Blocks, Line, Span, Ticking
+from lup.core.shell.blocks import (
+    Blocks,
+    Diff,
+    FileBytes,
+    FileText,
+    Fold,
+    Line,
+    Offer,
+    Span,
+    Ticking,
+)
 from lup.core.store import door as store
-from lup.review import WritesOf
-from lup.review.records import FileWrite, Writes
+from lup.core.types import Model
+from lup.review import Marking, WritesOf
+from lup.review.records import FileWrite, Mark, Writes
+lazy from lup.landing.module import Landing
+lazy from lup.review.module import Review
 
 
 def theirs(agent: Agent, version: Writes) -> bool:
@@ -26,12 +43,65 @@ def how(write: FileWrite) -> str:
     return "changed"
 
 
-class Following(Part, project=True):
-    """What an agent wrote, as their room's part kept it, call by call."""
+def shown(content: bytes) -> FileText | FileBytes:
+    """Return a file's content as a change shows it: its text, or its size where it isn't text."""
+    try:
+        return FileText(text=content.decode())
+    except UnicodeDecodeError:
+        return FileBytes(size=len(content))
 
+
+class Marks(Model):
+    """Every file's latest mark, of every branch."""
+
+    each: list[Mark] = []
+
+    def of(self, branch: str | None, path: str) -> Mark | None:
+        """Return the latest mark of the file at `path` on `branch`; none where there's none, or no branch."""
+        return next(
+            (
+                mark
+                for mark in self.each
+                if branch is not None and mark.branch == branch and mark.path == path
+            ),
+            None,
+        )
+
+
+class Change(Model):
+    """A file's two versions a review shows: the one it's read from, and the one it stands at, as git names their content; none where the file isn't there."""
+
+    before: str | None = None
+    after: str | None = None
+
+
+class MarkedReviewed(Done):
+    """Files marked reviewed, each at the version shown."""
+
+    line: ClassVar[str] = "marked {count} reviewed"
+    count: int
+
+
+class Following(Part):
+    """What an agent wrote, as their room's part kept it, and how far the operator has reviewed it."""
+
+    module: Review
     declared: Declared
-    """The project's every module, for the roles they declare, which each file
-    is shown with."""
+    """The project's every module: the roles they declare, which each file is
+    shown by, and landing's integration branch, where a branch's review starts."""
+    repository: GitDirectory
+    """The project's git directory, where the rooms' parts kept each version,
+    read pinned, each object checked against its id."""
+    git: Program = Program(
+        name="git",
+        optional=True,
+        why="reads the versions the rooms' parts kept, each object checked against its id",
+        install="https://git-scm.com",
+    )
+
+    def store(self) -> Store:
+        """Return the project's store, git pinned to it."""
+        return Git.pinned(self.repository.path, through=self.git)
 
     @lup.view
     async def writes(self, of: WritesOf, by: Agent | Operator) -> Blocks:
@@ -44,14 +114,9 @@ class Following(Part, project=True):
         """
         del by
         roles = Roles.declared(self.declared)
-        sessions = [
-            each
-            for each in await store.nodes(Writes)
-            if each.session == of.agent.session
-        ]
         versions = [
             version
-            for each in sessions
+            for each in await self.places(of.agent)
             for version in await store.versions(each.key, Writes)
             if theirs(of.agent, version)
         ]
@@ -69,7 +134,7 @@ class Following(Part, project=True):
                             Span(
                                 text="",
                                 tone="muted",
-                                ticking=Ticking(since=version.at, said="{} ago"),
+                                ticking=Ticking(since=version.at, after=" ago"),
                             ),
                         ],
                     ),
@@ -86,4 +151,198 @@ class Following(Part, project=True):
                     ),
                 ]
             )
+        )
+
+    @lup.view
+    async def changes(self, of: WritesOf, by: Agent | Operator) -> Blocks:
+        """Show what an agent's branch changed since you reviewed it.
+
+        For each worktree their session worked in, as its room's part last kept
+        it: each file that differs from the version you last marked reviewed on
+        its branch, else from where the branch left the integration branch, its
+        change whole, a test, data or generated file folded whole under its
+        header, scratch never; then each file standing as you marked it, folded
+        under one line saying how many. Space d on a file marks it reviewed at
+        the version shown, and it's shown again only with what changes after.
+        """
+        del by
+        roles = Roles.declared(self.declared)
+        marks = Marks(each=await store.nodes(Mark))
+        return Blocks.of(
+            *[
+                block
+                for place in await self.places(of.agent)
+                for block in await self.place(place, marks, roles)
+            ]
+        )
+
+    @lup.command(verb="done", says="mark it reviewed")
+    async def reviewed(self, marking: list[Marking], by: Operator) -> MarkedReviewed:
+        """Mark each file reviewed at the version shown.
+
+        Its review starts from that version from then on: standing there, it's
+        settled; written again, only what changed since shows. The version's
+        text is kept with the mark, so it outlasts git pruning a version that
+        was never committed.
+        """
+        del by
+        marks = Marks(each=await store.nodes(Mark))
+        for each in marking:
+            text = None if each.blob is None else await self.text(each.blob)
+            last = marks.of(each.branch, each.path)
+            await store.kept(
+                Mark(
+                    key=0 if last is None else last.key,
+                    branch=each.branch,
+                    path=each.path,
+                    blob=each.blob,
+                    text=text,
+                )
+            )
+        return MarkedReviewed(count=len(marking))
+
+    async def text(self, blob: str) -> str | None:
+        """Return the text of `blob`, read from the store and checked against its id; none where it isn't text."""
+        [content] = await self.store().verified("blob", [blob])
+        read = shown(content)
+        return read.text if isinstance(read, FileText) else None
+
+    async def places(self, agent: Agent) -> list[Writes]:
+        """Return the writes, as they stand, of each worktree `agent`'s session worked in."""
+        return [
+            each for each in await store.nodes(Writes) if each.session == agent.session
+        ]
+
+    async def base(self, git: Store, head: str | None) -> str | None:
+        """Return where `head` left the integration branch, landing's: their one common commit, else the integration branch's tip; none where there's no `head`, no landing, no such branch, or no common history."""
+        landing = next(
+            (each for each in self.declared.modules if isinstance(each, Landing)),
+            None,
+        )
+        if head is None or landing is None:
+            return None
+        try:
+            tip = await git.branch(landing.integration)
+        except GitError:
+            return None
+        match await git.bases(head, [tip]):
+            case []:
+                return None
+            case [one]:
+                return one
+            case _:
+                return tip
+
+    async def place(
+        self, place: Writes, marks: Marks, roles: Roles
+    ) -> list[Diff | Fold | Line]:
+        """Return a worktree's part of the review: a line saying which it is, each file to review, then those settled, folded."""
+        git = self.store()
+        hidden = list(self.module.hidden.given())
+        base = await self.base(git, place.head)
+        now = {
+            str(each.path): each.object
+            for each in await git.files(place.tree)
+            if roles.of(each.path) not in hidden
+        }
+        then = (
+            {}
+            if base is None
+            else {
+                str(each.path): each.object
+                for each in await git.held(base)
+                if roles.of(each.path) not in hidden
+            }
+        )
+        paths = sorted(now.keys() | then.keys())
+
+        def seen(path: str) -> str | None:
+            mark = marks.of(place.branch, path)
+            return then.get(path) if mark is None else mark.blob
+
+        to_review = [
+            await self.file(
+                git,
+                place,
+                path,
+                marks.of(place.branch, path),
+                Change(before=seen(path), after=now.get(path)),
+                roles,
+            )
+            for path in paths
+            if seen(path) != now.get(path)
+        ]
+        settled = [
+            Line(
+                id=f"settled:{place.branch}:{path}",
+                spans=[Span(text=path), Span(text="  reviewed", tone="muted")],
+            )
+            for path in paths
+            if seen(path) == now.get(path) and marks.of(place.branch, path) is not None
+        ]
+        return [
+            Line(
+                id=f"place:{place.worktree}",
+                spans=[
+                    Span(text=place.branch or "a detached HEAD", tone="strong"),
+                    Span(text=f"  in {place.worktree}", tone="muted"),
+                ],
+            ),
+            *to_review,
+            *(
+                [
+                    Fold(
+                        id=f"settled:{place.worktree}",
+                        kind="reviewed",
+                        summary=[Span(text=f"{len(settled)} reviewed", tone="muted")],
+                        content=list(settled),
+                    )
+                ]
+                if settled
+                else []
+            ),
+        ]
+
+    async def file(
+        self,
+        git: Store,
+        place: Writes,
+        path: str,
+        mark: Mark | None,
+        change: Change,
+        roles: Roles,
+    ) -> Diff:
+        """Return a file's change since the version the operator marked, or since the integration branch, folded whole where its role says so, offering to mark it reviewed at the version shown."""
+
+        async def side(blob: str | None) -> FileText | FileBytes | None:
+            if blob is None:
+                return None
+            [content] = await git.verified("blob", [blob])
+            return shown(content)
+
+        role = roles.of(path)
+        folded = role in self.module.folded.given()
+        old = (
+            FileText(text=mark.text)
+            if mark is not None and mark.text is not None
+            else await side(change.before)
+        )
+        return Diff(
+            id=f"file:{place.branch}:{path}",
+            path=path,
+            before=old,
+            after=await side(change.after),
+            says=[role] if folded else [],
+            open=not folded,
+            version=change.after or "removed",
+            offers=(
+                []
+                if place.branch is None
+                else [
+                    Offer.of(
+                        Following.reviewed,
+                        Marking(branch=place.branch, path=path, blob=change.after),
+                    )
+                ]
+            ),
         )

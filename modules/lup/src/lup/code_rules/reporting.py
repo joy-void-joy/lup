@@ -3,7 +3,7 @@
 Each finding is a line, `path:line:column - lup tuple-shape: what it saw`, its
 path from the worktree's root. A rule of lup's says its mistake and steer under
 the first of its findings, and the line alone after, since repeated they bury
-what's new (`README.md` here, *What a check says*).
+what's new.
 """
 
 from typing import TYPE_CHECKING

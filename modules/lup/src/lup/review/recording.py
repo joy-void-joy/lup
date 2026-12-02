@@ -36,14 +36,16 @@ from lup.core.programs.git import Git, Worktree
 from lup.core.roles import Roles
 from lup.core.store import door as store
 from lup.review.records import FileWrite, Writes
+lazy from lup.review.module import Review
 
 
 class Recorder(Part):
     """Each call that changed the session's worktree, kept as it left it, in the session's own room."""
 
+    module: Review
     declared: Declared
-    """The project's every module, for the roles they declare: scratch is left
-    out of what a call changed."""
+    """The project's every module, for the roles they declare: those the review
+    hides, scratch, are left out of what a call changed."""
     git: Program = Program(
         name="git",
         optional=True,
@@ -158,5 +160,6 @@ class Recorder(Part):
         return [
             FileWrite(path=path, before=then.get(path), after=now.get(path))
             for path in sorted(then.keys() | now.keys())
-            if then.get(path) != now.get(path) and roles.of(path) != "scratch"
+            if then.get(path) != now.get(path)
+            and roles.of(path) not in self.module.hidden.given()
         ]

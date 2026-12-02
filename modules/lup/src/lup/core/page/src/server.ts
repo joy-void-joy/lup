@@ -42,9 +42,20 @@ export function closed(code: number, storage: Storage): string {
     return "The dashboard's server closed this page's socket: reload once the machine serves it again.";
 }
 
-/** The server's socket, as a source of views. */
+/** Return `draft` with only the parts on a view of the project of `repository`, none for the dashboard's home repository's. */
+function ofProject(draft: Draft, repository: string | null): Draft {
+    return {
+        ...draft,
+        comments: draft.comments.filter((each) => each.on.repository === repository),
+        marks: draft.marks.filter((each) => each.on.repository === repository),
+    };
+}
+
+/** The server's socket for one project's views, as a source of them: the dashboard's home repository's, or another the machine runs. */
 export class Server implements Source {
     readonly #socket: WebSocket;
+    /** The project the socket reads, by its repository's name; none for the home repository's. */
+    readonly #repository: string | null;
     readonly #watches = new Map<number, (blocks: Blocks) => void>();
     readonly #waiting: Sent[] = [];
     readonly #drafted = new Set<(draft: Draft) => void>();
@@ -57,21 +68,27 @@ export class Server implements Source {
     #next = 1;
     #open = false;
 
-    /** Open the socket at `url`, say `token`, hand what it's told to `opened` and `refused`, and the code it's closed with to `lost`. */
+    /**
+     * Open the socket at `url` for the project of `repository`, the home repository's where it's none, say `token`,
+     * hand what it's told to `opened` and `refused`, and the code it's closed with to `lost`. It writes each part of
+     * the draft as that project's, and hands on the parts of the draft that are.
+     */
     constructor(
         url: string,
         token: string,
         opened: (told: Opened) => void,
         refused: (told: Unanswered) => void,
         lost: (code: number) => void,
+        repository: string | null = null,
     ) {
+        this.#repository = repository;
         this.#socket = new WebSocket(url);
         this.#socket.addEventListener("close", (event: CloseEvent) => {
             this.#open = false;
             lost(event.code);
         });
         this.#socket.addEventListener("open", () => {
-            this.#socket.send(JSON.stringify({ kind: "hello", token } satisfies Sent));
+            this.#socket.send(JSON.stringify({ kind: "hello", token, repository } satisfies Sent));
             this.#open = true;
             for (const frame of this.#waiting.splice(0)) {
                 this.#socket.send(JSON.stringify(frame));
@@ -89,12 +106,14 @@ export class Server implements Source {
                 case "unanswered":
                     refused(told);
                     break;
-                case "drafted":
-                    this.#draft = told.draft;
+                case "drafted": {
+                    const draft = ofProject(told.draft, repository);
+                    this.#draft = draft;
                     for (const drafted of this.#drafted) {
-                        drafted(told.draft);
+                        drafted(draft);
                     }
                     break;
+                }
                 case "delivered":
                     for (const delivered of this.#delivered) {
                         delivered(told);
@@ -122,11 +141,11 @@ export class Server implements Source {
     }
 
     write(comment: Comment): void {
-        this.#send({ kind: "write", comment });
+        this.#send({ kind: "write", comment: { ...comment, on: { ...comment.on, repository: this.#repository } } });
     }
 
     mark(marked: Marked): void {
-        this.#send({ kind: "mark", marked });
+        this.#send({ kind: "mark", marked: { ...marked, on: { ...marked.on, repository: this.#repository } } });
     }
 
     seen(viewing: Viewing, block: string): void {

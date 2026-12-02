@@ -20,7 +20,9 @@ every module declares, `Declared`, and what the operator's machine lends it,
 `GitDirectory`, `SshAgent` and `GitHubLogin`); the shell's
 view door (`lup.view`), the blocks a
 view answers, and the kinds a module declares for them (`Tones`, `Folds`,
-`Marks`, and `Verbs`, what its commands are offered under); and the records a module keeps in the store (`Node`, `Edge`, listed
+`Marks`, and `Verbs`, what its commands are offered under), and the layouts
+of the dashboard's page it declares (`Layouts` of `Layout`s, columns of panes,
+each `Viewed`, `Following` another or `Outlining` one); and the records a module keeps in the store (`Node`, `Edge`, listed
 in its `Recorded`); the guidance door (`lup.guidance`), a module's section of
 what a session is told at its start; and the steps a module declares the gate
 runs (`Step`, listed in its `Steps`), with the gate itself, `Gate`, landing
@@ -133,6 +135,7 @@ from lup.core.shell.kinds import (
     Verb,
     Verbs,
 )
+from lup.core.shell.layouts import Column, Following, Layout, Layouts, Outlining, Viewed
 from lup.core.shell.view import view
 from lup.core.store.records import Edge, Node, Recorded
 from lup.core.testing.promise import promise
@@ -160,6 +163,7 @@ __all__ = [
     "Chosen",
     "Code",
     "Codebase",
+    "Column",
     "Commented",
     "Commenting",
     "Common",
@@ -180,6 +184,7 @@ __all__ = [
     "Fold",
     "FoldKind",
     "Folds",
+    "Following",
     "Gate",
     "Gauge",
     "GitDirectory",
@@ -189,6 +194,8 @@ __all__ = [
     "JsonObject",
     "Landing",
     "Layer",
+    "Layout",
+    "Layouts",
     "Lend",
     "Lending",
     "Line",
@@ -208,6 +215,7 @@ __all__ = [
     "Offering",
     "Offerings",
     "Operator",
+    "Outlining",
     "Package",
     "Packages",
     "Part",
@@ -259,6 +267,7 @@ __all__ = [
     "UnrunError",
     "Verb",
     "Verbs",
+    "Viewed",
     "Viewing",
     "Words",
     "chosen",

@@ -14,4 +14,12 @@ class WritesOf(Model):
     agent: Agent
 
 
-__all__ = ["WritesOf"]
+class Marking(Model):
+    """A file to mark reviewed at the version shown: the branch it's on, its path from the worktree's root, and the version, as git names its content; none for its removal."""
+
+    branch: str
+    path: str
+    blob: str | None = None
+
+
+__all__ = ["Marking", "WritesOf"]

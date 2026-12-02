@@ -1,9 +1,10 @@
-"""The review's promises: what the operator, and an agent reading their own writes, can count on of what's kept of each call.
+"""The review's promises: what the operator, and an agent reading their own writes, can count on of what's kept of each call, and of a branch's review.
 
 They run git for real on a scratch repository (`RealGit`), raise a session's
-events as its hooks would, and read what's kept through the `writes` view,
-checking which calls and files its lines are of, by their ids, never the words
-laid out beside them.
+events as its hooks would, and read what's kept through the `writes` and
+`changes` views, checking which calls and files their blocks are of, by their
+ids, and what a file's change is read from and to, never the words laid out
+beside them.
 """
 
 import tempfile
@@ -16,6 +17,9 @@ from lup import (
     Agent,
     Blocks,
     CallFinished,
+    Diff,
+    FileBytes,
+    FileText,
     Line,
     Modules,
     Operator,
@@ -24,16 +28,17 @@ from lup import (
     SessionStarted,
 )
 from lup.core.testing import Accepted, RealGit, Started, Testing
-from lup.review import WritesOf
+from lup.review import Marking, WritesOf
+
+GIT = RealGit()
 
 
 @contextmanager
 def worktree() -> Generator[Path]:
-    """Make a scratch repository in a temporary directory, its one commit holding `main.py`, and return its worktree's root."""
+    """Make a scratch repository in a temporary directory, its one commit on `dev` holding `main.py`, and return its worktree's root."""
     with tempfile.TemporaryDirectory() as scratch:
-        git = RealGit()
-        root = git.made(Path(scratch) / "project")
-        git.committed(root, {"main.py": "x = 0\n"})
+        root = GIT.made(Path(scratch) / "project")
+        GIT.committed(root, {"main.py": "x = 0\n"})
         yield root
 
 
@@ -98,6 +103,55 @@ def project() -> Project:
     return Project(modules=Modules.default())
 
 
+class Changes(lup.Model):
+    """A branch's review, as the `changes` view shows it: each file to review, and each settled."""
+
+    files: list[Diff]
+    """Each file to review."""
+    settled: list[str]
+    """Each file standing as the operator marked it, by its path."""
+
+    def paths(self) -> list[str]:
+        """Return the path of each file to review, in order."""
+        return [each.path for each in self.files]
+
+    def of(self, path: str) -> Diff:
+        """Return the file to review at `path`, which the review must show."""
+        [found] = [each for each in self.files if each.path == path]
+        return found
+
+
+async def changes(started: Started, agent: Agent) -> Changes:
+    """Return the review of `agent`'s branch, read through the `changes` view as the operator reads it."""
+    answered = await started.view(
+        "review", "changes", WritesOf(agent=agent), Operator()
+    )
+    assert isinstance(answered, Accepted)
+    assert isinstance(answered.output, Blocks)
+    blocks = answered.output.blocks
+    folded = [
+        line
+        for each in blocks
+        if isinstance(each, lup.Fold) and isinstance(each.content, list)
+        for line in each.content
+        if isinstance(line, Line)
+    ]
+    return Changes(
+        files=[each for each in blocks if isinstance(each, Diff)],
+        settled=[each.spans[0].text for each in folded],
+    )
+
+
+def text(side: FileText | FileBytes | None) -> str | None:
+    """Return a side of a change's text; none where the file isn't there on it."""
+    return side.text if isinstance(side, FileText) else None
+
+
+async def reviewing(by: Testing, root: Path) -> Started:
+    """Start lup on the scratch repository at `root`, git run for real, the review reading its git directory."""
+    return await by.started(project(), programs={"git": RealGit()}, git=root / ".git")
+
+
 class ReviewPromises(Part):
     """What the operator, and an agent reading their own writes, can count on of what's kept of each call."""
 
@@ -153,3 +207,83 @@ class ReviewPromises(Part):
             helpers = await written(started, helper)
         assert list(parents) == ["helped", "theirs"]
         assert list(helpers) == ["helped"]
+
+    @lup.promise
+    async def a_branch_is_reviewed_from_where_it_left_the_integration_branch(
+        self, by: Testing
+    ) -> None:
+        """A branch's review shows each file it changed, committed or not, from where it left the integration branch, so what the integration branch took in since never shows as the branch undoing it."""
+        agent = Agent.of("session")
+        with worktree() as root:
+            GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
+            GIT.committed(root, {"main.py": "x = 1\n"})
+            GIT.git("checkout", "--quiet", "dev", cwd=root)
+            GIT.committed(root, {"elsewhere.py": "y = 0\n"})
+            GIT.git("checkout", "--quiet", "work", cwd=root)
+            started = await reviewing(by, root)
+            session = Session(agent=agent, root=root)
+            await session.begun(started)
+            await session.called(started, "wrote", {"reader.py": "z = 1\n"})
+            review = await changes(started, agent)
+        assert sorted(review.paths()) == ["main.py", "reader.py"]
+        main = review.of("main.py")
+        assert (text(main.before), text(main.after)) == ("x = 0\n", "x = 1\n")
+        assert review.of("reader.py").before is None
+
+    @lup.promise
+    async def a_file_marked_reviewed_shows_again_only_with_what_changed_since(
+        self, by: Testing
+    ) -> None:
+        """A file marked reviewed at the version shown is settled while it stands there, and once it's written again, its change is read from the version marked."""
+        agent = Agent.of("session")
+        with worktree() as root:
+            GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
+            started = await reviewing(by, root)
+            session = Session(agent=agent, root=root)
+            await session.begun(started)
+            await session.called(started, "wrote", {"reader.py": "z = 1\n"})
+            shown = (await changes(started, agent)).of("reader.py")
+            marked = await started.run(
+                "review",
+                "reviewed",
+                [Marking(branch="work", path="reader.py", blob=shown.version)],
+                Operator(),
+            )
+            assert isinstance(marked, Accepted)
+            settled = await changes(started, agent)
+            await session.called(started, "rewrote", {"reader.py": "z = 2\n"})
+            again = (await changes(started, agent)).of("reader.py")
+        assert "reader.py" not in settled.paths()
+        assert settled.settled == ["reader.py"]
+        assert (text(again.before), text(again.after)) == ("z = 1\n", "z = 2\n")
+
+    @lup.promise
+    async def tests_data_and_generated_files_fold_whole_and_scratch_never_shows(
+        self, by: Testing
+    ) -> None:
+        """A test, a data file and a generated one are shown folded whole under their header, the rest open, and scratch never shows."""
+        agent = Agent.of("session")
+        with worktree() as root:
+            GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
+            started = await reviewing(by, root)
+            session = Session(agent=agent, root=root)
+            await session.begun(started)
+            await session.called(
+                started,
+                "wrote",
+                {
+                    "reader.py": "z = 1\n",
+                    "tests/test_reader.py": "assert True\n",
+                    "corpus.csv": "a,b\n",
+                    "uv.lock": "version = 1\n",
+                    "tmp/probe.py": "1\n",
+                },
+            )
+            review = await changes(started, agent)
+        opened = {each.path: each.open for each in review.files}
+        assert opened == {
+            "corpus.csv": False,
+            "reader.py": True,
+            "tests/test_reader.py": False,
+            "uv.lock": False,
+        }

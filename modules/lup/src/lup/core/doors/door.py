@@ -1,12 +1,13 @@
 """What every door shares: reading a method's signature, the method served through its door, and the checks as a door is put on it.
 
-A door is a class deriving from `Door`, a model of its settings: whom it brings
-(`through`), whom a method leaving `by` out is for (`default`), and what it
-holds a method to beyond what every door does (`contract`). Called on a method,
-it makes a `Served`: a property of the method's class which, read through an
+A door is a class deriving from `Door`, a model of its settings: what it makes
+a method (`called`), whom a method leaving `by` out is for (`default`), whether
+its methods are named across every module (`named_across`), and what it holds a
+method to beyond what every door does (`contract`). Called on a method, it
+makes a `Served`: a property of the method's class which, read through an
 instance, is that instance's method, called as any, and read through the class,
 the `Method` saying its door and what it takes. Adding a door is adding such a
-class (`README.md` here, *A method behind a door*).
+class.
 """
 
 import inspect

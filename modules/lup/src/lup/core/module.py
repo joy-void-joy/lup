@@ -48,6 +48,7 @@ from lup.core.shell.kinds import (
     Tones,
     Verbs,
 )
+from lup.core.shell.layouts import Column, Layout, Layouts, Outlining, Viewed
 from lup.core.shell.pages import Dashboarding, Pages
 from lup.core.shell.promises import PagesPromises, ShellPromises
 from lup.core.store.part import Store
@@ -60,19 +61,8 @@ from lup.inbox.module import Inbox
 class Core(Module):
     """What every project has, the inbox beside it.
 
-    What every project has: loading the declaration and its layers, the doors its
-    modules are reached through, checking their promises, running programs, the shell's
-    kinds, rendering guidance, the command line, setting a repository up for
-    lup, and the profiles its sessions run on; the core's other submodules as they're
-    built. It requires the inbox (`lup.inbox.module.Inbox`), a module of its own,
-    typed `lup inbox …`.
-
-    A project changes it with `.edit` as it would any module, or puts another in
-    its place with `.replace`, but can't drop it: resolving a selection without a
-    module named `core` fails, and so does one without the inbox it requires.
-    What it serves is its submodules' parts and promises; what it declares, the
-    shell's tones, fold kinds and verbs, which every module's views and commands
-    may name, and which a layer changes as any field.
+    What it declares, the shell's tones, fold kinds and verbs, every module's
+    views and commands may name, and a layer changes as any field.
     """
 
     name = CORE
@@ -120,6 +110,19 @@ class Core(Module):
     dashboard: Dashboarding = Dashboarding()
     """Whether the machine serves the dashboard, and on which port; read from
     the home repository's declaration with the machine's layer over it."""
+    layouts: Layouts = Layouts.of(
+        Layout(
+            name="lup",
+            columns=[
+                Column(
+                    characters=34,
+                    panes=[Outlining(name="outline", outlines="document")],
+                ),
+                Column(panes=[Viewed(name="document")]),
+            ],
+        )
+    )
+    """lup's own dashboard: the document, its outline beside it."""
     document: Viewing | None = None
     """The view the dashboard's document is, its root: a view listing the
     parties, each a fold of the `party` kind whose content reads what's shown of

@@ -1,7 +1,7 @@
 """The `# lup:` comments the engine reads out of a file, as models: how code speaks to its next reader.
 
 A comment is a directive where it starts `# lup:`, and what follows is read
-as a call (`README.md` here, *`# lup:` comments*):
+as a call:
 - `ignore("<rule>", why="…")` keeps one finding of that rule, on its own line
   or, standing alone, on the next line holding code;
 - `defer(issue=12, why="…")` or `defer(when=condition, why="…")` marks work
