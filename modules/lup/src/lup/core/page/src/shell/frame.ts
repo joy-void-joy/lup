@@ -10,6 +10,7 @@ import { getCM } from "@replit/codemirror-vim";
 import { foldKind, nodeAt, ownLines, type Node } from "../document/tree";
 import { commandOf, said, verbBindings, vimBindings } from "./keymap";
 import { standings } from "./palette";
+import { told } from "./ticking";
 import type { Shell } from "./shell";
 
 /** One key and what it does where the cursor is, as the line of keys says it. */
@@ -172,9 +173,13 @@ function aside(text: string): HTMLElement {
     return said;
 }
 
-/** Return what `node`'s block says aside, as the header shows it after its line. */
+/** Return what `node`'s block says aside, as the header shows it after its line, what ticks as it says now. */
 function asideOf(node: Node): HTMLElement[] {
-    return (node.block?.aside ?? []).filter((span) => span.text !== "").map((span) => aside(span.text));
+    const now = Date.now();
+    return (node.block?.aside ?? [])
+        .map((span) => told(span, now))
+        .filter((text) => text !== "")
+        .map(aside);
 }
 
 /**

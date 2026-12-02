@@ -64,6 +64,7 @@ export class Memory implements Source {
             reaches: null,
             sighted: null, standing: null,
             aside: [],
+            home: null,
             spans: [{ text: `${part.held ? "[ ]" : "[x]"} ${part.text}`, tone: "strong", ticking: null, gauge: null, refers: null }],
         });
         const place = (id: string, summary: string, placed: readonly Part[]): Block => ({
@@ -74,6 +75,7 @@ export class Memory implements Source {
             reaches: null,
             sighted: null, standing: null,
             aside: [],
+            home: null,
             kind: "sent-to",
             summary: [{ text: summary, tone: "strong", ticking: null, gauge: null, refers: null }],
             open: null,

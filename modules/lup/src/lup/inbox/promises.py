@@ -10,7 +10,7 @@ import json
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import ClassVar, Literal
+from typing import ClassVar, Literal, override
 
 from pydantic import Field
 from sqlalchemy import Column, Integer, MetaData, Table, Text, create_engine, insert
@@ -143,7 +143,36 @@ class ChangeWaits(Item):
         )
 
 
-class Reviews(Part):
+class Declaring(Model):
+    """Whether a module's own kind of item is declared in its `Recorded`, so the inbox reads it as its class, or not, as a project's own kind is to the inbox."""
+
+    kind: Literal["declared", "undeclared"]
+
+
+class ProposalWaits(ChangeWaits):
+    """A proposed change waiting on the operator's review: a kind of the reviewing module's no module declares, as a project's own kind is to the inbox, which runs lup's code alone."""
+
+    kind: str = "reviewing:proposal"
+
+
+class StrangerWaits(ChangeWaits):
+    """A change laid out as opening another module's view than the reviewing module's own: a kind no module declares."""
+
+    kind: str = "reviewing:stranger"
+
+    @override
+    def laid(self) -> Laid:
+        """Lay it out as a fold opening on the inbox's parties."""
+        return Laid(
+            fold="body",
+            summary=f"the change {self.change}",
+            opens=Viewing(
+                module="inbox", view="parties", given={"repository": "harness"}
+            ),
+        )
+
+
+class Reviews(Part, project=True):
     """The reviewing module's part: a change's review, and accepting it."""
 
     @lup.view
@@ -693,6 +722,42 @@ class InboxPromises(Part):
         cited = next((each.cited for each in [*above, *text.anchors]), f"@{number}")
         on = await told_on(started, agent, "why?")
         assert f"@{on.named()}" == cited
+
+    @lup.promise
+    async def what_an_item_cites_and_where_it_lives_are_said(self, by: Testing) -> None:
+        """An item's words say what they cite that the inbox holds, each with its block's id where the dashboard shows it, so `gd` follows it, leaving out what names nothing; and the item says where it lives, the concern it's in, which `gd` goes to from anywhere else on it."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        await said(
+            started, "concern", ConcernSaid(text="first", title="a direction"), agent
+        )
+        concern = placed(await inboxed(started), "a direction")
+        remark = f"see @{concern.number} and @nobody-here"
+        await said(
+            started, "note", NoteSaid(remark=remark, thread="a-direction"), agent
+        )
+        shown = await viewed(started, "concern_view", ConcernOf(number=concern.number))
+        [item] = [
+            each
+            for each in shown.every()
+            if isinstance(each, Fold)
+            and each.kind == "item"
+            and any(
+                isinstance(block, Markdown) and remark in block.text
+                for block in (each.content if isinstance(each.content, list) else [])
+            )
+        ]
+        assert item.home is not None
+        assert item.home.block == f"concern-{concern.number}"
+        refers = [
+            refer
+            for block in (item.content if isinstance(item.content, list) else [])
+            if isinstance(block, Markdown)
+            for refer in block.refers
+        ]
+        assert [(each.said, each.block) for each in refers] == [
+            (f"@{concern.number}", f"concern-{concern.number}")
+        ]
 
     @lup.promise
     async def an_agents_line_says_how_they_stand(self, by: Testing) -> None:
@@ -1324,12 +1389,13 @@ class InboxPromises(Part):
     async def a_modules_own_item_waits_until_the_module_settles_it(
         self, by: Testing
     ) -> None:
-        """An item of a module's own kind, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, until the module settles it, and what came of it is told to the agent; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted."""
+        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, until the module settles it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
         started = await by.started(reviewing())
         agent = by.any(Agent)
+        kind = by.any(Declaring).kind
         itself = by.any(bool)
         waits = Posting.of(
-            ChangeWaits,
+            ChangeWaits if kind == "declared" else ProposalWaits,
             Change(change="tidy"),
             by=None if itself else agent,
             repository="harness",
@@ -1354,14 +1420,25 @@ class InboxPromises(Part):
         ]
         listed = await viewed(started, "parties", PartiesOf(repository="harness"))
         assert ("lup" in listed.text()) == itself
+        new = (await inboxed(started)).new
         settled = Settling(repository="harness", item=number, text="accepted")
         assert isinstance(await started.serve("settle", settled, HERE), Accepted)
         assert number not in (await inboxed(started)).waiting
+        assert (await inboxed(started)).new == new
         assert itself or any(
             each.text == "accepted" for each in (await told(started, agent)).items
         )
         question = Posting.of(Question, by=agent, repository="harness", text="may I?")
         refused = await started.serve("post", question, Machine())
+        assert isinstance(refused, Refused)
+        stranger = Posting.of(
+            StrangerWaits,
+            Change(change="tidy"),
+            by=agent,
+            repository="harness",
+            text="it waits elsewhere",
+        )
+        refused = await started.serve("post", stranger, Machine())
         assert isinstance(refused, Refused)
 
     @lup.promise

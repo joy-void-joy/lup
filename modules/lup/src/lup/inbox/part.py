@@ -14,19 +14,17 @@ from contextlib import contextmanager
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
 import lup
 from lup.core.doors.door import RefusedError
-from lup.core.doors.events import Stopping
 from lup.core.doors.parties import Agent, Codebase, Machine, Operator
-from lup.core.doors.parts import Data, Declared, Part
+from lup.core.doors.parts import Declared, Part
 from lup.core.shell.blocks import Blocks
 from lup.core.shell.draft import Commented, Commenting
 from lup.core.shell.kinds import Offerings
 from lup.core.store.database import Database
 from lup.core.store.errors import StoreError
-from lup.core.store.records import Edge, Kinds, Node, Recorded
 from lup.inbox import conversion, views
 from lup.inbox.conversion import Converted
 from lup.inbox.inbox import Inbox, InboxError, first_line
@@ -96,21 +94,15 @@ from lup.inbox.views import OfferedOn, Shows
 if TYPE_CHECKING:
     from collections.abc import Generator
 
-DATABASE = "store.sqlite3"
-"""The database's file, in the part's own directory."""
 
+class Inboxes(Part):
+    """Every repository's inbox, kept in the store's database, which it holds, so it runs in the store's process, one for the machine: what's said and done goes through it."""
 
-class Inboxes(Part, approved=True, shared=True):
-    """The store's database and every repository's inbox kept in it, one for the machine: what's said and done goes through it."""
-
-    data: Data
-    """Where the database is kept, across restarts."""
     declared: Declared
-    """Every module of the project lup runs on the machine, for the kinds of
-    record each declares, which the database reads its records as: a module's
-    own kinds of item among them."""
-    database: Database | None = None
-    """The database, opened the first time it's needed."""
+    """Every module of the project lup runs on the machine, for what each
+    offers on the inbox's blocks."""
+    database: Database
+    """The store's database, which the inbox reads and writes directly."""
     changes: asyncio.Event = Field(default_factory=asyncio.Event)
     """Set at the database's next write, then made anew: what a held question
     waits on, each waiter reading what it waits for again once it's set."""
@@ -126,46 +118,27 @@ class Inboxes(Part, approved=True, shared=True):
     came: shorter than a runtime holds a call to lup's tools (24 days), so the
     call answers rather than the runtime giving up on it."""
 
-    def opened(self) -> Database:
-        """Return the database the inbox is kept in, opening it the first time: before anything else of the part runs, whatever order its start and its first call come in."""
-        if self.database is None:
-            kinds = self.declared.held(Recorded)
-            self.database = Database.opened(
-                self.data.path / DATABASE,
-                Kinds(
-                    nodes=[each for each in kinds if issubclass(each, Node)],
-                    edges=[each for each in kinds if issubclass(each, Edge)],
-                ),
-            )
-            self.database.watchers.append(self.changed)
-        return self.database
-
     def changed(self) -> None:
         """Wake whatever waits on the database changing, and wait anew."""
         woken, self.changes = self.changes, asyncio.Event()
         woken.set()
 
     def change(self) -> asyncio.Event:
-        """Return what's set at the database's next write."""
+        """Return what's set at the database's next write: told of each from the first wait on one."""
+        if self.changed not in self.database.watchers:
+            self.database.watchers.append(self.changed)
         return self.changes
-
-    @lup.on(Stopping)
-    async def closed(self, stopping: Stopping) -> None:
-        """Close the database."""
-        del stopping
-        if self.database is not None:
-            self.database.close()
 
     def inbox(self, repository: str) -> Inbox:
         """Return `repository`'s inbox."""
-        return Inbox(database=self.opened(), repository=repository)
+        return Inbox(database=self.database, repository=repository)
 
     def elsewhere(self, own: str, other: str | None) -> Inbox:
         """Return the inbox of the repository `other` names, else `own`'s: where an agent of `own` sends what they say; raise `InboxError` where the store holds nothing of `other`."""
         if other is None or other == own:
             return self.inbox(own)
         # lup: defer(issue=2, why="any repository the store holds, until #2 resolves the repositories a declaration relates, which alone an agent's project may write into")
-        if other not in self.opened().repositories():
+        if other not in self.database.repositories():
             message = f"the store holds nothing of a repository named `{other}`"
             raise InboxError(message, about=[other])
         return self.inbox(other)
@@ -341,7 +314,7 @@ class Inboxes(Part, approved=True, shared=True):
         it holds every project's exchange with you.
         """
         del nothing, by
-        database = self.opened()
+        database = self.database
         if self.state is None or self.state_at != database.writes:
             self.state = Everywhere(
                 inboxes=[
@@ -356,7 +329,7 @@ class Inboxes(Part, approved=True, shared=True):
     async def said(self, given: Since, by: Machine) -> SaidSince:
         """Read every item kept since `given`'s key, every repository's, in the order kept: each with who said it, its words whole, and what it's on, as a search reads them."""
         del by
-        database = self.opened()
+        database = self.database
         items = [each for each in database.every(Item) if each.key > given.after]
         return SaidSince(
             items=[self.inbox(each.repository).as_said(each) for each in items],
@@ -434,20 +407,51 @@ class Inboxes(Part, approved=True, shared=True):
     async def post(self, given: Posting, by: Machine | Codebase) -> Posted:
         """Keep an item of a module's own kind, said to the operator by an agent, in the concern the agent works in, or by lup itself, and return its number: it waits on the operator as its kind says, laid out as its kind says, until the module settles it or the operator comments on it.
 
-        Raise `RefusedError` where its kind is the inbox's own or no module's, where its fields aren't its kind's, or, called by a project's code, where it names another repository than the project's.
+        Its kind is read as the class declaring it, else, as a project's own,
+        which the inbox has no class for, the nearest it derives from, and
+        whether it waits and how it's laid out as the module said posting it
+        are kept with it. Raise `RefusedError` where its kind is the inbox's
+        own or doesn't derive from `Item`, where it opens another module's view
+        or offers another module's command than the one its kind's name says,
+        where its fields aren't its kind's, or, called by a project's code,
+        where it names another repository than the project's.
         """
-        kind = self.opened().kinds.node(given.kind)
-        if not issubclass(kind, Item) or kind in NODES:
+        kind = self.database.kinds.node(given.kind, given.ancestry)
+        if not issubclass(kind, Item) or given.kind in owned():
             message = (
                 f"`{given.kind}` isn't a module's own kind of item: a module "
-                "declares one in its `Recorded`, deriving from `Item`"
+                "declares one deriving from `Item`"
             )
-            raise RefusedError(message)
+            raise RefusedError(message, about=[given.kind])
+        if given.laid is not None:
+            strangers = [
+                each
+                for each in [
+                    given.laid.opens.module,
+                    *(offer.module for offer in given.laid.offers),
+                ]
+                if each is None or not given.kind.startswith(f"{each}:")
+            ]
+            if strangers:
+                message = (
+                    f"a `{given.kind}` opens its own module's view and offers its "
+                    "own module's commands alone, the module its kind's name says"
+                )
+                raise RefusedError(message, about=[given.kind])
         theirs(by, given.repository)
         inbox = self.inbox(given.repository)
+        posted: dict[str, JsonValue] = {
+            **given.fields,
+            "kind": given.kind,
+            "ancestry": [*given.ancestry],
+            "waits_until_answered": given.waits,
+            "layout": None
+            if given.laid is None
+            else given.laid.model_dump(mode="json"),
+        }
         with refusing():
             saying = inbox.lup() if given.by is None else inbox.agent(given.by)
-            kept = inbox.posted(saying, kind, given.text, given.fields)
+            kept = inbox.posted(saying, kind, given.text, posted)
         return Posted(number=kept.number or 0)
 
     @lup.service
@@ -460,7 +464,7 @@ class Inboxes(Part, approved=True, shared=True):
         inbox = self.inbox(given.repository)
         with refusing():
             item = inbox.item(str(given.item))
-            if type(item) in NODES:
+            if item.kind in owned():
                 message = (
                     f"@{given.item} is the inbox's own kind of item, which a "
                     "module doesn't settle"
@@ -616,6 +620,7 @@ class Inboxes(Part, approved=True, shared=True):
             decline=Inboxes.decline,
             seen=Inboxes.shown,
             holding=self.holding,
+            cited=Inboxes.cited,
         )
 
     @lup.view
@@ -671,7 +676,7 @@ class Inboxes(Part, approved=True, shared=True):
 
     def reached(self, party: Agent | Pile) -> PartyRecord:
         """Return the record of the party a block's comment reaches: the pile at its path in its repository, or the agent lup knows by its id, in whichever repository they're of; raise `InboxError` where none is."""
-        database = self.opened()
+        database = self.database
         match party:
             case Pile(repository=repository, path=path):
                 return self.inbox(repository).pile(path)
@@ -686,14 +691,14 @@ class Inboxes(Part, approved=True, shared=True):
 
     def numbered[N: Item | Concern](self, number: int, kind: type[N]) -> N:
         """Return the node cited `@number`, as `kind`; raise `InboxError` where none is."""
-        found = self.opened().numbered(number)
+        found = self.database.numbered(number)
         if not isinstance(found, kind):
             message = f"@{number} is no {kind.__name__.lower()}"
             raise InboxError(message, about=[str(number)])
         return found
 
 
-class Speaking(Part):
+class Speaking(Part, project=True, calls=[Inboxes]):
     """What an agent says to the operator and to other parties: their tools, each kept by `Inboxes`."""
 
     @lup.tool
@@ -748,7 +753,9 @@ class Speaking(Part):
         through `wait_inbox`: go on with what doesn't need them meanwhile. With
         `wait`, it holds until they answer, or until other news of theirs
         reaches you, and returns it. Waiting on them is fine: wait whenever
-        nothing useful can go on without their answer.
+        nothing useful can go on without their answer. Where the wait is cut,
+        as lup restarting what holds it cuts it, the question is asked all the
+        same: `inbox` lists it, and `wait_inbox` waits on it again.
         """
         asked = await Inboxes.ask(Spoken(agent=by, said=said))
         if not said.wait:
@@ -827,6 +834,11 @@ class Speaking(Part):
         waits on the operator and the concerns you hold.
         """
         return await Inboxes.read(Spoken(agent=by, said=said))
+
+
+def owned() -> list[str]:
+    """Return the inbox's own kinds of node, which no module posts or settles."""
+    return [kind for each in NODES if (kind := each.declared()) is not None]
 
 
 def theirs(by: Machine | Codebase, repository: str) -> None:

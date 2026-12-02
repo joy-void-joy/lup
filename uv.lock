@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.15"
 
 [options]
@@ -10,6 +10,7 @@ exclude-newer-span = "P3D"
 members = [
     "lup-agents",
     "lup-next",
+    "papers",
 ]
 
 [[package]]
@@ -462,7 +463,7 @@ wheels = [
 [[package]]
 name = "lup"
 version = "0.1.0"
-source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65#1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1#01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 dependencies = [
     { name = "mcp" },
     { name = "pydantic" },
@@ -522,7 +523,7 @@ provides-extras = ["environment", "dashboard"]
 [[package]]
 name = "lup-dev"
 version = "0.1.0"
-source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-dev&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65#1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-dev&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1#01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 dependencies = [
     { name = "filelock" },
     { name = "httpx" },
@@ -542,7 +543,7 @@ dependencies = [
 [[package]]
 name = "lup-ledger"
 version = "0.1.0"
-source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-ledger&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65#1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-ledger&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1#01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 dependencies = [
     { name = "lup" },
     { name = "pydantic" },
@@ -554,6 +555,7 @@ version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "lup-agents", extra = ["dashboard", "environment"] },
+    { name = "papers" },
 ]
 
 [package.dev-dependencies]
@@ -569,7 +571,10 @@ second-lup = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "lup-agents", extras = ["environment", "dashboard"], editable = "modules/lup" }]
+requires-dist = [
+    { name = "lup-agents", extras = ["environment", "dashboard"], editable = "modules/lup" },
+    { name = "papers", editable = "modules/lup/src/lup/core/setup/shipped/maths-papers/modules/papers" },
+]
 
 [package.metadata.requires-dev]
 dev = [
@@ -579,12 +584,12 @@ dev = [
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.16.10" },
 ]
-second-lup = [{ name = "lup-dev", git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-dev&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65" }]
+second-lup = [{ name = "lup-dev", git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-dev&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1" }]
 
 [[package]]
 name = "lup-transcripts"
 version = "0.1.0"
-source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-transcripts&rev=1957913e4ece285bf5fdece6325cf04cebbd6f65#1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+source = { git = "https://github.com/joy-void-joy/lup-legacy-2?subdirectory=packages%2Flup-transcripts&rev=01d1d6c70c609929d37a89dd31b9f9d17982acc1#01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 dependencies = [
     { name = "lup" },
 ]
@@ -722,6 +727,21 @@ wheels = [
 ]
 
 [[package]]
+name = "papers"
+version = "0.1.0"
+source = { editable = "modules/lup/src/lup/core/setup/shipped/maths-papers/modules/papers" }
+dependencies = [
+    { name = "lup-agents" },
+    { name = "pylatexenc" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lup-agents" },
+    { name = "pylatexenc", specifier = ">=2.10,<3" },
+]
+
+[[package]]
 name = "platformdirs"
 version = "4.14.5"
 source = { registry = "https://pypi.org/simple" }
@@ -852,6 +872,15 @@ wheels = [
 [package.optional-dependencies]
 crypto = [
     { name = "cryptography" },
+]
+
+[[package]]
+name = "pylatexenc"
+version = "2.11"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/52/45/ddb0fb04acf95fe9cf9c369814dbdd08651bd2c9ee455f142651e06f4488/pylatexenc-2.11.tar.gz", hash = "sha256:305a072a99ce736246049c9da05841b9d718c0f7ea8888f5f596cf15cb621053", size = 165743, upload-time = "2026-07-25T17:26:31.534Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e7/06/3d67bd912ef337aa4856b466121d03f304aa1bb4d804f9298b6227cd227e/pylatexenc-2.11-py2.py3-none-any.whl", hash = "sha256:e78e7391d6c104f1ed150e21cfaa58016cdb50aa54406a2eecb793649ffdfdd0", size = 137533, upload-time = "2026-07-25T17:26:30.141Z" },
 ]
 
 [[package]]

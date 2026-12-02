@@ -1175,6 +1175,36 @@ class SessionsPromises(Part):
             assert text.text == words
 
     @lup.promise
+    async def a_room_starts_its_projects_room_parts_as_its_session(
+        self, by: Testing
+    ) -> None:
+        """A session's room whose project has parts run in each session's room starts them as that session's, given a directory of the session's own for what they keep and one in memory for what lasts while the room runs; a project with none starts none there."""
+        roomed = by.any(bool)
+        part: JsonValue = {
+            "module": "papers",
+            "part": "Writing",
+            "holds": {"room": roomed},
+            "doorways": [],
+        }
+        plan: JsonValue = {"format": 1, "parts": [part], "tools": [], "files": []}
+        async with machined(by, plan=plan) as machine:
+            session = await machine.begun(by.any(Named).name)
+            command = machine.room(session)
+            served = [
+                json.loads(command[at + 1])
+                for at, each in enumerate(command)
+                if each == "--serving"
+            ]
+            if not roomed:
+                assert not served
+                return
+            [start] = served
+            assert start["session"] == session
+            assert start["parts"] == ["papers.Writing"]
+            assert start["data"] is not None
+            assert start["runtime"] is not None
+
+    @lup.promise
     async def ending_a_session_ends_its_holder_and_room(self, by: Testing) -> None:
         """Ending a session tells its holder to end, then stops its room; a call from its room is refused from then on."""
         named = by.any(Named).name

@@ -11,7 +11,7 @@ bytes, never the diff, then whether to approve it, keep what runs, the
 default, or review it in the dashboard. Kept, the commit approved before runs;
 sent to the dashboard, or with no terminal to ask at, it runs too, and the
 question waits in the home repository's inbox once the machine's up, its
-review there (`Approvals.ask`).
+review there (`Reviews.ask`).
 
 To ask, the loader starts `Trees` and `Approvals` in its own process, from the
 installed `lup`'s code, never the home repository's, which is what's asked
@@ -64,13 +64,8 @@ from lup.core.programs.git import Git
 from lup.core.running.wire import Answered, CommandCalled, Declined, Host, ServiceCalled
 from lup.core.shell.blocks import Blocks
 from lup.core.types import Model, MutableModel
-from lup.machine.approvals import (
-    ApprovalAsked,
-    Approved,
-    Question,
-    Questioned,
-    Waiting,
-)
+from lup.machine.approvals import Approved, Question
+from lup.machine.reviews import ApprovalAsked, Questioned, Waiting
 from lup.machine.carrying import Carrying
 from lup.machine.module import Hosting
 from lup.machine.projects import Opening, Registration
@@ -419,7 +414,7 @@ class Loader(Model):
         """Ask the operator, where the project whose worktree `lup` runs in moved since the commit they approved, whether its tip runs: the question at start, for a project as for the home repository; say what happened, none where nothing needed asking.
 
         The question waits in the project's inbox from the moment it's asked
-        (`Approvals.ask`), opening on its review, and the terminal asks it too
+        (`Reviews.ask`), opening on its review, and the terminal asks it too
         where it can: approving runs it, the project opened again at it;
         keeping runs what was approved before; either answers the item, and
         reviewing it opens the dashboard on it, where it waits. With no

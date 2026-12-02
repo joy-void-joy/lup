@@ -17,12 +17,13 @@ export function line(id: string): fc.Arbitrary<Line> {
         reaches: null,
         sighted: null, standing: null,
         aside: [],
+        home: null,
         spans: [{ text, tone: "plain", ticking: null, gauge: null, refers: null }],
     }));
 }
 
-/** A piece of a line of Markdown: plain words, or one of its constructs, whose marks the shell hides. */
-const written = fc.constantFrom("a", "b c", " ", "\r\n", "*em*", "**strong**", "`code`", "[link](https://x.y)", "# ", "- ", "1. ", "~~gone~~", "\\*", "| a | bb |", "|---|---|");
+/** A piece of a line of Markdown: plain words, or one of its constructs, whose marks the shell hides, or maths, which it draws over its LaTeX: a formula, a fence's `$$`, a price. */
+const written = fc.constantFrom("a", "b c", " ", "\r\n", "*em*", "**strong**", "`code`", "[link](https://x.y)", "# ", "- ", "1. ", "~~gone~~", "\\*", "| a | bb |", "|---|---|", "$x^2$", "$$\\{y\\}$$", "$$", "$5");
 
 /** A line of Markdown: a few of its pieces, or plain words. */
 export const markdownLine = fc.oneof(words, fc.array(written, { maxLength: 5 }).map((pieces) => pieces.join("")));
@@ -36,9 +37,12 @@ export function markdown(id: string): fc.Arbitrary<Markdown> {
         reaches: null,
         sighted: null, standing: null,
         aside: [],
+        home: null,
         text: lines.join("\n"),
         tone: "plain",
         anchors: [],
+        refers: [],
+        macros: {},
     }));
 }
 
@@ -52,6 +56,7 @@ export function fold(id: string, depth: number, kinds: readonly string[] = ["not
         reaches: null,
         sighted: null, standing: null,
         aside: [],
+        home: null,
         kind,
         summary: [{ text: summary, tone: "plain", ticking: null, gauge: null, refers: null }],
         open: null,
