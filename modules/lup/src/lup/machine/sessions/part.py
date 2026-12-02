@@ -26,6 +26,7 @@ from pydantic import TypeAdapter, ValidationError
 
 import lup
 from lup.core.command_line.filled import Repository
+from lup.core.declaration.grammar import listed
 from lup.core.declaration.rooms import PROJECT
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
@@ -54,7 +55,8 @@ from lup.machine.carrying import Carrying, Hearing, Leaving, Naming, SessionRoom
 from lup.machine.containers import Named
 from lup.machine.projects import Locating, Projects, Telling
 from lup.machine.rooms.layout import Kept
-from lup.machine.rooms.part import Hidden, RoomFor, Rooms, WorktreeFor
+from lup.machine.rooms.caches import CacheEmptied
+from lup.machine.rooms.part import CacheNamed, Hidden, RoomFor, Rooms, WorktreeFor
 from lup.machine.sessions.held import Holds, Order, Standing
 from lup.machine.sessions.said import Hooked
 lazy from lup.machine.module import Hosting
@@ -542,6 +544,31 @@ class Sessions(
         except ValidationError as wrong:
             message = f"the session's holder answered what lup doesn't read: {wrong}"
             raise RefusedError(message) from wrong
+
+    @lup.command
+    async def empty_cache(self, named: CacheNamed, by: Operator) -> CacheEmptied:
+        """Empty a cache the project's rooms keep.
+
+        It's emptied while none of the project's sessions runs: the next
+        session to need what it held fetches it again, a toolchain or a
+        library built. `lup machine caches` lists them, with what each
+        holds. Refused while a session of the project runs, which may be
+        filling it or reading it: `lup stop` each first.
+        """
+        del by
+        kept = self.kept()
+        running = [
+            kept[each].name
+            for each in self.running
+            if each in kept and kept[each].repository == named.repository
+        ]
+        if running:
+            message = (
+                f"{listed(running)} of {named.repository} run, whose rooms may be "
+                f"filling or reading `{named.name}`: stop them first"
+            )
+            raise RefusedError(message, about=running)
+        return await Rooms.emptied(named)
 
     @lup.command(verb="interrupt", says="interrupt its turn")
     async def interrupt(self, of: AgentOf, by: Operator) -> TurnInterrupted:

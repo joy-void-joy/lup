@@ -348,6 +348,19 @@ class Listing(Model):
     sessions: list[Listed] = []
 
 
+class CacheListed(Model):
+    """A cache as `lup machine caches` lists it, of which the promises read its name and what it holds."""
+
+    name: str
+    bytes: int
+
+
+class CachesListed(Model):
+    """What `lup machine caches` lists, of which the promises read each cache a module declares."""
+
+    caches: list[CacheListed] = []
+
+
 class Tooled(Model):
     """A tool as an offer lists it, of which the promises read its name."""
 
@@ -505,6 +518,14 @@ class Machined(Model, arbitrary_types_allowed=True):
             {"directory": str(self.directory(session)), "call": call},
             Machine(),
         )
+
+    async def sizes(self) -> list[CacheListed]:
+        """Return each cache the project's rooms keep, with what it holds, as `lup machine caches` lists them."""
+        listed = await self.started.run(
+            "machine", "caches", {"repository": REPOSITORY}, Operator()
+        )
+        assert isinstance(listed, Accepted), listed
+        return CachesListed.model_validate_json(listed.answer()).caches
 
     async def offered(self, session: str) -> list[str]:
         """Return the tools the room of the session lup knows as `session` is offered, by name."""
@@ -1722,3 +1743,66 @@ class RoomedSessionsPromises(Part):
                 for each in after.told
                 if each not in before.told
             )
+
+    @lup.promise
+    async def the_rooms_caches_are_listed_and_emptied(self, by: Testing) -> None:
+        """`lup machine caches` lists each cache a project's rooms filled, with what it holds; `lup machine empty-cache` empties one once no session of the project runs, refusing while one does, and never follows a link a room left in its place or in place of the directory holding the caches: what a link aims at is neither counted nor emptied."""
+        named = by.any(Named).name
+
+        def filled(home: Path) -> None:
+            (home / "bin").mkdir(parents=True, exist_ok=True)
+            (home / "bin" / "lean").write_bytes(b"lean" * 4096)
+
+        def linked(home: Path, outside: Path) -> None:
+            outside.mkdir()
+            (outside / "kept").write_bytes(b"kept" * 4096)
+            home.symlink_to(outside)
+
+        def relinked(home: Path, outside: Path) -> None:
+            home.unlink()
+            home.parent.rmdir()
+            (outside / "elan").mkdir()
+            (outside / "elan" / "kept").write_bytes(b"kept" * 4096)
+            home.parent.symlink_to(outside)
+
+        async with machined(by, plan=two_sided([elan()])) as machine:
+            session = await machine.begun(named)
+            home = Path(told(machine.room(session), "ELAN_HOME"))
+            await asyncio.to_thread(filled, home)
+            assert any(
+                each.name == "elan" and each.bytes >= 4 * 4096
+                for each in await machine.sizes()
+            )
+            emptying = {"repository": REPOSITORY, "name": "elan"}
+            refused = await machine.started.run(
+                "machine", "empty_cache", emptying, Operator()
+            )
+            assert isinstance(refused, Refused)
+            assert await asyncio.to_thread((home / "bin" / "lean").exists)
+            stopped = await machine.started.run(
+                "machine",
+                "stop",
+                {"agent": Agent.of(session).model_dump(mode="json")},
+                Operator(),
+            )
+            assert isinstance(stopped, Accepted), stopped
+            emptied = await machine.started.run(
+                "machine", "empty_cache", emptying, Operator()
+            )
+            assert isinstance(emptied, Accepted), emptied
+            assert not await asyncio.to_thread(home.exists)
+            outside = machine.common.parent / "outside"
+            await asyncio.to_thread(linked, home, outside)
+            assert all(each.name != "elan" for each in await machine.sizes())
+            through = await machine.started.run(
+                "machine", "empty_cache", emptying, Operator()
+            )
+            assert isinstance(through, Refused)
+            assert await asyncio.to_thread((outside / "kept").exists)
+            await asyncio.to_thread(relinked, home, outside)
+            assert all(each.name != "elan" for each in await machine.sizes())
+            above = await machine.started.run(
+                "machine", "empty_cache", emptying, Operator()
+            )
+            assert isinstance(above, Refused)
+            assert await asyncio.to_thread((outside / "elan" / "kept").exists)
