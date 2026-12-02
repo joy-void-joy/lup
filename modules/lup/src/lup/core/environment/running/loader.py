@@ -65,10 +65,10 @@ from lup.core.running.wire import Answered, CommandCalled, Declined, Host, Servi
 from lup.core.shell.blocks import Blocks
 from lup.core.types import Model, MutableModel
 from lup.machine.approvals import Approved, Question
-from lup.machine.reviews import ApprovalAsked, Questioned, Waiting
 from lup.machine.carrying import Carrying
 from lup.machine.module import Hosting
 from lup.machine.projects import Opening, Registration
+from lup.machine.reviews import ApprovalAsked, Questioned, Waiting
 from lup.machine.trees import Exported
 lazy from lup.core.environment.doors import Running, Serves
 lazy from lup.core.programs import Apart
