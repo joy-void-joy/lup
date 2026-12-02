@@ -263,7 +263,7 @@ class Stated(Model):
     state: Literal["open", "closed"]
 
 
-class Forge(Part):
+class Forge(Part, calls=[Remotes]):
     """Each project's part acting on GitHub for its agents, with the operator's own login."""
 
     module: GitHub

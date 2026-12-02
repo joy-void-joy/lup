@@ -87,7 +87,7 @@ def tilded(path: Path, home: Path) -> list[str]:
     return [str(path), str(Path("~") / path.relative_to(home))]
 
 
-class Withholding(Part, machine=True, shared=True):
+class Withholding(Part, machine=True, shared=True, calls=[Projects]):
     """The machine's part holding the list of what never leaves under the operator's name, checking what's about to leave."""
 
     module: Private

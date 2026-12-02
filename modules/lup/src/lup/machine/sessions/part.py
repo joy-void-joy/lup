@@ -192,7 +192,9 @@ class IdleFinished(Done):
     name: str
 
 
-class Sessions(Part, machine=True, shared=True):
+class Sessions(
+    Part, machine=True, shared=True, calls=[Carrying, Inboxes, Projects, Rooms]
+):
     """The machine's part holding every session lup starts: starting each, telling it what's for it, waking it, interrupting it, ending it, and starting it again."""
 
     module: Hosting
@@ -266,7 +268,7 @@ class Sessions(Part, machine=True, shared=True):
                         common=located.opening.common,
                         name=name,
                         start=starting.start,
-                        packages=located.opened.plan.packages,
+                        packages=located.opened.plan.roomed(),
                     )
                 )
             ).path
@@ -360,7 +362,7 @@ class Sessions(Part, machine=True, shared=True):
                 worktree=session.worktree,
                 guidance=guidance.text(),
                 account=session.account,
-                packages=located.opened.plan.packages,
+                packages=located.opened.plan.roomed(),
                 secret_files=located.opened.plan.secret_files,
                 declaration=located.opening.declaration,
                 serving=[each.named() for each in located.opened.plan.rooms()],

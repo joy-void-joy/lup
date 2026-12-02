@@ -45,7 +45,7 @@ from lup import Modules, Part, Parts, Project, RefusedError
 from lup.core.publishing.events import Publishing
 
 
-class Guard(Part):
+class Guard(Part, project=True):
     '''Refuses what publishes the word `hush`.'''
 
     @lup.on(Publishing)

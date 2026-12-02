@@ -157,6 +157,21 @@ class Worktree(Model):
                 message = f"git can't read {self.root}'s HEAD: {ran.said()}"
                 raise GitError(message)
 
+    async def branch(self) -> str | None:
+        """Return the branch the worktree has checked out, by its short name; none where its `HEAD` is detached.
+
+        Raise `GitError` where git fails otherwise.
+        """
+        ran = await self.ran("symbolic-ref", "--quiet", "--short", "HEAD")
+        match ran.status:
+            case 0:
+                return line(ran)
+            case 1:
+                return None
+            case _:
+                message = f"git can't read {self.root}'s branch: {ran.said()}"
+                raise GitError(message)
+
     async def changed(self, since: str) -> list[Changed]:
         """List each file of the worktree that differs from where its `HEAD` and `since` meet, with its bytes there, in order: as the files are, committed or not, those deleted since left out.
 

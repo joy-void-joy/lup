@@ -53,6 +53,8 @@ class Planned(Model):
     shared: bool = False
     store: bool = False
     """Whether it holds the store's database."""
+    room: bool = False
+    """Whether it runs in each session's own room."""
     git: bool = False
     github: list[str] = []
     packages: list[str] = []
@@ -103,6 +105,7 @@ class Planned(Model):
                 "secrets": list[JsonValue](self.secrets),
                 "shared": self.shared or self.store,
                 "store": self.store,
+                "room": self.room,
                 "git": self.git,
                 "github": list[JsonValue](self.github),
             },
@@ -121,7 +124,11 @@ def plan_of(*parts: Planned) -> JsonValue:
             {"name": name} for name in dict.fromkeys(each.module for each in parts)
         ],
         "parts": [each.plan() for each in parts],
-        "tools": [],
+        "tools": [
+            {"name": name, "description": f"Call {name}.", "input_schema": {}}
+            for each in parts
+            for name in each.tools
+        ],
         "files": [],
         "looks": {
             "verbs": [
@@ -708,6 +715,105 @@ class HostingPromises(Part):
             "routed", {"directory": room, "call": call}, Machine()
         )
         assert isinstance(gone, Refused)
+
+    @lup.promise
+    async def a_call_to_a_room_part_goes_back_to_the_room_it_came_from(
+        self, by: Testing
+    ) -> None:
+        """A call to a part run in each session's own room, coming in on a room's socket, goes back to that room's own socket, by that session's agent and with the conversation it named kept, so the room's code calls on as that agent; from a project's container, or a room that stopped, it's refused, and the machine's own parts can't aim one there."""
+        session, conversation = by.any(str), by.any(str) if by.any(bool) else None
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        plan = plan_of(
+            Planned(module="notes", part="Notes", tools=["note"]),
+            Planned(
+                module="papers",
+                part="Writing",
+                room=True,
+                tools=["submit"],
+                services=["drafted"],
+            ),
+        )
+        container = await placed(started, "harmon", plan, ["notes.Notes"])
+        made = await started.serve("directory", {"container": "room"}, Machine())
+        assert isinstance(made, Accepted)
+        room: str = json.loads(made.answer())["path"]
+        seating: JsonValue = {
+            "repository": "harmon",
+            "session": session,
+            "container": "room",
+            "directory": room,
+        }
+        await started.serve("seated", seating, Machine())
+        call: JsonValue = {
+            "format": 1,
+            "kind": "tool",
+            "tool": "submit",
+            "given": {},
+            "conversation": conversation,
+        }
+        route = await started.serve(
+            "routed", {"directory": room, "call": call}, Machine()
+        )
+        assert isinstance(route, Accepted)
+        routed = json.loads(route.answer())
+        assert routed["to"] == f"{room}/listening.sock"
+        assert routed["call"]["by"] == Agent.of(session, conversation).model_dump(
+            mode="json"
+        )
+        assert routed["call"]["conversation"] == conversation
+        unnamed: JsonValue = {**call, "conversation": None}
+        from_code = await started.serve(
+            "routed", {"directory": container, "call": unnamed}, Machine()
+        )
+        assert isinstance(from_code, Refused)
+        aimed = await started.serve(
+            "aimed", {"service": "drafted", "project": "harmon"}, Machine()
+        )
+        assert isinstance(aimed, Refused)
+        await started.serve("left", {"session": session}, Machine())
+        gone = await started.serve(
+            "routed", {"directory": room, "call": call}, Machine()
+        )
+        assert isinstance(gone, Refused)
+
+    @lup.promise
+    async def a_room_part_is_offered_to_a_room_alone(self, by: Testing) -> None:
+        """A part run in each session's own room is offered, its tools among it, to a session's room alone, the one place it's reached from: a project's container asking what it may call is offered the project's other parts."""
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        plan = plan_of(
+            Planned(module="notes", part="Notes", tools=["note"]),
+            Planned(module="papers", part="Writing", room=True, tools=["submit"]),
+        )
+        container = await placed(started, "harmon", plan, ["notes.Notes"])
+        made = await started.serve("directory", {"container": "room"}, Machine())
+        assert isinstance(made, Accepted)
+        room: str = json.loads(made.answer())["path"]
+        seating: JsonValue = {
+            "repository": "harmon",
+            "session": by.any(str),
+            "container": "room",
+            "directory": room,
+        }
+        await started.serve("seated", seating, Machine())
+        for directory, roomed in [(room, True), (container, False)]:
+            offered = await started.serve(
+                "offered", {"directory": directory}, Machine()
+            )
+            assert isinstance(offered, Accepted)
+            offer = json.loads(offered.answer())["plan"]
+            tools = [each["name"] for each in offer["tools"]]
+            parts = [each["part"] for each in offer["parts"]]
+            assert "note" in tools
+            assert ("submit" in tools) == roomed
+            assert ("Writing" in parts) == roomed
 
     @lup.promise
     async def a_part_holding_a_secret_runs_apart_given_only_its_own(

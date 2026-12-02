@@ -172,7 +172,7 @@ class StrangerWaits(ChangeWaits):
         )
 
 
-class Reviews(Part):
+class Reviews(Part, project=True):
     """The reviewing module's part: a change's review, and accepting it."""
 
     @lup.view
@@ -808,6 +808,41 @@ class InboxPromises(Part):
         shown = await viewed(started, "parties", PartiesOf(repository="harness"))
         [aside] = [each for each in folds(shown) if each.kind == "cleared"]
         assert aside is shown.blocks[-1]
+
+    @lup.promise
+    async def the_parties_given_agents_show_those_alone(self, by: Testing) -> None:
+        """The list of parties given some agents shows those alone, each as the list of every party shows it, with the agents they spawned under them; what waits on the operator given them is what they or the agents under them asked; an agent lup doesn't know is refused."""
+        started = await by.started(project())
+        run, helper, other = (
+            Agent.of("run-id"),
+            Agent.of("run-id", "helper-id"),
+            Agent.of("other-id"),
+        )
+        for agent, name, spawner in [
+            (run, "run", None),
+            (helper, "helper", run),
+            (other, "other", None),
+        ]:
+            await started.serve(
+                "agent_named",
+                Naming(repository="harness", agent=agent, name=name, spawner=spawner),
+                Machine(),
+            )
+        for agent, asking in [(helper, "from the helper?"), (other, "from the other?")]:
+            await said(started, "ask", AskSaid(question=asking, wait=False), agent)
+        every = await viewed(started, "parties", PartiesOf(repository="harness"))
+        given = PartiesOf(repository="harness", agents=[run.id])
+        alone = await viewed(started, "parties", given)
+        [shown] = folds(alone)
+        assert shown in folds(every)
+        assert shown.summary[0].text == "@run"
+        assert len(folds(every)) > len(folds(alone))
+        waits = (await viewed(started, "waiting", given)).text()
+        assert "from the helper?" in waits
+        assert "from the other?" not in waits
+        unknown = PartiesOf(repository="harness", agents=[by.any(Agent).id])
+        refused = await started.view("inbox", "parties", unknown, Operator())
+        assert isinstance(refused, Refused)
 
     @lup.promise
     async def a_reply_clears_what_it_answers_unless_kept(self, by: Testing) -> None:
