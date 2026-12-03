@@ -19,7 +19,9 @@ from lup import Model, Part
 from lup.core.runtimes import (
     Called,
     ClaudeRecords,
+    ClaudeResuming,
     CodexRecords,
+    CodexResuming,
     Counted,
     Planned,
     Read,
@@ -634,8 +636,8 @@ class RecordsPromises(Part):
             else:
                 record.write_bytes(lined(*CLAUDE_LINES))
                 rollout.write_bytes(lined(*CODEX_LINES))
-            claudes = ClaudeRecords()
-            codexes = CodexRecords()
+            claudes = ClaudeResuming()
+            codexes = CodexResuming()
             found = [
                 claudes.resumable(claude, worktree, SESSION),
                 codexes.resumable(codex, other, SESSION),

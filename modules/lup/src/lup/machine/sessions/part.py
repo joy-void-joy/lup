@@ -184,8 +184,8 @@ class NewSession(Model):
     resume: uuid.UUID | None = None
     """The runtime's id for a conversation lup didn't start, as one the second
     lup ran, to go on with in this session rather than start one: taken over
-    in `worktree`, whose record of it the project's rooms keep, once the
-    second lup no longer runs it."""
+    in `worktree`, whose record of it the project's rooms keep, where the
+    second lup doesn't run it."""
     model: str | None = None
     effort: str | None = None
 
@@ -337,8 +337,8 @@ class Sessions(
         "answers through lup-next's inbox."
     )
     """What a session taken over from a conversation lup didn't start is told
-    once, beside its first start here: that it's in this lup now, and that
-    what the one it left gave it is gone."""
+    once, beside its first start here: that it goes on in this lup, and that
+    what the one it left gave it isn't here."""
 
     def kept(self) -> dict[str, Session]:
         """Return every session started, by lup's id for it."""
@@ -539,8 +539,9 @@ class Sessions(
         lup's id for the session is the runtime's for the conversation, so the
         agent a conversion of the second lup's inbox made of it under that id
         is this session's: named as `starting` says, what they held theirs
-        again. It's told once, at its first start here, that it's in this lup
-        now (`arrived`), and its first turn is `starting.prompt`, where given.
+        again. It's told once, at its first start here, that it goes on in
+        this lup (`arrived`), and its first turn is `starting.prompt`, where
+        given.
 
         Raise `RefusedError` where no worktree is named by its whole path, or
         it isn't there, or a branch to start from is given; where lup holds
@@ -573,7 +574,7 @@ class Sessions(
             (
                 each
                 for each in self.kept().values()
-                if known_as in {each.session, each.known_as}
+                if known_as in [each.session, each.known_as]
             ),
             None,
         )
@@ -583,7 +584,7 @@ class Sessions(
         located = await Projects.located(Locating(repository=starting.repository))
         room = self.room_of(located.opened.plan, starting.room)
         history = self.kept_by_rooms().history(located.opening.common, runtime.name)
-        if runtime.records.resumable(history, worktree, known_as) is None:
+        if runtime.resuming.resumable(history, worktree, known_as) is None:
             message = (
                 f"{starting.repository}'s rooms keep no record of `{known_as}` run "
                 f"in {worktree}: a conversation goes on from a record they keep"

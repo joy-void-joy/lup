@@ -1243,7 +1243,7 @@ class SessionsPromises(Part):
     async def a_conversation_the_second_lup_ran_goes_on_where_it_ran(
         self, by: Testing
     ) -> None:
-        """`lup spawn NAME --resume ID --worktree PATH` goes on with the conversation the runtime calls `ID`, from the record the project's rooms keep of it run in that worktree: its holder resumes it there, under the runtime's id as lup's, so the agent the inbox knew by it, ended as a conversion of the second lup's leaves them, is named so and holds what they held again. It's told once, beside its first start, that it's in this lup now; its first turn is `--prompt`'s words where they're given; and it isn't taken over twice."""
+        """`lup spawn NAME --resume ID --worktree PATH` goes on with the conversation the runtime calls `ID`, from the record the project's rooms keep of it run in that worktree: its holder resumes it there, under the runtime's id as lup's, so the agent the inbox knew by it, ended as a conversion of the second lup's leaves them, is named so and holds what they held again. It's told once, beside its first start, that it goes on in this lup; its first turn is `--prompt`'s words where they're given; and it isn't taken over twice."""
         named, words, prompted = by.any(Named).name, by.any(Words).text, by.any(bool)
         known_as = by.any(Conversed).id()
         async with machined(by) as machine:

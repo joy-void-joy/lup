@@ -65,6 +65,7 @@ from lup.core.runtimes.records import (
     Record,
     Records,
     Refused,
+    Resuming,
     Returned,
     Said,
     Speaker,
@@ -277,18 +278,6 @@ class ClaudeRecords(Records):
             for each in saved.iterdir()
             if each.is_file() and not each.is_symlink() and confined(each, record.home)
         )
-
-    @override
-    def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
-        # Claude Code finds a conversation to resume or fork only among the
-        # records of the directory it runs in, `<id>.jsonl` in that directory's
-        # folder (2.1.325, measured 2026-11-16; the second lup's
-        # `docs/field-notes.md`, *A fork of a session*).
-        name = folder(worktree)
-        if name is None or not plain(known_as):
-            return None
-        record = home / "projects" / name / f"{known_as}.jsonl"
-        return record if lies(record, home) else None
 
     @override
     def found(self, home: Path, under: list[Path] | None = None) -> list[Record]:
@@ -696,6 +685,22 @@ class ClaudeRecords(Records):
                 return whole.read().decode(errors="replace")
         except OSError:
             return None
+
+
+class ClaudeResuming(Resuming):
+    """Where Claude Code finds the record of a conversation it goes on with: in the folder of the directory it runs in."""
+
+    @override
+    def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
+        # Claude Code finds a conversation to resume or fork only among the
+        # records of the directory it runs in, `<id>.jsonl` in that directory's
+        # folder (2.1.325, measured 2026-11-16; the second lup's
+        # `docs/field-notes.md`, *A fork of a session*).
+        name = folder(worktree)
+        if name is None or not plain(known_as):
+            return None
+        record = home / "projects" / name / f"{known_as}.jsonl"
+        return record if lies(record, home) else None
 
 
 def folder(directory: Path, longest: int = 200) -> str | None:

@@ -32,8 +32,8 @@ Its decisions:
   record's to say: lup knows, since it starts every session.
 """
 
-from lup.core.runtimes.claude_records import ClaudeRecords
-from lup.core.runtimes.codex_records import CodexRecords
+from lup.core.runtimes.claude_records import ClaudeRecords, ClaudeResuming
+from lup.core.runtimes.codex_records import CodexRecords, CodexResuming
 from lup.core.runtimes.records import (
     Called,
     Counted,
@@ -50,7 +50,9 @@ from lup.core.runtimes.records import (
 __all__ = [
     "Called",
     "ClaudeRecords",
+    "ClaudeResuming",
     "CodexRecords",
+    "CodexResuming",
     "Counted",
     "Planned",
     "Read",

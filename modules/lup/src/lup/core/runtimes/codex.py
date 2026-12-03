@@ -49,7 +49,7 @@ from lup.core.doors.events import (
     TurnStarted,
 )
 from lup.core.doors.parties import Agent
-from lup.core.runtimes.codex_records import CodexRecords
+from lup.core.runtimes.codex_records import CodexRecords, CodexResuming
 from lup.core.runtimes.runtime import (
     Answer,
     Begin,
@@ -71,7 +71,7 @@ from lup.core.runtimes.runtime import (
     Stamp,
 )
 from lup.core.types import Model
-lazy from lup.core.runtimes.records import Records
+lazy from lup.core.runtimes.records import Records, Resuming
 
 NAME = "codex"
 """lup's name for Codex, which its sessions, a profile's defaults and an
@@ -698,3 +698,4 @@ class Codex(Runtime):
     holder: Holder = Field(default_factory=CodexHolder)
     channel: Channel = Field(default_factory=CodexChannel)
     records: Records = Field(default_factory=CodexRecords)
+    resuming: Resuming = Field(default_factory=CodexResuming)

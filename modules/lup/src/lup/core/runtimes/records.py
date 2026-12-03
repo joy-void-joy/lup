@@ -238,7 +238,7 @@ class Read(Model):
 
 
 class Records(Model, ABC):
-    """A runtime's records: finding them in one of its homes, finding the one it goes on with a conversation from, and reading one into steps from where an earlier read stopped."""
+    """A runtime's records: finding them in one of its homes, and reading one into steps from where an earlier read stopped."""
 
     longest: Annotated[int, Field(ge=1)] = 64 * 2**20
     """The longest line read, in bytes: one longer is skipped as it's read,
@@ -276,6 +276,10 @@ class Records(Model, ABC):
     @abstractmethod
     def beside(self, record: Record) -> list[Path]:
         """Return the files reading `record` reads beside it, such as a subagent's spawn or a call's output saved whole: what a copy of the record needs to be read as it is."""
+
+
+class Resuming(Model, ABC):
+    """Where a runtime finds the record of a conversation it goes on with."""
 
     @abstractmethod
     def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
@@ -319,12 +323,7 @@ def lies(path: Path, within: Path) -> bool:
     >>> lies(Path("/nowhere/x.jsonl"), Path("/nowhere"))
     False
     """
-    if not confined(path, within):
-        return False
-    try:
-        return stat.S_ISREG(os.lstat(path).st_mode)
-    except OSError:
-        return False
+    return confined(path, within) and path.is_file(follow_symlinks=False)
 
 
 def plain(name: str) -> bool:
@@ -333,7 +332,7 @@ def plain(name: str) -> bool:
     >>> plain("0b0c5f0e-1d1e-4c5a-9f31-6a0c3b2d9e11"), plain("../x"), plain("..")
     (True, False, False)
     """
-    return name not in {"", ".", ".."} and Path(name).name == name
+    return name not in ["", ".", ".."] and Path(name).name == name
 
 
 def opened(path: Path, within: Path) -> BinaryIO:
