@@ -225,7 +225,7 @@ class Reviews(
         of lup's own, waiting on you, opening on its review, and offering to
         approve it or keep what runs. Asked again of the same commit, it's the
         same item; of a later one, the earlier is answered, saying the later
-        waits.
+        waits. It's your own act's, so no desktop notice tells you of it.
         """
         del by
         question = await Approvals.question(
@@ -255,6 +255,7 @@ class Reviews(
                 asked,
                 repository=questioned.project,
                 text=said_of(question),
+                their_own=True,
             )
         )
         if found is not None:

@@ -86,6 +86,7 @@ from lup.inbox.said import (
     Untold,
     Utterance,
     Uttered,
+    WaitingNow,
     WaitSaid,
     WithdrawSaid,
 )
@@ -113,6 +114,12 @@ class Inboxes(Part):
     way, once for each wait: what shows them as waiting on the operator."""
     state_at: int = -1
     """How many writes the database had taken when `state` was read."""
+    waiting_now: WaitingNow | None = None
+    """What waits on the operator in every repository, as last read: read
+    again only once the database has taken a write since, since the machine
+    asks every few seconds (`awaiting`)."""
+    waiting_at: int = -1
+    """How many writes the database had taken when `waiting_now` was read."""
     longest: timedelta = timedelta(days=7)
     """How long a wait holds where it says no `within`, before it says nothing
     came: shorter than a runtime holds a call to lup's tools (24 days), so the
@@ -326,6 +333,27 @@ class Inboxes(Part):
         return self.state
 
     @lup.service
+    async def awaiting(self, given: Nothing, by: Machine) -> WaitingNow:
+        """Read what waits on the operator in every repository, each as a desktop notice tells of it: what makes it the one it is, who it's from, what it asks, and its first line.
+
+        The machine's alone, as every repository's: the notices ask it every
+        few seconds (`lup.notices`), so it's read again only once the database
+        has taken a write since.
+        """
+        del given, by
+        database = self.database
+        if self.waiting_now is None or self.waiting_at != database.writes:
+            self.waiting_now = WaitingNow(
+                waiting=[
+                    each
+                    for repository in database.repositories()
+                    for each in self.inbox(repository).awaiting()
+                ]
+            )
+            self.waiting_at = database.writes
+        return self.waiting_now
+
+    @lup.service
     async def said(self, given: Since, by: Machine) -> SaidSince:
         """Read every item kept since `given`'s key, every repository's, in the order kept: each with who said it, its words whole, and what it's on, as a search reads them."""
         del by
@@ -410,11 +438,13 @@ class Inboxes(Part):
         Its kind is read as the class declaring it, else, as a project's own,
         which the inbox has no class for, the nearest it derives from, and
         whether it waits and how it's laid out as the module said posting it
-        are kept with it. Raise `RefusedError` where its kind is the inbox's
-        own or doesn't derive from `Item`, where it opens another module's view
-        or offers another module's command than the one its kind's name says,
-        where its fields aren't its kind's, or, called by a project's code,
-        where it names another repository than the project's.
+        are kept with it, as is whether the operator's own act posted it, which
+        no desktop notice tells them of (`Item.their_own`). Raise
+        `RefusedError` where its kind is the inbox's own or doesn't derive from
+        `Item`, where it opens another module's view or offers another module's
+        command than the one its kind's name says, where its fields aren't its
+        kind's, or, called by a project's code, where it names another
+        repository than the project's.
         """
         kind = self.database.kinds.node(given.kind, given.ancestry)
         if not issubclass(kind, Item) or given.kind in owned():
@@ -448,6 +478,7 @@ class Inboxes(Part):
             "layout": None
             if given.laid is None
             else given.laid.model_dump(mode="json"),
+            "their_own": given.their_own,
         }
         with refusing():
             saying = inbox.lup() if given.by is None else inbox.agent(given.by)

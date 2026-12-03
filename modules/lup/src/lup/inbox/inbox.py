@@ -71,6 +71,7 @@ from lup.inbox.records import (
     WorksIn,
 )
 from lup.inbox.said import (
+    Asks,
     Awaited,
     Comments,
     ConcernSaid,
@@ -81,6 +82,7 @@ from lup.inbox.said import (
     SaidItem,
     Telling,
     ToldItem,
+    Waiting,
 )
 lazy from lup.core.doors.parties import Agent
 lazy from lup.core.shell.draft import Commenting
@@ -1287,6 +1289,55 @@ class Inbox(Model, arbitrary_types_allowed=True):
             if self.standing(each).waits()
         ]
         return [*items, *concerns]
+
+    def awaiting(self) -> list[Waiting]:
+        r"""Return what waits on the operator, as `waits_on_operator` finds it, each as a desktop notice tells of it: what makes it the one it is, who it's from, what it asks, and its first line.
+
+        >>> from lup.inbox.records import KINDS
+        >>> inbox = Inbox(database=Database.opened(":memory:", KINDS), repository="lup")
+        >>> agent = inbox.agent(Agent.of("s1"), "builder")
+        >>> question = inbox.asked(agent, "Which way?\nEither works.", [])
+        >>> [(each.by, each.asks, each.line) for each in inbox.awaiting()]
+        [('@builder', 'question', 'Which way?')]
+        """
+        return [self.waiting(each) for each in self.waits_on_operator()]
+
+    def waiting(self, node: Item | Concern) -> Waiting:
+        """Say `node`, an item or a concern waiting on the operator, as a desktop notice tells of it.
+
+        A concern came to wait as its agent said it's done, after the newest
+        item in it then, which, with its number, makes this wait the one it is:
+        said done again with nothing new in it, it's the same wait.
+        """
+        match node:
+            case Concern():
+                last = self.database.drawn_to(node.key, Done)[-1]
+                sayer = None if last.by is None else self.database.found(last.by)
+                return Waiting(
+                    repository=self.repository,
+                    number=node.number or 0,
+                    since=last.newest,
+                    by="lup" if sayer is None else self.called(sayer),
+                    asks="done",
+                    line=node.title,
+                )
+            case Question():
+                asks: Asks = "question"
+            case Message(tone="problem" | "disagreement" | "question" as tone):
+                asks = tone
+            case Blocked():
+                asks = "block"
+            case _:
+                asks = "posted"
+        return Waiting(
+            repository=self.repository,
+            number=node.number or 0,
+            since=node.key,
+            by=self.writer(node),
+            asks=asks,
+            line=first_line(node.text),
+            their_own=node.their_own,
+        )
 
     def unseen(self, item: Item) -> bool:
         """Say whether `item` is someone else's that the operator hasn't had on their screen, nor cleared: whoever it was for, since they read every exchange."""

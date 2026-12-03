@@ -148,6 +148,10 @@ class Item(Node):
     """How the operator's views lay it out beyond its words, as the module
     posting it said: what `laid` reads where its kind has no class of its own
     here."""
+    their_own: bool = False
+    """Whether the operator's own act posted it, as the module posting it said,
+    as `lup` asking for an approval at their terminal does: they know of it
+    already, so no desktop notice tells them of it (`lup.notices`)."""
 
     def waits(self) -> bool:
         """Say whether it waits on whom it's for until they answer it: as the module posting it said; never, for the inbox's own base."""

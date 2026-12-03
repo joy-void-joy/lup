@@ -96,6 +96,7 @@ from lup.inbox import (
     Told,
     Untelling,
     Untold,
+    WaitingNow,
     WaitSaid,
     WithdrawSaid,
 )
@@ -641,8 +642,55 @@ async def told_on(started: Started, agent: Agent, words: str) -> On:
     return on
 
 
+class Asking(Model):
+    """Something an agent says that waits on the operator: a question, a message of a tone wanting their answer, a block, or a concern they say is done."""
+
+    way: Literal["ask", "problem", "disagreement", "question", "blocked", "done"]
+
+    def asks(self) -> str:
+        """Return what it asks of the operator, as the machine reads it."""
+        match self.way:
+            case "ask":
+                return "question"
+            case "blocked":
+                return "block"
+            case way:
+                return way
+
+
 class InboxPromises(Part):
     """What agents and the operator can count on of the inbox."""
+
+    @lup.scenario
+    async def the_machine_reads_what_waits_saying_what_it_asks(
+        self, by: Testing
+    ) -> None:
+        """What the machine reads of what waits on the operator, for their desktop's notices, is what waits, each saying who it's from and what it asks; news isn't among it."""
+        asking = by.any(Asking)
+        started = await by.started(project())
+        [agent] = await named(started, "port")
+        await said(started, "note", NoteSaid(remark="I assumed so"), agent)
+        match asking.way:
+            case "ask":
+                await said(started, "ask", AskSaid(question="Which way?"), agent)
+            case "blocked":
+                blocked = await started.call("blocked", {"text": "stuck"}, agent)
+                assert isinstance(blocked, Accepted), blocked
+            case "done":
+                opening = ConcernSaid(text="first", title="a direction")
+                await said(started, "concern", opening, agent)
+                done = ConcernSaid(name="a-direction", done="it passes")
+                await said(started, "concern", done, agent)
+            case tone:
+                sending = SendSaid(to="operator", tone=tone, text="Why so?")
+                await said(started, "send", sending, agent)
+        read = await started.serve("awaiting", Nothing(), Machine())
+        assert isinstance(read, Accepted), read
+        assert isinstance(read.output, WaitingNow)
+        [waiting] = read.output.waiting
+        assert [waiting.number] == (await inboxed(started)).waiting
+        assert waiting.by == "@port"
+        assert waiting.asks == asking.asks()
 
     @lup.scenario
     async def every_project_holds_the_inbox(self, by: Testing) -> None:
