@@ -13,6 +13,7 @@ import importlib.util
 import inspect
 import pkgutil
 import sys
+from functools import cache
 from itertools import pairwise
 from pathlib import Path
 from types import FunctionType, ModuleType
@@ -71,13 +72,27 @@ def fields(model: type) -> dict[str, str]:
     }
 
 
+@cache
+def statements(path: Path, stood: int) -> list[ast.stmt]:
+    """Return the statements of the Python source at `path` as it stood when last modified at `stood`, in nanoseconds: parsed once each time it changes, since a page reads the docstring of each name a module exports from the module's source, and every page a package's.
+
+    Raise `OSError` where it can't be read.
+    """
+    del stood
+    return ast.parse(path.read_text()).body
+
+
 def said_after(module: str, name: str) -> str:
     """Return the docstring written under the module-level name `name` in the loaded module named `module`: a string standing alone just after its assignment; none where its source can't be read."""
     loaded = sys.modules.get(module)
     if loaded is None:
         return ""
     try:
-        body = ast.parse(inspect.getsource(loaded)).body
+        source = inspect.getsourcefile(loaded)
+        if source is None:
+            return ""
+        path = Path(source)
+        body = statements(path, path.stat().st_mtime_ns)
     except OSError, TypeError:
         return ""
 
