@@ -13,10 +13,10 @@ gives it.
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import BaseModel, Field, JsonValue
 
 from lup.core.running.plan import Name
-from lup.core.types import Model
+from lup.core.types import Model, written_schema
 
 type Filled = Literal["repository", "common", "declaration"]
 """What the command line fills a field with where it's left out: the repository
@@ -89,3 +89,30 @@ class TypedIn(Model):
                 return None if self.common is None else str(self.common)
             case "declaration":
                 return None if self.declaration is None else str(self.declaration)
+
+
+def marked(model: type[BaseModel], filled: Filled) -> list[str]:
+    """Return the fields of `model` marked to be filled with `filled` where they're left out, by its JSON Schema's mark (`MARK`), as the command line reads them.
+
+    >>> class Asking(Model):
+    ...     repository: Repository
+    ...     branch: str
+    >>> marked(Asking, "repository")
+    ['repository']
+    """
+    schema = written_schema(model)
+    defs = schema.get("$defs")
+    properties = schema.get("properties")
+
+    def mark(of: JsonValue) -> JsonValue:
+        """Return the mark `of` carries, or the schema it refers to does."""
+        if not isinstance(of, dict):
+            return None
+        ref = of.get("$ref")
+        if MARK in of or not isinstance(ref, str) or not isinstance(defs, dict):
+            return of.get(MARK)
+        return mark(defs.get(ref.removeprefix("#/$defs/")))
+
+    if not isinstance(properties, dict):
+        return []
+    return [name for name, each in properties.items() if mark(each) == filled]

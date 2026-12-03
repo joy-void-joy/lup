@@ -166,7 +166,7 @@ export class Shell {
         const extensions = placing.extensions ?? [];
         this.window =
             this.owner === null
-                ? new Window(this, (body, given) => new Shell(body, { module: null, view: "window", given: {} }, looks, given, { extensions, owner: this }))
+                ? new Window(this, (body, given) => new Shell(body, { module: null, view: "window", given: {}, filled: [] }, looks, given, { extensions, owner: this }))
                 : null;
         const aside = placing.aside ?? null;
         this.outline =
@@ -177,7 +177,7 @@ export class Shell {
                               this.outline?.went();
                           }
                       });
-                      return new Shell(body, { module: null, view: "outline", given: {} }, looks, given, {
+                      return new Shell(body, { module: null, view: "outline", given: {}, filled: [] }, looks, given, {
                           extensions: [...(placing.outlining ?? extensions), went],
                           owner: this,
                           wraps: false,

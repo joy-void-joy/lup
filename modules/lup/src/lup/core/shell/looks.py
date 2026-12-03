@@ -2,12 +2,14 @@
 
 Resolving a declaration gathers them (`Looks.of`), refusing two that share a
 name, or two fold kinds that share a letter, since the page has one table of
-them and one set of keys; answering a view checks that its blocks name only what
+them and one set of keys, and places each pane a module places in another's
+layout there (`Placing`); answering a view checks that its blocks name only what
 its module or the core declares (`Looks.checked`), so a view naming a kind
 nobody declares fails as it's answered rather than drawing wrong (`README.md`
 here, *Kinds*).
 """
 
+from functools import reduce
 from typing import TYPE_CHECKING, Literal
 
 from lup.core.declaration.errors import ProjectError
@@ -31,7 +33,7 @@ from lup.core.shell.kinds import (
     Verb,
     Verbs,
 )
-from lup.core.shell.layouts import Layout, Layouts
+from lup.core.shell.layouts import Layout, Layouts, Pane, Placing, Placings, Viewed
 from lup.core.types import Model
 
 if TYPE_CHECKING:
@@ -69,11 +71,12 @@ class Looks(Model):
 
     @classmethod
     def of(cls, modules: list[Module]) -> Looks:
-        """Return what `modules` declare, the core's first.
+        """Return what `modules` declare, the core's first, each pane a module places in another's layout stacked there (`placed`).
 
         Raise `ProjectError` where two modules declare kinds or layouts of
-        one name, two fold kinds take one letter, or a tone takes the look of a
-        tone neither the core nor its module declares.
+        one name, two fold kinds take one letter, a tone takes the look of a
+        tone neither the core nor its module declares, or a pane is placed
+        where it can't be.
         """
 
         def owned[K](selection: type[Named[K]]) -> list[Owned[K]]:
@@ -121,6 +124,9 @@ class Looks(Model):
                 for each in looks.verbs
                 if each.kind.letter is not None
             ],
+        )
+        looks = looks.model_copy(
+            update={"layouts": placed(looks.layouts, owned(Placings))}
         )
         for each in looks.tones:
             like = each.kind.like
@@ -230,6 +236,76 @@ class Looks(Model):
                 f"core nor `{module}` declares"
             )
             raise BlockError(message, about=[module])
+
+
+def viewed_by(pane: Pane, module: str) -> Pane:
+    """Return `pane`, its view the module named `module`'s where it names none, as a view a block reads is its own module's: the page reads a view by its module.
+
+    >>> viewed_by(Viewed(name="runs", shows=Viewing(view="runs")), "papers").shows.module
+    'papers'
+    """
+    match pane:
+        case Viewed(shows=Viewing(module=None) as shows):
+            return pane.model_copy(
+                update={"shows": shows.model_copy(update={"module": module})}
+            )
+        case _:
+            return pane
+
+
+def placed(
+    layouts: list[Owned[Layout]], placings: list[Owned[Placing]]
+) -> list[Owned[Layout]]:
+    """Return `layouts`, each pane's view its module's where it names none (`viewed_by`), with each pane of `placings` stacked under the column of the layout it names, in the order they're declared (`place`)."""
+    own = [
+        each.model_copy(
+            update={
+                "kind": each.kind.model_copy(
+                    update={
+                        "columns": [
+                            column.model_copy(
+                                update={
+                                    "panes": [
+                                        viewed_by(pane, each.module)
+                                        for pane in column.panes
+                                    ]
+                                }
+                            )
+                            for column in each.kind.columns
+                        ]
+                    }
+                )
+            }
+        )
+        for each in layouts
+    ]
+    return reduce(place, placings, own)
+
+
+def place(layouts: list[Owned[Layout]], placing: Owned[Placing]) -> list[Owned[Layout]]:
+    """Return `layouts` with `placing`'s pane stacked under the column of the layout it names, its view the placing module's where it names none.
+
+    Raise `ProjectError` where it names a layout none of `layouts` is, a
+    column the layout hasn't, or a pane the layout has, naming its module.
+    """
+    named = placing.kind.layout
+    pane = viewed_by(placing.kind.pane, placing.module)
+    found = next((each for each in layouts if each.kind.name == named), None)
+    if found is None:
+        message = (
+            f"`{placing.module}` places the pane `{pane.name}` in the layout "
+            f"`{named}`, which no module declares"
+        )
+        raise ProjectError(message, about=[placing.module])
+    try:
+        moved = found.kind.placed(placing.kind.column, pane)
+    except ValueError as wrong:
+        message = f"`{placing.module}` places the pane `{pane.name}` in the layout `{named}` of `{found.module}`: {wrong}"
+        raise ProjectError(message, about=[placing.module]) from wrong
+    return [
+        each.model_copy(update={"kind": moved}) if each is found else each
+        for each in layouts
+    ]
 
 
 def apart(what: str, named: list[Owned[str]]) -> None:
