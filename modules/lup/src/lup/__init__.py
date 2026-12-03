@@ -163,6 +163,7 @@ from lup.gate.steps import Step, Steps
 lazy from lup.core import programs, store
 lazy from lup.core.module import Core
 lazy from lup.gate.module import Gate
+lazy from lup.inbox.module import Inbox
 lazy from lup.landing.module import Landing
 lazy from lup.review.module import Review
 lazy from lup.transcripts.module import Transcripts
@@ -208,6 +209,7 @@ __all__ = [
     "GitHubLogin",
     "GuidanceError",
     "Hidden",
+    "Inbox",
     "JsonObject",
     "Landing",
     "Layer",

@@ -7,6 +7,8 @@ its services, as #5's sessions will (`README.md` here).
 
 import asyncio
 import json
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -291,8 +293,8 @@ class Brought(Model):
     bodies: int = 0
 
 
-def second_ledger(path: Path, *, grown: bool = False) -> None:
-    """Write a ledger of the second lup's at `path`: a planning session and the session it spawned, with a subagent of its own, writing three threads of the repository, a note among their words, and a thread of another repository; `grown`, as it stands once they've gone on after a conversion.
+def second_ledger(path: Path, *, grown: bool = False, over: bool = True) -> None:
+    """Write a ledger of the second lup's at `path`, over whatever's there unless not `over`: a planning session and the session it spawned, with a subagent of its own, writing three threads of the repository, a note among their words, and a thread of another repository; `grown`, as it stands once they've gone on after a conversion.
 
     - `the-port`, held by the planner, its body rewritten once, a note filed in it;
     - `the-gate`, under `the-port`, then held by the builder, with their words,
@@ -426,7 +428,8 @@ def second_ledger(path: Path, *, grown: bool = False) -> None:
         {"conversation": probe, "since": at(2), "parent": None, "name": "probe"},
     ]
     latest = {each.number: version for version, each in enumerate(versions, 1)}
-    path.unlink(missing_ok=True)
+    if over:
+        path.unlink(missing_ok=True)
     engine = create_engine(URL.create("sqlite", database=str(path)))
     with engine.begin() as connection:
         SECOND.create_all(connection)
@@ -483,6 +486,27 @@ def second_ledger(path: Path, *, grown: bool = False) -> None:
             ],
         )
     engine.dispose()
+
+
+@contextmanager
+def second_ledger_running(path: Path, *, grown: bool = False) -> Generator[None]:
+    """Write a ledger of the second lup's at `path` as `second_ledger` does, as it stands while the second lup runs: in write-ahead mode, a reader holding it open, so everything written stays in its log beside it until the context ends, the database itself holding none of it."""
+    path.unlink(missing_ok=True)
+    holding = create_engine(URL.create("sqlite", database=str(path)))
+    try:
+        with holding.connect() as held:
+            held.exec_driver_sql("PRAGMA journal_mode=WAL").scalar()
+            held.exec_driver_sql("BEGIN")
+            held.exec_driver_sql("SELECT count(*) FROM sqlite_master").scalar()
+            second_ledger(path, grown=grown, over=False)
+            yield
+    finally:
+        holding.dispose()
+
+
+def ledger_project(ledger: Path | None) -> Project:
+    """Return a project of lup's default modules, its inbox converting the second lup's ledger at `ledger`, its directory lent; none to lend nothing."""
+    return Project(modules=Modules.default().edit(lup.Inbox(ledger=ledger)))
 
 
 async def inboxed(started: Started) -> Inboxed:
@@ -1672,9 +1696,9 @@ class InboxPromises(Part):
     @lup.scenario
     async def the_second_lups_concerns_come_over_once(self, by: Testing) -> None:
         """A repository's threads in the second lup's ledger come over once, each a friction or a concern by the tool its first words were filed with, with its body, place, holder and done mark, and the words filed in it; the notes sent into one, another repository's threads, and a second run of the same ledger bring nothing."""
-        started = await by.started(project())
         with TemporaryDirectory() as directory:
             ledger = Path(directory) / "ledger.sqlite3"
+            started = await by.started(ledger_project(ledger))
             second_ledger(ledger)
             converting = Converting(
                 ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
@@ -1719,9 +1743,9 @@ class InboxPromises(Part):
     @lup.scenario
     async def a_later_conversion_brings_what_came_since(self, by: Testing) -> None:
         """Run again once the second lup has gone on, a conversion brings what came since and nothing twice: each thread not brought yet, under the concern it's under, and, in a concern brought before, the words filed, bodies written and marks said since, words said alike an earlier one among them, none of it news; a run after brings nothing."""
-        started = await by.started(project())
         with TemporaryDirectory() as directory:
             ledger = Path(directory) / "ledger.sqlite3"
+            started = await by.started(ledger_project(ledger))
             second_ledger(ledger)
             converting = Converting(
                 ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
@@ -1756,6 +1780,80 @@ class InboxPromises(Part):
         )
         assert port.left_by is not None
         assert placed(after, "The docs").left_by == port.left_by
+
+    @lup.scenario
+    async def a_conversion_is_lent_the_ledgers_directory_and_reads_nothing_else(
+        self, by: Testing
+    ) -> None:
+        """The inbox's part, which runs in the store's container, is lent the directory of the ledger it's set to read, read-only, and nothing where it's set to none; a conversion of a ledger outside what it's lent is refused, saying what it's lent, before it reads anything."""
+        lends = by.any(bool)
+        with TemporaryDirectory() as directory:
+            lent = Path(directory) / "lent"
+            elsewhere = Path(directory) / "elsewhere"
+            lent.mkdir()
+            elsewhere.mkdir()
+            started = await by.started(
+                ledger_project(lent / "ledger.sqlite3" if lends else None),
+                machine=True,
+            )
+            [inboxes] = [
+                each
+                for each in started.plan.parts
+                if each.module == "inbox" and each.holds.store
+            ]
+            outside = elsewhere / "ledger.sqlite3"
+            second_ledger(outside)
+            refused = await started.run(
+                "inbox",
+                "convert",
+                Converting(
+                    ledger=outside, named=SECOND_REPOSITORY, repository="harness"
+                ),
+                Operator(),
+            )
+            escaping = await started.run(
+                "inbox",
+                "convert",
+                Converting(
+                    ledger=lent / ".." / "elsewhere" / "ledger.sqlite3",
+                    named=SECOND_REPOSITORY,
+                    repository="harness",
+                ),
+                Operator(),
+            )
+        assert inboxes.lent == ([lent] if lends else [])
+        assert isinstance(refused, Refused)
+        assert isinstance(escaping, Refused)
+        assert (await inboxed(started)).concerns == []
+
+    @lup.scenario
+    async def a_conversion_reads_the_ledger_as_the_second_lup_writes_it(
+        self, by: Testing
+    ) -> None:
+        """A ledger the second lup holds open in write-ahead mode is read whole, what's only in its log beside it included, and left as it was: neither the ledger nor its log is written."""
+        with TemporaryDirectory() as directory:
+            ledger = Path(directory) / "ledger.sqlite3"
+            log = ledger.with_name(f"{ledger.name}-wal")
+            started = await by.started(ledger_project(ledger))
+            with second_ledger_running(ledger):
+                before = [ledger.read_bytes(), log.read_bytes()]
+                converted = await started.run(
+                    "inbox",
+                    "convert",
+                    Converting(
+                        ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
+                    ),
+                    Operator(),
+                )
+                after = [ledger.read_bytes(), log.read_bytes()]
+        assert isinstance(converted, Accepted), converted
+        assert before[1]
+        assert after == before
+        assert [each.title for each in (await inboxed(started)).concerns] == [
+            "How the port goes",
+            "#10: the gate",
+            "the keys lag",
+        ]
 
     @lup.scenario
     async def a_concerns_words_mark_it_rather_than_the_news(self, by: Testing) -> None:

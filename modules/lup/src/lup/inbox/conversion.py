@@ -17,6 +17,11 @@ Its decisions:
   in a thread brought before, the words, bodies and done marks it gained, in
   the concern it came over as. That concern's title, holder and place are
   left as they stand here, where they may have moved since.
+- **It reads the ledger from the store's container,** where the inbox's part
+  runs, lent the ledger's directory alone, read-only (`Inbox.ledger`), and
+  from a copy taken whole, since the second lup writes it in write-ahead mode
+  while it runs: a ledger outside what's lent is refused before anything's
+  read (`read`).
 - **What came over is read from the inbox itself** (`held`), with no record
   of its own: a conversion opens each concern at the very moment its thread
   was opened, and keeps each act's words, which find it again.
@@ -25,7 +30,6 @@ Its decisions:
 from collections import Counter
 from functools import cache
 from typing import ClassVar, Literal
-from urllib.parse import quote
 lazy from pathlib import Path
 
 from pydantic import AwareDatetime, ValidationError
@@ -40,11 +44,11 @@ from sqlalchemy import (
     func,
     select,
 )
-from sqlalchemy.engine import URL
 from sqlalchemy.exc import SQLAlchemyError
 
 from lup.core.doors.done import Done
 from lup.core.doors.parties import Agent
+from lup.core.store.copies import whole
 from lup.core.store.records import named
 from lup.core.types import Model
 from lup.inbox.inbox import Inbox, InboxError
@@ -261,22 +265,36 @@ class Converted(Done):
 # Reading the ledger
 
 
-def read(path: Path, repository: str) -> Ledger:
-    """Read the frictions and concerns of `repository`, as the ledger at `path` names it, opening the ledger read-only.
+def read(path: Path, lent: Path | None, into: Path, repository: str) -> Ledger:
+    """Read the frictions and concerns of `repository`, as the ledger at `path` names it, from a copy of it taken whole into `into`.
 
-    Raise `ConversionError` where there's no file at `path`, or it isn't a
-    ledger the second lup wrote, or a record of it doesn't read.
+    The ledger is read where the inbox's part runs, in the store's container,
+    which is lent the operator's directory `lent` alone, from their home with a
+    leading `~` (`Inboxes.borrowed`): the second lup writes it in write-ahead
+    mode while it runs, and a directory lent read-only can't hold a reader's
+    shared memory, so it's read from a copy (`lup.core.store.copies`).
+
+    Raise `ConversionError` where `path` is outside `lent`, or there's none,
+    or there's no file at `path`, or it isn't a ledger the second lup wrote,
+    or a record of it doesn't read.
     """
+    if lent is None:
+        message = (
+            "the inbox is lent no directory of the second lup's ledger here: "
+            "set `Inbox.ledger` to the ledger it's to read"
+        )
+        raise ConversionError(message, about=[str(path)])
+    directory = lent.expanduser()
+    if not path.expanduser().resolve().is_relative_to(directory.resolve()):
+        message = (
+            f"{path} is outside what the inbox is lent of yours, {directory}: "
+            "give a ledger there, or set `Inbox.ledger` to the one it's to read"
+        )
+        raise ConversionError(message, about=[str(path), str(directory)])
     if not path.is_file():
         message = f"no ledger is at {path}"
         raise ConversionError(message, about=[str(path)])
-    engine = create_engine(
-        URL.create(
-            "sqlite",
-            database=f"file:{quote(str(path))}",
-            query={"mode": "ro", "uri": "true"},
-        )
-    )
+    engine = create_engine(f"sqlite:///{whole(path.expanduser(), into)}")
     try:
         with engine.connect() as connection:
             return ledger(connection, repository)

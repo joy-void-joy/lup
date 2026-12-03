@@ -3,7 +3,7 @@
 The second lup kept its inbox in one SQLite database, `ledger.sqlite3` in its
 state's `ledger/` directory, at version 2 of its tables: each node's versions
 as JSON, its latest named by `nodes`, and edges beside them. This lup reads it
-and never writes it, from a copy taken whole (`copied`), since the second lup
+and never writes it, from a copy taken whole (`lup.core.store.copies.whole`), since the second lup
 writes it in write-ahead mode until it's switched off (#13), and a directory
 lent read-only can't hold the reader's shared memory. Its shape was read from the
 second lup's code (`lup_ledger`, `lup_dev/inbox/`), and checked on the
@@ -22,7 +22,6 @@ operator's own ledger, a copy read on 2026-11-21: 10,317 items from
   approvals, aren't words, and aren't read.
 """
 
-import shutil
 from typing import Literal
 lazy from collections.abc import Iterator
 lazy from pathlib import Path
@@ -215,19 +214,6 @@ class Spoken(Model):
     quoted: str | None = None
     """What of that item they're on: the passage quoted, or the decisions
     ruled on; none where they're on it whole."""
-
-
-def copied(ledger: Path, into: Path) -> Path:
-    """Copy the ledger's database at `ledger`, with its write-ahead log where there's one, into `into`, and return the copy, read from then on in its place."""
-    into.mkdir(parents=True, exist_ok=True)
-    copy = into / ledger.name
-    shutil.copyfile(ledger, copy)
-    log = ledger.with_name(f"{ledger.name}-wal")
-    kept = copy.with_name(f"{copy.name}-wal")
-    kept.unlink(missing_ok=True)
-    if log.is_file():
-        shutil.copyfile(log, kept)
-    return copy
 
 
 def spoken(database: Path) -> list[Spoken]:

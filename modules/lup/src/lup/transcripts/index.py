@@ -64,8 +64,9 @@ from lup.core.runtimes.records import (
     Stepped,
     Titled,
 )
+from lup.core.store.copies import whole
 from lup.core.types import Model, MutableModel
-from lup.transcripts.ledger import Spoken, copied, spoken
+from lup.transcripts.ledger import Spoken, spoken
 lazy from lup.inbox.said import SaidItem, SaidSince
 
 type Whose = Literal["rooms", "operator", "kept", "archive"]
@@ -1057,7 +1058,7 @@ class Index(MutableModel, arbitrary_types_allowed=True):
             ).scalar()
         if before == stood or statted(ledger) is None:
             return 0
-        words = spoken(copied(ledger, into))
+        words = spoken(whole(ledger, into))
         with self.writing() as connection:
             connection.execute(delete(SAID).where(SAID.c.source == "ledger"))
             if words:
