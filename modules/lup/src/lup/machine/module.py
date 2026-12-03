@@ -146,3 +146,8 @@ class Hosting(Module):
     """Where rooms keep what they share across sessions, each project's
     history and each account's logins: lup's data (`~/.local/share/lup`),
     shared with the second lup, where none is set."""
+    second_lup_state: Path | None = None
+    """Where the second lup keeps its state, whose locks say which of its
+    sessions it still runs, so one is taken over here only once it's ended
+    there (`lup.machine.sessions.second_lup`): `~/.local/state/lup` where none
+    is set."""

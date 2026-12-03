@@ -73,8 +73,10 @@ from lup.core.runtimes.records import (
     Titled,
     confined,
     head,
+    lies,
     lined,
     opened,
+    plain,
 )
 from lup.core.types import Model
 
@@ -274,6 +276,18 @@ class ClaudeRecords(Records):
             for each in saved.iterdir()
             if each.is_file() and not each.is_symlink() and confined(each, record.home)
         )
+
+    @override
+    def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
+        # Claude Code finds a conversation to resume or fork only among the
+        # records of the directory it runs in, `<id>.jsonl` in that directory's
+        # folder (2.1.325, measured 2026-11-16; the second lup's
+        # `docs/field-notes.md`, *A fork of a session*).
+        name = folder(worktree)
+        if name is None or not plain(known_as):
+            return None
+        record = home / "projects" / name / f"{known_as}.jsonl"
+        return record if lies(record, home) else None
 
     @override
     def found(self, home: Path, under: list[Path] | None = None) -> list[Record]:
@@ -681,3 +695,30 @@ class ClaudeRecords(Records):
                 return whole.read().decode(errors="replace")
         except OSError:
             return None
+
+
+def folder(directory: Path, longest: int = 200) -> str | None:
+    """Return the name of the folder Claude Code keeps the records of sessions run in `directory` in; none past `longest` UTF-16 units, where it cuts the name and adds a hash of its own lup doesn't know.
+
+    >>> folder(Path("/w/lup.git/tree/dev")), folder(Path("/w/é😀")), folder(Path("/" + "x" * 300))
+    ('-w-lup-git-tree-dev', '-w----', None)
+    """
+    # Each character but an ASCII letter or digit is a `-`, one for each UTF-16
+    # unit, and past 200 the first 200 have a `-` and a hash after (2.1.311's
+    # binary, `replace(/[^a-zA-Z0-9]/g, "-")`, read 2026-10-28; the second
+    # lup's `docs/field-notes.md`, *Where each runtime keeps its sessions'
+    # records*).
+    name = "".join(
+        char if char.isascii() and char.isalnum() else "-" * units(char)
+        for char in str(directory)
+    )
+    return name if len(name) <= longest else None
+
+
+def units(char: str) -> int:
+    """Return how many UTF-16 units `char` takes, as a JavaScript string counts it: two past the basic plane.
+
+    >>> units("a"), units("😀")
+    (1, 2)
+    """
+    return len(char.encode("utf-16-le")) // 2
