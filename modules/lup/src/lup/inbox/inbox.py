@@ -538,7 +538,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         bare = cited.removeprefix("@")
         found = (
             self.database.numbered(int(bare))
-            if bare.isdigit()
+            if bare.isascii() and bare.isdigit()
             else self.database.named(self.repository, bare)
         )
         return found if isinstance(found, Concern) else None
@@ -570,7 +570,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         bare = what.removeprefix("@")
         found = (
             self.database.numbered(int(bare))
-            if bare.isdigit()
+            if bare.isascii() and bare.isdigit()
             else self.database.named(self.repository, bare)
         )
         if found is None:
@@ -703,7 +703,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         bare = cited.removeprefix("@")
         found = (
             self.database.numbered(int(bare))
-            if bare.isdigit()
+            if bare.isascii() and bare.isdigit()
             else self.database.named(self.repository, bare)
         )
         if not isinstance(found, Concern):
@@ -1182,7 +1182,11 @@ class Inbox(Model, arbitrary_types_allowed=True):
     def item(self, cited: str) -> Item:
         """Return the item `cited` names by its number, `@` before it or not; raise `InboxError` where none is."""
         bare = cited.removeprefix("@")
-        found = self.database.numbered(int(bare)) if bare.isdigit() else None
+        found = (
+            self.database.numbered(int(bare))
+            if bare.isascii() and bare.isdigit()
+            else None
+        )
         if not isinstance(found, Item) or found.repository != self.repository:
             message = f"no item of {self.repository} is `{cited}`"
             raise InboxError(message, about=[cited])
