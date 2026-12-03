@@ -382,7 +382,7 @@ class Shown(Edge):
 
 
 class Cleared(Edge):
-    """The operator clearing something, said of it: an item, a concern, or a party's buffer whole. It stays cleared until something new happens in it."""
+    """The operator clearing something, said of it: an item, a concern, or a party's buffer whole; or lup clearing an item of a module's own kind as it's settled, by nobody. It stays cleared until something new happens in it."""
 
     kind: str = "inbox:cleared"
     newest: int = 0

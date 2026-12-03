@@ -12,7 +12,7 @@ from lup.core.store.records import Recorded
 from lup.gate.module import Gate
 from lup.landing.guidance import Guide
 from lup.landing.landers import Landers
-from lup.landing.landings import Landings, WaitsOnReview
+from lup.landing.landings import Landings, WaitsOnReview, WantsMerge
 from lup.landing.promises import LandingPromises
 from lup.review.module import Review
 
@@ -74,6 +74,6 @@ class Landing(Module):
     operator sees it without looking for it: each landing waiting on them or
     on trial, offering its yes, its accept, its toggle and taking it off, of
     the project whose dashboard it's on."""
-    kinds: Recorded = Recorded.of(WaitsOnReview)
+    kinds: Recorded = Recorded.of(WaitsOnReview, WantsMerge)
     """A landing's item, waiting on the operator in the agent's conversation."""
     parts: Parts = Parts.of(Landings, Landers, Guide, LandingPromises)

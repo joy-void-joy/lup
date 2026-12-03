@@ -686,11 +686,13 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 await self.changed(self.kept.draft.settled(draft, done))
                 self.woken()
 
-            async def commenting(comment: Comment) -> None:
+            async def commenting(
+                comment: Comment, placed: Placed | str | None = None
+            ) -> None:
                 said = comment.words.strip()
                 await settled(
                     [comment.id],
-                    await self.commented(comment) if said else Outcome(),
+                    await self.commented(comment, placed) if said else Outcome(),
                 )
 
             async def marking(mark: Marked) -> None:
@@ -700,9 +702,10 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 with_it = [] if ridden_by is None else [ridden_by.comment.id]
                 await settled([mark.id, *with_it], Outcome(reason=reason))
 
-            # A reply's mark runs before its reply, in one task: a reply may take
-            # what it's on out of the view it was read in, as answering a question
-            # does from what waits, which the mark then couldn't find.
+            # A reply's mark runs before its reply, in one task, the reply's block
+            # found first: each may take what it's on out of the view it was read
+            # in, as answering or clearing a question does from what waits, which
+            # the other then couldn't find.
             going = [
                 each
                 for each in draft.comments
@@ -714,9 +717,12 @@ class Dashboard(Model, arbitrary_types_allowed=True):
 
             async def replying(comment: Comment) -> None:
                 mark = before.get(comment.id)
-                if mark is not None:
-                    await marking(mark)
-                await commenting(comment)
+                if mark is None:
+                    await commenting(comment)
+                    return
+                placed = await self.placed(comment.on)
+                await marking(mark)
+                await commenting(comment, placed)
 
             async with asyncio.TaskGroup() as sending:
                 for comment in going:
@@ -802,9 +808,12 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 return found.model_dump(mode="json")
         return None
 
-    async def commented(self, comment: Comment) -> Outcome:
-        """Send `comment` to what its block offers for comments, and say what came of it: why it stays, where it can't go, or was written on what changed since and hasn't been sent anyway once already."""
-        placed = await self.placed(comment.on)
+    async def commented(
+        self, comment: Comment, placed: Placed | str | None = None
+    ) -> Outcome:
+        """Send `comment` to what its block offers for comments, and say what came of it: why it stays, where it can't go, or was written on what changed since and hasn't been sent anyway once already; its block as `placed` found it, where it was found before a mark replying with it ran, else found as it is sent."""
+        if placed is None:
+            placed = await self.placed(comment.on)
         if isinstance(placed, str):
             return Outcome(reason=placed)
         quote = comment.on

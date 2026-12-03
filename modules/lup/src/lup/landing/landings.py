@@ -46,6 +46,7 @@ from lup.gate.checking import Run, digested, keyed, last, layers, passed
 from lup.gate.findings import Finding
 from lup.gate.layout import GateLayout
 from lup.gate.settings import GateSettings
+from lup.inbox.inbox import first_line
 from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
 from lup.inbox.said import FrictionSaid, Posting, Settling, Spoken
@@ -91,6 +92,10 @@ class Wanted(Model):
 
     agent: Agent
     why: str
+    item: int | None = None
+    """The number of the item asking, in the agent's conversation, which the
+    operator's Space d on accepts the branch; none for an ask kept before
+    asking posted one."""
 
 
 class Deferred(Model):
@@ -776,9 +781,10 @@ class Landings(
 
     @lup.service
     async def wants(self, wanting: Wanting, by: Codebase) -> str:
-        """Ask the operator to accept a branch on trial, saying why: it shows on the branch's line.
+        """Ask the operator to accept a branch on trial, saying why: an item of its own in the agent's conversation, opening on the branch's review, whose Space d accepts it, and the ask on the branch's line in what's on trial.
 
-        Raise `RefusedError` where the branch isn't on trial.
+        The agent asking again answers their ask before, the later one in its
+        place. Raise `RefusedError` where the branch isn't on trial.
         """
         project = by.repository
         async with self.lock(project):
@@ -787,16 +793,38 @@ class Landings(
             if not landed.on_trial():
                 message = f"{wanting.branch} isn't on trial: it waits on the operator's review"
                 raise RefusedError(message, about=[wanting.branch])
+            posted = await Inboxes.post(
+                Posting.of(
+                    WantsMerge,
+                    Merging(branch=wanting.branch, integration=trial.integration),
+                    by=wanting.agent,
+                    repository=project,
+                    text=(
+                        f"Asks to merge `{wanting.branch}` into "
+                        f"{trial.integration}: {wanting.why}"
+                    ),
+                )
+            )
+            before = [each for each in landed.wanted if each.agent == wanting.agent]
+            for each in before:
+                await self.answered_want(
+                    project, landed, each, f"asked again, @{posted.number}"
+                )
             asked = landed.model_copy(
                 update={
                     "wanted": [
-                        *landed.wanted,
-                        Wanted(agent=wanting.agent, why=wanting.why),
+                        *(each for each in landed.wanted if each not in before),
+                        Wanted(
+                            agent=wanting.agent, why=wanting.why, item=posted.number
+                        ),
                     ]
                 }
             )
             self.keep(project, trial.with_landing(asked))
-            return f"asked to accept {wanting.branch}"
+            return (
+                f"asked to merge {wanting.branch}, @{posted.number}: you're told "
+                f"once it's on {trial.integration}"
+            )
 
     @lup.command(verb="done", says="put it on trial")
     async def yes(self, reviewing: Reviewing, by: Operator) -> OnTrial:
@@ -868,6 +896,7 @@ class Landings(
             await self.settled(
                 naming.repository, landed, done, item_laid(naming.repository, dropped)
             )
+            await self.settled_wants(naming.repository, landed, done)
             return done
 
     @lup.command(verb="done", says="accept it onto the integration branch")
@@ -912,6 +941,8 @@ class Landings(
             if landed.queued is None:
                 queued = landed.model_copy(update={"queued": stamp, "refused": None})
                 self.keep(project, trial.with_landing(queued))
+                waits = Queued(branch=accepting.branch, ahead=ahead)
+                await self.settled_wants(project, landed, waits)
             if not accepting.wait:
                 self.queue(project)
                 return Queued(branch=accepting.branch, ahead=ahead)
@@ -1150,6 +1181,7 @@ class Landings(
                     **dict(effect),
                 )
                 await self.settled(project, landed, done, item_laid(project, accepted))
+                await self.settled_wants(project, landed, done)
                 return done
 
     async def refused(
@@ -1184,6 +1216,9 @@ class Landings(
                 f"{trial.integration}: {why}"
             )
             await self.settled(project, landed, said, item_laid(project, left))
+            await self.settled_wants(
+                project, landed, f"{branch} isn't on {trial.integration} yet: {why}"
+            )
 
     async def settled(
         self, project: str, landed: Landed, said: Done | str, laid: Laid
@@ -1193,6 +1228,33 @@ class Landings(
             text = said if isinstance(said, str) else said.shown().text()
             await Inboxes.settle(
                 Settling(repository=project, item=landed.item, text=text, laid=laid)
+            )
+
+    async def settled_wants(
+        self, project: str, landed: Landed, said: Done | str
+    ) -> None:
+        """Tell each agent who asked for `landed` to be accepted what came of it, `said`, answering their ask so it waits no more."""
+        for each in landed.wanted:
+            await self.answered_want(project, landed, each, said)
+
+    async def answered_want(
+        self, project: str, landed: Landed, wanted: Wanted, said: Done | str
+    ) -> None:
+        """Tell the agent who asked for `landed` to be accepted, as `wanted` says, what came of it, `said`, answering their ask, laid out from then on offering nothing; nothing where their ask has no item."""
+        if wanted.item is not None:
+            text = said if isinstance(said, str) else said.shown().text()
+            naming = Naming(repository=project, branch=landed.branch)
+            await Inboxes.settle(
+                Settling(
+                    repository=project,
+                    item=wanted.item,
+                    text=text,
+                    laid=Laid(
+                        fold="landing",
+                        summary=f"{landed.branch}: {first_line(text)}",
+                        opens=Viewing.of(Landings.review, naming, module=Landing.name),
+                    ),
+                )
             )
 
     async def held(
@@ -1775,6 +1837,36 @@ class WaitsOnReview(Item):
         )
 
 
+class Merging(Model):
+    """What an agent's ask to accept a branch says of it beyond its words: the branch, and the integration branch it's to be merged into."""
+
+    branch: str
+    integration: str
+
+
+class WantsMerge(Item):
+    """An agent asking the operator to accept a branch on trial, in their conversation: opening on its review, and offering to accept it, which Space d, or `lup done`, does, clearing it."""
+
+    kind: str = "landing:wants-merge"
+    branch: str
+    integration: str
+
+    def waits(self) -> bool:
+        """Say it waits on the operator, until what came of the branch answers it."""
+        return True
+
+    def laid(self) -> Laid:
+        """Return the branch's review under a fold of the landing kind, offering to accept it."""
+        naming = Naming(repository=self.repository, branch=self.branch)
+        accepting = Accepting(repository=self.repository, branch=self.branch)
+        return Laid(
+            fold="landing",
+            summary=f"{self.branch}: asks to merge it into {self.integration}",
+            opens=Viewing.of(Landings.review, naming, module="landing"),
+            offers=[Offer.of(Landings.accept, accepting, module="landing")],
+        )
+
+
 def standing(landed: Landed, *, left_out: bool = False) -> str:
     """Say how a landing stands, as its line in what's on trial and its item's fold say it: waiting on the operator's review or to be accepted, left out of what runs, on trial and running or not, accepted, taken off trial, or declined."""
     match landed.ended:
@@ -1798,7 +1890,7 @@ def standing(landed: Landed, *, left_out: bool = False) -> str:
 
 
 def offered(project: str, landed: Landed) -> list[Offer]:
-    """Return what can be done with a landing as it stands, one action under each verb, as its line in what's on trial and its item offer it: Space d, or `lup done`, says yes to what waits on the operator's review and accepts once nothing does, as accepting is refused till then; a toggle once it's been on trial; and taking it off trial, or declining it. Nothing once it's ended."""
+    """Return what can be done with a landing as it stands, one action under each verb, as its line in what's on trial offers it: Space d says yes to what waits on the operator's review and accepts once nothing does, as accepting is refused till then; a toggle once it's been on trial; and taking it off trial, or declining it. Nothing once it's ended."""
     if landed.ended is not None:
         return []
     naming = Naming(repository=project, branch=landed.branch)
@@ -1817,13 +1909,12 @@ def offered(project: str, landed: Landed) -> list[Offer]:
 
 
 def item_laid(project: str, landed: Landed) -> Laid:
-    """Return how a landing's item is laid out as the landing stands: a fold of the landing kind saying its branch, its tip and how it stands, opening on its review, offering what can be done with it next (`offered`)."""
+    """Return how a landing's item is laid out once what came of it settled it: a fold of the landing kind saying its branch, its tip and how it stands, opening on its review, offering nothing, as the landing lives in what's on trial from then on, which offers what can be done with it (`offered`)."""
     naming = Naming(repository=project, branch=landed.branch)
     return Laid(
         fold="landing",
         summary=f"{landed.branch} at {landed.tip}: {standing(landed)}",
         opens=Viewing.of(Landings.review, naming, module=Landing.name),
-        offers=offered(project, landed),
     )
 
 

@@ -480,7 +480,7 @@ class Inboxes(Part):
 
     @lup.service
     async def settle(self, given: Settling, by: Machine | Codebase) -> None:
-        """Say what came of an item of a module's own kind, for the operator's act: told to whoever wrote it, at their next call, and answering it, so it waits no more; laid out from then on as it says, where it says.
+        """Say what came of an item of a module's own kind, for the operator's act or for what came after it: told to whoever wrote it, at their next call, answering it, so it waits no more, and clearing it, so the operator's Space d on it clears it unless what it runs refuses; laid out from then on as it says, where it says.
 
         Raise `RefusedError` where the item isn't one of a module's own kind,
         where it lays it out opening another module's view or offering another

@@ -93,6 +93,8 @@ class Landers(Part, project=True, calls=[Landings]):
 
         A branch on trial runs in the operator's lup but isn't on the
         integration branch until they accept it, so a branch you start doesn't
-        hold it. Saying why you need it shows on its line in what's on trial.
+        hold it. Your ask reaches them as an item, saying why you need it,
+        whose yes accepts it; you're told as it's queued, and again once it's
+        on the integration branch, or why not.
         """
         return await Landings.wants(Wanting(agent=by, branch=said.branch, why=said.why))

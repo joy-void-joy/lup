@@ -1183,6 +1183,24 @@ class InboxPromises(Part):
         )
 
     @lup.invariant
+    def a_cleared_item_never_waits(self, step: Step[Everywhere]) -> bool:
+        """An item cleared waits on the operator no more: Space d, or `lup done`, on it ends its wait, whatever it is."""
+        return all(
+            each not in inbox.waiting
+            for inbox in step.after.inboxes
+            for each in inbox.cleared
+        )
+
+    @lup.invariant
+    def a_settled_item_is_cleared(self, step: Step[Everywhere]) -> bool:
+        """An item of a module's own kind that what came of it answered is cleared: the module's command Space d runs on it, a yes or an accept, clears it where it doesn't refuse."""
+        return all(
+            each in inbox.cleared
+            for inbox in step.after.inboxes
+            for each in inbox.settled
+        )
+
+    @lup.invariant
     def clearing_is_the_operators(self, step: Step[Everywhere]) -> bool:
         """A concern is cleared by the operator's act alone, never by anything an agent says or does."""
         return isinstance(step.by(), Operator) or all(
@@ -1557,7 +1575,7 @@ class InboxPromises(Part):
     async def a_modules_own_item_waits_until_the_module_settles_it(
         self, by: Testing
     ) -> None:
-        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, in a fold of its own module's kind under the inbox's view, until the module settles it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
+        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, in a fold of its own module's kind under the inbox's view, until the module settles it, which clears it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
         started = await by.started(reviewing())
         agent = by.any(Agent)
         kind = by.any(Declaring).kind
@@ -1596,8 +1614,10 @@ class InboxPromises(Part):
         new = (await inboxed(started)).new
         settled = Settling(repository="harness", item=number, text="accepted")
         assert isinstance(await started.serve("settle", settled, HERE), Accepted)
-        assert number not in (await inboxed(started)).waiting
-        assert (await inboxed(started)).new == new
+        after = await inboxed(started)
+        assert number not in after.waiting
+        assert number in after.cleared
+        assert after.new == [each for each in new if each != number]
         assert itself or any(
             each.text == "accepted" for each in (await told(started, agent)).items
         )

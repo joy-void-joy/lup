@@ -423,6 +423,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
             and operator.key in each.to
             and not self.is_cleared(each)
             and not self.answered_by(each)
+            and not self.is_cleared(each)
             and not any(
                 isinstance(edge, Withdrawn)
                 for edge in self.database.drawn_to(each.key, Edge)
@@ -1142,7 +1143,14 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return kept
 
     def settled(self, item: Item, text: str, laid: Laid | None = None) -> Outcome:
-        """Keep what came of `item` for the operator's act, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it, and laying it out as `laid` says from then on, where it says (`laid`)."""
+        """Keep what came of `item`, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it, clearing it, and laying it out as `laid` says from then on, where it says (`laid`).
+
+        A settled item is done with, whatever settled it: the operator's act
+        on it, which their Space d or `lup done` runs, so the key clears the
+        item it's on unless what it runs refuses; or what came after it, a
+        branch landed again, a later commit asking for approval, which leaves
+        nothing for the operator to do on it either.
+        """
         outcome = self.database.kept(
             Outcome(
                 repository=self.repository,
@@ -1154,6 +1162,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
             )
         )
         self.edge(Answers, item, outcome, None)
+        self.edge(Cleared, item, None, None, newest=item.key)
         return outcome
 
     def laid(self, item: Item) -> Laid | None:
@@ -1274,7 +1283,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def waits_on_operator(self) -> list[Item | Concern]:
-        """Return what waits on the operator, oldest first: each item for them whose kind waits, answered by nobody it was for and not withdrawn; then each concern an agent says is done, not cleared or declined since.
+        """Return what waits on the operator, oldest first: each item for them whose kind waits, answered by nobody it was for, not cleared and not withdrawn; then each concern an agent says is done, not cleared or declined since.
 
         Worked out once while the store takes no write, and afresh after one:
 
@@ -1305,6 +1314,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
             if operator.key in each.to
             and each.waits()
             and not self.answered_by(each)
+            and not self.is_cleared(each)
             and not any(
                 isinstance(edge, Withdrawn)
                 for edge in self.database.drawn_to(each.key, Edge)
@@ -1602,7 +1612,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
 
     def inboxed(self) -> Inboxed:
-        """Read the repository's inbox as data: where each concern stands, what waits on the operator, what's new to them, what's been told, and the operator's comments."""
+        """Read the repository's inbox as data: where each concern stands, what waits on the operator, what's new to them, what's cleared and settled, what's been told, and the operator's comments."""
         with self.database.together():
             concerns = [
                 Placed(
@@ -1642,6 +1652,12 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 concerns=concerns,
                 waiting=[each.number or 0 for each in self.waits_on_operator()],
                 new=[each.number or 0 for each in self.new_to_operator()],
+                cleared=[each.number or 0 for each in items if self.is_cleared(each)],
+                settled=[
+                    each.number or 0
+                    for each in items
+                    if any(isinstance(one, Outcome) for one in self.answered_by(each))
+                ],
                 told=told,
                 comments=[
                     Comments(
