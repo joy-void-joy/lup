@@ -55,6 +55,7 @@ from lup.core.shell.promises import PagesPromises, ShellPromises
 from lup.core.store.part import Store
 from lup.core.store.promises import StorePromises
 from lup.core.testing.promises import TestingPromises
+from lup.core.told.bearings import Bearings
 from lup.core.told.promises import GuidancePromises
 from lup.inbox.module import Inbox
 
@@ -88,6 +89,7 @@ class Core(Module):
         StorePromises,
         ProgramsPromises,
         GitPromises,
+        Bearings,
         GuidancePromises,
         CommandLinePromises,
         Setup,

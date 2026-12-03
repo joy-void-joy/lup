@@ -6,6 +6,7 @@ from lup.core.declaration.grammar import Named
 from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.github.forge import Forge
+from lup.github.guidance import Guide
 from lup.github.promises import GitHubPromises
 
 type Action = Literal[
@@ -48,7 +49,7 @@ class GitHub(Module):
     actions: Actions = Actions.all()
     """What an agent may do on GitHub: every action lup carries out, so an
     action a later release adds is allowed unless a project drops it."""
-    parts: Parts = Parts.of(Forge, GitHubPromises)
+    parts: Parts = Parts.of(Forge, Guide, GitHubPromises)
 
     def allowed(self) -> list[str]:
         """Return the actions an agent may take on GitHub, as the declaration resolves them."""
