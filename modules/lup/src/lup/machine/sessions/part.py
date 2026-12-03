@@ -61,7 +61,14 @@ from lup.core.types import Model
 from lup.inbox.part import Inboxes
 from lup.inbox.said import Ended, Ending, Finishing, Untelling
 from lup.inbox.said import Naming as Named2
-from lup.machine.carrying import Carrying, Hearing, Leaving, Naming, SessionRoom
+from lup.machine.carrying import (
+    Carrying,
+    Hearing,
+    Leaving,
+    Naming,
+    SessionRoom,
+    Visiting,
+)
 from lup.machine.containers import Bind, Named
 from lup.machine.projects import Locating, Projects, Telling
 from lup.machine.rooms.caches import CacheEmptied
@@ -683,7 +690,11 @@ class Sessions(
     async def opened(self, session: Session, begin: Begin) -> Run:
         """Start a session's holder, then its room, which connects its runtime to the holder, and keep it running.
 
-        Raise `RefusedError` where either doesn't start.
+        The room is told its project's guidance, then each tool its agent may
+        call that no section names, by its name and summary, from what its
+        tool server will offer it, the machine's own tools among them, which
+        no module of the project serves (`Guidance.offering`). Raise
+        `RefusedError` where either doesn't start.
         """
         agent = Agent.of(session.session)
         located = await Projects.located(Locating(repository=session.repository))
@@ -723,6 +734,8 @@ class Sessions(
                 directory=sockets,
             )
         )
+        offered = await Carrying.offered(Visiting(directory=sockets))
+        told = guidance.offering(offered.plan.tools_for(type(offered.by).__name__))
         roomed = await Rooms.readied(
             RoomFor(
                 repository=session.repository,
@@ -733,7 +746,7 @@ class Sessions(
                     update={"model": session.model, "effort": session.effort}
                 ),
                 worktree=session.worktree,
-                guidance=guidance.text(),
+                guidance=told.text(),
                 account=session.account,
                 packages=located.opened.plan.roomed(),
                 secret_files=located.opened.plan.secret_files,

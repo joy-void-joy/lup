@@ -127,6 +127,46 @@ class Holding(Module):
     parts: Parts = Parts.of(HoldingPart)
 
 
+class Hail(Model):
+    """Who to hail."""
+
+    whom: str = "operator"
+
+
+class HailingPart(Part):
+    """A tool sessions on the project side are offered."""
+
+    @lup.tool
+    async def hail(self, said: Hail, by: Agent) -> str:
+        """Hail someone."""
+        del by
+        return f"Hailed {said.whom}."
+
+
+class Hailing(Module):
+    """A tool for sessions on the project side alone."""
+
+    name = "hailing"
+    parts: Parts = Parts.of(HailingPart)
+
+
+class NamingPart(Part):
+    """A section naming another module's tool."""
+
+    @lup.guidance
+    async def naming(self) -> Template:
+        """Say which tool hails."""
+        return t"## Hailing\n\n`{HailingPart.hail}` hails someone."
+
+
+class Naming(Module):
+    """A section naming the project side's tool, on both sides."""
+
+    name = "naming"
+    side: ClassVar[Side] = "both"
+    parts: Parts = Parts.of(NamingPart)
+
+
 def declared(*modules: Module) -> Project:
     """Return a project of lup's default modules and `modules`."""
     return Project(modules=Modules.default().add(*modules))
@@ -306,6 +346,40 @@ class GuidancePromises(Part):
         assert named[0] == largest[0][1] or largest[0][0] == largest[1][0]
 
     @lup.scenario
+    async def a_section_names_only_tools_its_session_is_offered(
+        self, by: Testing
+    ) -> None:
+        """A section names a tool by its method, told as the tool's name and kept among the tools it names; where its session's room doesn't offer that tool, the guidance fails, naming the section's module, rather than send a session looking for a tool that isn't there."""
+        agent = by.any(Agent)
+        started = await by.started(declared(Hailing(), Naming()))
+        told = await started.guidance(agent, "project")
+        [naming] = [each for each in told.sections if each.module == Naming.name]
+        assert naming.tools == ["hail"]
+        assert "`hail`" in naming.text
+        with raises(GuidanceError) as failed:
+            await started.guidance(agent, "dev")
+        assert Naming.name in failed.raised().about
+
+    @lup.scenario
+    async def every_tool_of_lups_own_is_named_where_its_offered(
+        self, by: Testing
+    ) -> None:
+        """Every tool lup's own modules offer an agent is named in what a session of each room offering it is told, so no session has to guess that a tool it's offered exists: a runtime defers lup's tools behind its tool search, which finds a tool by its name."""
+        started = await by.started(Project(modules=Modules.all()))
+        agent = by.any(Agent)
+        for room in started.plan.rooms:
+            told = await started.guidance(agent, room.name)
+            named = [tool for each in told.sections for tool in each.tools]
+            offered = [
+                way.name
+                for part in started.plan.parts
+                if part.module in room.modules
+                for way in part.doorways
+                if way.door == "tool" and Agent.__name__ in way.parties
+            ]
+            assert [each for each in offered if each not in named] == []
+
+    @lup.scenario
     async def lups_own_modules_render_and_leave_a_project_room(
         self, by: Testing
     ) -> None:
@@ -333,7 +407,7 @@ class GuidancePromises(Part):
     async def a_projects_guidance_renders_and_leaves_the_operator_room(
         self, by: Testing
     ) -> None:
-        """Every section the project's modules serve, lup's and its own, renders for any session, and what each of its rooms tells a session leaves room under the smallest runtime's ceiling for the operator's own section and what a session's start adds: checked at every project's gate, so a project adding a long section learns there."""
+        """Every section the project's modules serve, lup's and its own, renders for any session, naming only tools its room offers, and what each of its rooms tells a session leaves room under the smallest runtime's ceiling for the operator's own section and what a session's start adds: checked at every project's gate, so a project adding a long section learns there."""
         started = await by.started(by.project())
         agent = by.any(Agent)
         await started.guidance(agent)

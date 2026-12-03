@@ -6,6 +6,7 @@ from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import FoldKind, Folds, Tone, Tones
 from lup.core.store.records import Recorded
+from lup.inbox.guidance import Guide
 from lup.inbox.part import Inboxes, Speaking
 from lup.inbox.promises import InboxPromises
 from lup.inbox.records import EDGES, NODES
@@ -23,7 +24,7 @@ class Inbox(Module):
     name = "inbox"
     side: ClassVar[Side] = "both"
     """Every session reaches the operator through it, on either side."""
-    parts: Parts = Parts.of(Inboxes, Speaking, InboxPromises)
+    parts: Parts = Parts.of(Inboxes, Speaking, Guide, InboxPromises)
     folds: Folds = Folds.of(
         FoldKind(
             name="concern",

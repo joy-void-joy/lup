@@ -6,6 +6,7 @@ from typing import ClassVar, Literal, get_args
 from lup.core.declaration.grammar import Named
 from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
+from lup.remote.guidance import Guide
 from lup.remote.promises import RemotePromises
 from lup.remote.remotes import Remotes
 
@@ -67,7 +68,7 @@ class Remote(Module):
     operator's. The integration branch and the release branch a project lands
     on (`Landing`) are held too, the first moving only by the operator's
     accept, the second only by their merge."""
-    parts: Parts = Parts.of(Remotes, RemotePromises)
+    parts: Parts = Parts.of(Remotes, Guide, RemotePromises)
 
     def allowed(self) -> list[str]:
         """Return the actions a room may ask of a remote, as the declaration resolves them."""

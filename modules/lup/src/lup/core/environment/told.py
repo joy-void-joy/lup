@@ -5,7 +5,11 @@ where it takes `by`. It's filled from its module's settings, so it calls no
 service, and a section on a part holding something is refused: that part runs
 apart from the project's code, from approved code, and what it holds has no
 business in what every session is told. A template's values are written in its
-text as an f-string writes them (`README.md` in `lup/core/told/`, *Rendering*).
+text as an f-string writes them, but a tool's method, read through its class
+(`{Speaking.ask}`), which is written as the tool's name, and which the session
+has to be offered: a section naming a tool its room's modules don't serve is
+refused, so what a session is told never sends it looking for a tool that isn't
+there (`README.md` in `lup/core/told/`, *Rendering*).
 """
 
 from string.templatelib import Interpolation, Template
@@ -13,6 +17,9 @@ from typing import TYPE_CHECKING
 lazy from pathlib import Path
 
 from lup.core.declaration.errors import ProjectError
+from lup.core.declaration.grammar import listed
+from lup.core.doors.door import Method
+from lup.core.doors.tool import ToolDoor
 from lup.core.environment.declaration import load, resolve
 from lup.core.running.plan import DEV, Plan
 from lup.core.told.door import GuidanceDoor
@@ -57,29 +64,33 @@ async def rendered(
 
     A section for other sessions than `by` (its `by` naming a party `by` isn't
     one of), or rendering to nothing, is left out. Raise `GuidanceError`,
-    naming its module, where a section can't be rendered here, or fails as it's
-    rendered (`section`).
+    naming its module, where a section can't be rendered here, fails as it's
+    rendered, or names a tool those modules don't serve (`section`).
     """
+    offered = [
+        entry.name
+        for entry in running.doors.through(ToolDoor)
+        if modules is None or entry.serves.module.name in modules
+    ]
     told = [
-        Section(
-            module=entry.serves.module.name,
-            method=entry.method.taken.qualified,
-            text=text,
-        )
+        said
         for entry in running.doors.through(GuidanceDoor)
         if (modules is None or entry.serves.module.name in modules)
         and entry.method.admits(by)
-        and (text := (await section(running, entry, by)).strip())
+        and (said := await section(running, entry, by, offered)) is not None
     ]
     return Guidance(sections=told)
 
 
-async def section(running: Running, entry: Entry, by: Agent) -> str:
-    """Render the section behind `entry` for the session `by`, on its part as `running` made it, as Markdown.
+async def section(
+    running: Running, entry: Entry, by: Agent, offered: list[str]
+) -> Section | None:
+    """Render the section behind `entry` for the session `by`, on its part as `running` made it, with the tools it names; none where it says nothing.
 
     Raise `GuidanceError`, naming its module, where its part holds something
-    and so runs apart, where its part isn't made here, or where it raises or
-    answers other than a template or words.
+    and so runs apart, where its part isn't made here, where it raises or
+    answers other than a template or words, or where it names a tool not
+    among `offered`, the tools of the session's room.
     """
     module = entry.serves.module.name
     named = f"the section `{entry.method.taken.qualified}` of `{module}`"
@@ -111,7 +122,21 @@ async def section(running: Running, entry: Entry, by: Agent) -> str:
             'template (`t"…"`) or words'
         )
         raise GuidanceError(message, about=[module])
-    return written(told)
+    text = written(told).strip()
+    if not text:
+        return None
+    tools = tools_in(told)
+    unoffered = [each for each in tools if each not in offered]
+    if unoffered:
+        message = (
+            f"{named} names {listed(unoffered)}, which no module of the "
+            "session's room serves: a section names the tools its session is "
+            "offered alone"
+        )
+        raise GuidanceError(message, about=[module])
+    return Section(
+        module=module, method=entry.method.taken.qualified, text=text, tools=tools
+    )
 
 
 def written(told: str | Template) -> str:
@@ -126,9 +151,36 @@ def written(told: str | Template) -> str:
     return "".join(part if isinstance(part, str) else formatted(part) for part in told)
 
 
+def tools_in(told: str | Template) -> list[str]:
+    """Return the tools a section names, each once, in the order it names them: each of its template's values that's a tool's method (`tool_named`).
+
+    >>> tools_in("Call `ask`."), tools_in(t"{3} steps")
+    ([], [])
+    """
+    if isinstance(told, str):
+        return []
+    named = [tool_named(each) for each in told.interpolations]
+    return list(dict.fromkeys(each for each in named if each is not None))
+
+
+def tool_named[V](value: Interpolation[V]) -> str | None:
+    """Return the name of the tool one of a template's values is, a tool's method read through its class (`Speaking.ask`); none where it's something else.
+
+    >>> [tool_named(each) for each in t"{'ask'}".interpolations]
+    [None]
+    """
+    held = value.value
+    if isinstance(held, Method) and isinstance(held.door, ToolDoor):
+        return held.taken.name
+    return None
+
+
 # lup: defer(issue=5, why="a typed value each runtime spells its own way, such as a skill, is spelled here by the runtimes' adapter for the session's runtime, and the gate renders once per runtime, once sessions are started on one")
 def formatted[V](value: Interpolation[V]) -> str:
-    """Return one of a template's values as an f-string writes it: converted as it says (`!r`, `!s`, `!a`), then formatted to its spec."""
+    """Return one of a template's values as an f-string writes it: converted as it says (`!r`, `!s`, `!a`), then formatted to its spec; a tool's method as the tool's name, as a session's tool search finds it on every runtime lup holds."""
+    tool = tool_named(value)
+    if tool is not None:
+        return format(tool, value.format_spec)
     match value.conversion:
         case "r":
             shown = repr(value.value)

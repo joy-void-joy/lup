@@ -8,6 +8,7 @@ from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import FoldKind, Folds
 from lup.core.store.records import Recorded
 from lup.gate.module import Gate
+from lup.landing.guidance import Guide
 from lup.landing.landers import Landers
 from lup.landing.landings import Landings, WaitsOnReview
 from lup.landing.promises import LandingPromises
@@ -55,4 +56,4 @@ class Landing(Module):
     """A landing in what's on trial, its review under it."""
     kinds: Recorded = Recorded.of(WaitsOnReview)
     """A landing's item, waiting on the operator in the agent's conversation."""
-    parts: Parts = Parts.of(Landings, Landers, LandingPromises)
+    parts: Parts = Parts.of(Landings, Landers, Guide, LandingPromises)

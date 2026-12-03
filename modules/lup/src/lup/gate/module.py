@@ -6,6 +6,7 @@ from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import Verb, Verbs
 from lup.gate.checking import Gating
+from lup.gate.guidance import Guide
 from lup.gate.promises import GatePromises
 from lup.gate.steps import Step, Steps
 
@@ -45,4 +46,4 @@ class Gate(Module):
     (`format`), its promises and docstring examples (`promises`), its import
     contracts (`imports`), and what loading its declaration imports
     (`declaration`)."""
-    parts: Parts = Parts.of(Gating, GatePromises)
+    parts: Parts = Parts.of(Gating, Guide, GatePromises)

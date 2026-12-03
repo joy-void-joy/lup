@@ -245,6 +245,24 @@ class Plan(Model):
         ]
         return [each for each in self.tools if each.name in mine]
 
+    def tools_for(self, party: str) -> list[ToolSpec]:
+        """Return what a session is told of each tool a party of the class named `party` may call: those whose doorway names it, as the command line offers them.
+
+        >>> spec = ToolSpec(name="ask", description="Ask.", input_schema={})
+        >>> way = Doorway(door="tool", name="ask", parties=["Agent"])
+        >>> part = PartPlan(module="m", part="P", holds=Holds(), doorways=[way])
+        >>> plan = Plan(parts=[part], tools=[spec])
+        >>> [each.name for each in plan.tools_for("Agent")], plan.tools_for("Operator")
+        (['ask'], [])
+        """
+        theirs = [
+            way.name
+            for each in self.parts
+            for way in each.doorways
+            if way.door == "tool" and party in way.parties
+        ]
+        return [each for each in self.tools if each.name in theirs]
+
     def reaches(self, room: str, part: PartPlan, door: str) -> bool:
         """Say whether a session in the room called `room` reaches a method behind `door` on `part`: a tool of a module the room doesn't hold is never offered there, nor called from there, and a room the plan doesn't name reaches no tool; any other door is its `by`'s to limit.
 

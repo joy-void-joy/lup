@@ -162,6 +162,9 @@ runtime-evaluated-decorators = [
 # A module's promises assert what they promise, as a test does (`S101`), and are
 # read as part of the module (`lup/core/testing/README.md`).
 "modules/*/src/**/promises.py" = ["S101"]
+# lup's own declaration holds the promises of its own modules, as a module's
+# `promises.py` does.
+"lup_declaration.py" = ["S101"]
 
 [tool.ruff.lint.pydocstyle]
 # A promise's docstring is what it promises, a statement rather than a command
