@@ -46,7 +46,7 @@ from lup.core.doors.events import (
     TurnStarted,
 )
 from lup.core.doors.parties import Agent
-from lup.core.runtimes.claude_records import ClaudeRecords
+from lup.core.runtimes.claude_records import ClaudeRecords, ClaudeResuming
 from lup.core.runtimes.runtime import (
     Answer,
     Begin,
@@ -67,7 +67,7 @@ from lup.core.runtimes.runtime import (
     Stamp,
 )
 from lup.core.types import Model
-lazy from lup.core.runtimes.records import Records
+lazy from lup.core.runtimes.records import Records, Resuming
 
 NAME = "claude"
 """lup's name for Claude Code, which its sessions, a profile's defaults and an
@@ -560,3 +560,4 @@ class ClaudeCode(Runtime):
     holder: Holder = Field(default_factory=ClaudeHolder)
     channel: Channel = Field(default_factory=ClaudeChannel)
     records: Records = Field(default_factory=ClaudeRecords)
+    resuming: Resuming = Field(default_factory=ClaudeResuming)

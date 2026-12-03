@@ -53,6 +53,7 @@ from lup.core.runtimes.records import (
     Reading,
     Record,
     Records,
+    Resuming,
     Returned,
     Said,
     Speaker,
@@ -213,26 +214,6 @@ class CodexRecords(Records):
     @override
     def beside(self, record: Record) -> list[Path]:
         return []
-
-    @override
-    def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
-        # Codex resumes a thread by its id alone (`thread/resume`, 0.162.0,
-        # measured 2026-11-06 to 08; the second lup's `docs/field-notes.md`, *A
-        # session held with no terminal*), its rollout named for it wherever it
-        # ran, `rollout-<time>-<id>.jsonl` (the rollouts lup keeps, 0.128.0 to
-        # 0.169.0, 2026-11-20).
-        del worktree
-        sessions = home / "sessions"
-        if not plain(known_as) or not sessions.is_dir():
-            return None
-        return next(
-            (
-                each
-                for each in sorted(sessions.glob("*/*/*/rollout-*.jsonl"))
-                if each.name.endswith(f"-{known_as}.jsonl") and lies(each, home)
-            ),
-            None,
-        )
 
     @override
     def found(self, home: Path, under: list[Path] | None = None) -> list[Record]:
@@ -542,3 +523,27 @@ class CodexRecords(Records):
                 )
             case _:
                 return
+
+
+class CodexResuming(Resuming):
+    """Where Codex finds the record of a thread it goes on with: by its id, wherever it ran."""
+
+    @override
+    def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
+        # Codex resumes a thread by its id alone (`thread/resume`, 0.162.0,
+        # measured 2026-11-06 to 08; the second lup's `docs/field-notes.md`, *A
+        # session held with no terminal*), its rollout named for it wherever it
+        # ran, `rollout-<time>-<id>.jsonl` (the rollouts lup keeps, 0.128.0 to
+        # 0.169.0, 2026-11-20).
+        del worktree
+        sessions = home / "sessions"
+        if not plain(known_as) or not sessions.is_dir():
+            return None
+        return next(
+            (
+                each
+                for each in sorted(sessions.glob("*/*/*/rollout-*.jsonl"))
+                if each.name.endswith(f"-{known_as}.jsonl") and lies(each, home)
+            ),
+            None,
+        )
