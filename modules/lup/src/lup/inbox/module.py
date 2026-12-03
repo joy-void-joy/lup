@@ -1,6 +1,8 @@
 """`Inbox`: the module of parties, concerns and piles, and what's said between them, which the core requires."""
 
-from lup.core.declaration.module import Module
+from typing import ClassVar
+
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import FoldKind, Folds, Tone, Tones
 from lup.core.store.records import Recorded
@@ -19,6 +21,8 @@ class Inbox(Module):
     """
 
     name = "inbox"
+    side: ClassVar[Side] = "both"
+    """Every session reaches the operator through it, on either side."""
     parts: Parts = Parts.of(Inboxes, Speaking, InboxPromises)
     folds: Folds = Folds.of(
         FoldKind(

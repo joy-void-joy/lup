@@ -13,7 +13,7 @@ from lup.core.testing import Refused, Testing
 class LifecyclePromises(Part):
     """What the operator and an agent can count on of the machine's lifecycle on the command line."""
 
-    @lup.promise
+    @lup.scenario
     async def the_lifecycle_is_the_operators_alone(self, by: Testing) -> None:
         """The operator's help lists `start`, `restart` and `status` at `lup`'s top level, beside the `stop` verb; an agent's lists none of them, since they act on the operator's machine."""
         started = await by.started(Project(modules=Modules.default()))
@@ -25,7 +25,7 @@ class LifecyclePromises(Part):
         assert "stop" in theirs.listed
         assert all(each not in agents.listed for each in ["start", "restart", "status"])
 
-    @lup.promise
+    @lup.scenario
     async def the_lifecycle_is_answered_where_its_typed(self, by: Testing) -> None:
         """A lifecycle command reaching the core's part, anywhere but `lup` where it's typed, is refused, naming it: nothing starts or stops a machine from a container."""
         started = await by.started(Project(modules=Modules.default()))

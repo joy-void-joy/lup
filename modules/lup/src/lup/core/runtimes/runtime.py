@@ -8,7 +8,7 @@ answered; how a session held over its input and output is spoken to
 (`Holder`); where its newest CLI is fetched from (`Channel`); and how its
 records of each conversation are read (`Records`). Each runtime
 is an entry of the `Runtimes` selection `Core` holds, so a project drops or
-replaces one as it would any entry (`README.md` here).
+replaces one as it would any entry.
 """
 
 from abc import ABC, abstractmethod

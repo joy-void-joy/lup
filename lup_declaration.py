@@ -6,7 +6,9 @@ in `pyproject.toml`'s pytest settings).
 
 # lup: defer(issue=13, why="named apart from `lup_project.py`, which the second lup, judging this repository's sessions until this lup runs its own, reads as its own declaration and would refuse")
 
-from lup import Gate, Module, Modules, Project, Step, Steps
+from typing import ClassVar
+
+from lup import Gate, Module, Modules, Package, Packages, Project, Side, Step, Steps
 from lup.code_rules import CodeRules
 from lup.machine.module import Hosting
 
@@ -23,6 +25,8 @@ class Page(Module):
     """
 
     name = "page"
+    side: ClassVar[Side] = "dev"
+    """Building the dashboard's page is work on lup's code."""
     steps: Steps = Steps.of(
         Step(
             name="page",
@@ -37,6 +41,16 @@ class Page(Module):
             together=True,
         )
     )
+    packages: Packages = Packages.of(
+        Package(
+            name="nodejs", why="runs the page's type check, its promises and its build"
+        ),
+        Package(
+            name="pnpm",
+            why="installs the page's packages from its lockfile, and runs its gate",
+        ),
+    )
+    """What a room needs to run the page's step."""
 
 
 project = Project(

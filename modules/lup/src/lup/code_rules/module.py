@@ -1,4 +1,4 @@
-"""`CodeRules`, the module: which of lup's rules a project runs, where they don't read, the gate's `rules` step, and the commands checking a worktree's files (`README.md` here)."""
+"""`CodeRules`, the module: which of lup's rules a project runs, where they don't read, the gate's `rules` step, and the commands checking a worktree's files."""
 
 import asyncio
 import hashlib
@@ -17,6 +17,7 @@ from lup import (
     Blocks,
     CallFinished,
     CallStarting,
+    Declared,
     Done,
     Line,
     Markdown,
@@ -24,10 +25,13 @@ from lup import (
     Module,
     Named,
     Operator,
+    Package,
+    Packages,
     Part,
     Parts,
     Program,
     RefusedError,
+    Side,
     Span,
     Step,
     Steps,
@@ -45,14 +49,11 @@ from lup.code_rules.ruff import ruff_findings
 from lup.code_rules.telling import Conversation, Ended, Outcome, Telling, key
 from lup.core.declaration.layout import RepositoryLayout
 from lup.core.programs.git.answers import nul_separated
+from lup.core.roles import Roles
 
 
 class Rules(Named[str]):
     """lup's code rules a project runs, by name, a selection of the engine's table: `CodeRules(rules=Rules().drop("elif", why="…"))`."""
-
-
-class Tests(Named[str]):
-    """Where lup's rules for tests read, as patterns from the worktree's root, as `PurePath.full_match` takes them: a test's files and a module's promises."""
 
 
 class Exempt(Named[str]):
@@ -105,9 +106,12 @@ class Quiet(Model):
 
 
 class Reading(Part):
-    """What every part running the code rules has: the module's settings, the programs the engine and ruff run through, and reading the worktree's files with them."""
+    """What every part running the code rules has: the module's settings, what each path is, the programs the engine and ruff run through, and reading the worktree's files with them."""
 
     module: CodeRules
+    declared: Declared
+    """The project's every module, for the roles they declare, its rules for
+    tests reading the files whose role is a test (`lup.core.roles`)."""
     node: Program = Program(
         name="node",
         version=">=22.18",
@@ -245,7 +249,7 @@ class Reading(Part):
             table=table,
             exemptions=Exemptions(
                 patterns=list(self.module.exempt.given()),
-                tests=list(self.module.tests.given()),
+                roles=Roles.declared(self.declared),
             ),
         )
         checked = [
@@ -777,7 +781,7 @@ class Findings(Reading):
             table=self.known,
             exemptions=Exemptions(
                 patterns=list(self.module.exempt.given()),
-                tests=list(self.module.tests.given()),
+                roles=Roles.declared(self.declared),
             ),
         )
         return [
@@ -832,15 +836,11 @@ over prose, is told even where it passes."""
 
 
 class CodeRules(Module):
-    """Patterns rarely right, told as they're written.
-
-    lup's code rules: patterns that are rarely the right choice, told to an
-    agent as they write them, kept with `# lup: ignore`, and checked at the
-    gate with pyright's and ruff's findings. Each rule reads pyright's own typed tree, through an engine built where it
-    first runs. Tests are exempt from lup's rules, not from pyright's or ruff's.
-    """
+    """Patterns rarely right, told as they're written."""
 
     name = "code-rules"
+    side: ClassVar[Side] = "dev"
+    """The code rules steer the code a dev session writes."""
     rules: Rules = Rules.all().drop(
         "runtime-mention",
         why=(
@@ -851,10 +851,24 @@ class CodeRules(Module):
     """Every rule of the engine's table but `runtime-mention`, so a rule a later
     release adds runs unless a project drops it."""
     exempt: Exempt = Exempt.of("**/tests/**", "**/test_*.py", "**/conftest.py")
-    tests: Tests = Tests.of(
-        "**/tests/**", "**/test_*.py", "**/conftest.py", "**/promises.py"
-    )
+    """Where lup's rules for code don't read, as patterns from the worktree's
+    root: tests, whose shapes are a test's own. pyright and ruff still read
+    them."""
     steps: Steps = Steps.of(RULES)
+    """The gate's `rules` step, `lup code-rules check .`, whose fix is `lup
+    code-rules fix .`."""
+    packages: Packages = Packages.of(
+        Package(
+            name="nodejs", why="runs lup's typed engine, which reads pyright's own tree"
+        ),
+        Package(
+            name="pnpm",
+            why="installs pyright's dependencies and the engine's bundler, as the engine is built",
+        ),
+    )
+    """What a room needs to run the rules where they're typed: the engine's
+    programs (`Reading`), which a room's image holds only where a module
+    declares them."""
     parts: Parts = Parts.of(
         Checker, Findings, Guide, CodeRulesPromises, FindingsPromises
     )

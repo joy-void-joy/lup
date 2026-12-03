@@ -36,7 +36,7 @@ members = ["modules/*", "modules/lup/src/lup/core/setup/shipped/*/modules/*"]
 [tool.uv.sources]
 lup-agents = { workspace = true }
 papers = { workspace = true }
-lup-dev = { git = "https://github.com/joy-void-joy/lup-legacy-2", subdirectory = "packages/lup-dev", rev = "1957913e4ece285bf5fdece6325cf04cebbd6f65" }
+lup-dev = { git = "https://github.com/joy-void-joy/lup-legacy-2", subdirectory = "packages/lup-dev", rev = "01d1d6c70c609929d37a89dd31b9f9d17982acc1" }
 
 [tool.ruff]
 target-version = "py315"
@@ -113,7 +113,7 @@ ignore = [
 task-tags = ["lup"]
 # A method behind a door may take `by` for its type alone, which says who may call
 # it, so `by` goes unused without a finding (`ARG002`), as `_` does by default
-# (`lup/core/doors/README.md`, *Who calls*).
+# (`lup.core.doors.parties`).
 dummy-variable-rgx = "^(_+|(_+[\\p{XID_Continue}]*[\\p{XID_Continue}--_]+?)|by)$"
 
 [tool.ruff.lint.flake8-type-checking]
@@ -134,8 +134,7 @@ runtime-evaluated-base-classes = [
 ]
 # A door reads the annotations of the method it's put on, at run time, so an
 # import they alone use stays out of a `TYPE_CHECKING` block, which would leave it
-# undefined where the door reads it (`lup/core/doors/README.md`, *A method behind a
-# door*).
+# undefined where the door reads it (`lup.core.doors.door.Method.checked`).
 runtime-evaluated-decorators = [
     "lup.tool",
     "lup.action",
@@ -143,8 +142,10 @@ runtime-evaluated-decorators = [
     "lup.core.doors.tool.tool",
     "lup.core.doors.action.action",
     "lup.core.doors.command.command",
-    "lup.promise",
-    "lup.core.testing.promise.promise",
+    "lup.invariant",
+    "lup.core.testing.promise.invariant",
+    "lup.scenario",
+    "lup.core.testing.promise.scenario",
     "lup.view",
     "lup.core.shell.view.view",
     "lup.service",
@@ -165,7 +166,12 @@ runtime-evaluated-decorators = [
 [tool.ruff.lint.pydocstyle]
 # A promise's docstring is what it promises, a statement rather than a command
 # (`D401`); its door holds it to having one.
-ignore-decorators = ["lup.promise", "lup.core.testing.promise.promise"]
+ignore-decorators = [
+    "lup.invariant",
+    "lup.core.testing.promise.invariant",
+    "lup.scenario",
+    "lup.core.testing.promise.scenario",
+]
 
 [tool.pyright]
 typeCheckingMode = "strict"

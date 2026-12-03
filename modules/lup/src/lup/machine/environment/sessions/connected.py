@@ -13,7 +13,10 @@ background (`uv sync --frozen`), so the runtime starts at once and the project's
 environment follows it. With `--serving`, it also starts the room's own parts
 in the background, from the worktree's own code in that environment, answering
 on the room's socket (`lup.core.environment.running`), as a project's container
-answers on its own.
+answers on its own. With `--code`, as on a project's project side, it runs them
+from that tree instead, the commit the project runs, mounted read-only, in an
+environment of its own (`--environment`), their working directory still the
+worktree, so a path a tool is given means the same as on the dev side.
 """
 
 import os
@@ -39,6 +42,16 @@ def connected(
         str | None,
         typer.Option(help="Start the room's own parts, as this start says (JSON)."),
     ] = None,
+    code: Annotated[
+        Path | None,
+        typer.Option(
+            help="Run the room's own parts from this project's tree, not the worktree's."
+        ),
+    ] = None,
+    environment: Annotated[
+        Path | None,
+        typer.Option(help="The environment the parts run in, from `--code`'s tree."),
+    ] = None,
 ) -> None:
     """Connect to the holder, then run the runtime on that connection, in this program's place."""
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -49,12 +62,20 @@ def connected(
     if sync is not None:
         detached("uv", "sync", "--frozen", "--quiet", log=sync)
     if serving is not None and sync is not None:
+        project = (
+            []
+            if code is None or environment is None
+            else [f"UV_PROJECT_ENVIRONMENT={environment}"]
+        )
+        within = [] if code is None else ["--project", str(code)]
         detached(
             "env",
             f"LUP_ASKED={serving}",
+            *project,
             "uv",
             "run",
             "--frozen",
+            *within,
             "python",
             "-m",
             "lup.core.environment.running",

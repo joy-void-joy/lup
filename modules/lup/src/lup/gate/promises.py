@@ -4,7 +4,7 @@ Each runs the check through the harness on a scratch repository in a temporary
 directory, git run for real (`lup.core.testing.RealGit`) and each step's program
 stood in for as the promise scripts it (ruff laying out what it's given), and
 reads what ran, where, in what order, and whether the check was refused, never
-its words (`README.md` here, *Promises*).
+its words.
 """
 
 import sys
@@ -159,7 +159,7 @@ def standing(
 class GatePromises(Part):
     """What someone typing `lup check` in a worktree can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def every_step_runs_from_the_root_even_after_one_fails(
         self, by: Testing
     ) -> None:
@@ -181,7 +181,7 @@ class GatePromises(Part):
         )
         assert all(each.cwd == at.root for each in stepped)
 
-    @lup.promise
+    @lup.scenario
     async def a_pass_runs_nothing_again_on_the_same_files(self, by: Testing) -> None:
         """Once the gate passed on a worktree's files, checking the same files again runs no step, unless it's asked to run again; a file changed runs every step."""
         with worktree() as at:
@@ -206,7 +206,7 @@ class GatePromises(Part):
         assert same == []
         assert all("ruff" in each for each in [first, again, changed])
 
-    @lup.promise
+    @lup.scenario
     async def a_fix_runs_before_any_step_checks(self, by: Testing) -> None:
         """Asked to fix, the gate runs each step's fix before any step checks, so the files are checked as the fixes left them; unasked, it fixes nothing."""
         with worktree(laid_out=False) as at:
@@ -226,7 +226,7 @@ class GatePromises(Part):
         assert all("--check" in each for each in runs[:fixing])
         assert any("--check" in each for each in runs[fixing:])
 
-    @lup.promise
+    @lup.scenario
     async def a_heavy_import_fails_the_declaration_step(self, by: Testing) -> None:
         """The `declaration` step fails where loading the declaration imports a distribution lup doesn't need, naming it, and passes where it imports lup and the standard library alone.
 
@@ -250,7 +250,7 @@ class GatePromises(Part):
         assert failed.status != 0
         assert "hypothesis" in failed.text()
 
-    @lup.promise
+    @lup.scenario
     async def outside_a_worktree_nothing_runs(self, by: Testing) -> None:
         """Typed outside any git worktree, the check is refused, and no step runs."""
         with tempfile.TemporaryDirectory() as scratch:

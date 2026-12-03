@@ -122,13 +122,50 @@ class Repository(Model):
     """The machine's layer, for every repository on it."""
 
 
-class Step[S](Model):
-    """One step of a run, as an invariant reads it: a slice of a call, from one `await` to the next, with the module's state before and after it.
+class ProgramRun(Model):
+    """One run of a program a part asked for, as the harness's stand-in heard it."""
 
-    `S` is the module's state as a party sees it: what a door of the module
-    that only reads answers (`README.md` here, *Invariants*). Where calls overlap,
-    each slice of each is a step of its own, so an invariant sees what that call
-    changed, and when.
+    program: str
+    arguments: list[str]
+    given: bytes | None = None
+    """What it was given on its input."""
+    env: dict[str, str] = {}
+    """The variables it was run with beside the machine's own."""
+    cwd: Path | None = None
+    """The directory it was run from; none where it ran where its part runs."""
+
+
+class Effects(Model):
+    """What lup did outside over a stretch of a run, as an invariant reads it: the programs its parts ran."""
+
+    programs: list[ProgramRun] = []
+    """Each program run over the stretch, in order, git's among them."""
+
+    def ran(self, program: str, *starting: str) -> list[list[str]]:
+        """Return the arguments of each run of the program named `program` whose arguments start with `starting`, in order.
+
+        >>> Effects(programs=[ProgramRun(program="podman", arguments=["run", "--rm", "x"])]).ran("podman", "run")
+        [['run', '--rm', 'x']]
+        """
+        return [
+            each.arguments
+            for each in self.programs
+            if each.program == program
+            and each.arguments[: len(starting)] == [*starting]
+        ]
+
+
+class Step[S = None](Effects):
+    """One step of a run, as an invariant checked after every slice reads it: a slice of a call, from one `await` to the next, with the module's state before and after it, and what it ran.
+
+    `S` is the module's state, as a part holds it in a field typed `State[S]`
+    or a door of the module that only reads answers it (`README.md` here,
+    *Invariants*); a plain `Step` reads none, its `before` and `after` none,
+    for an invariant over what a call does rather than what a module holds.
+    Where calls overlap, each slice of each is a step of its own, so an
+    invariant sees what that call changed and ran, and when. A slice no call
+    runs, as a task a part starts with itself, is checked at rest
+    (`Settled`).
     """
 
     before: S
@@ -142,6 +179,17 @@ class Step[S](Model):
     def by(self) -> Party:
         """Return who made the call."""
         return self.call.by
+
+
+class Settled[S = None](Effects):
+    """lup at rest, as an invariant checked there reads it: nothing ready to run, before its clock moves to the next timer, or as a run ends; with the module's state then, and what ran since it last settled.
+
+    For what holds once lup settles rather than after every slice, as a wait
+    that's rightly open for a slice or two after the write answering it. No
+    one call led here, so it names no party.
+    """
+
+    state: S
 
 
 class Kept(Model):
@@ -177,10 +225,13 @@ class Broken(Model, arbitrary_types_allowed=True):
 class BrokenInvariantError(LupError, AssertionError):
     """An invariant didn't hold over a step of a run: a promise broken, as a failed assertion is."""
 
-    def __init__(self, invariant: str, step: Step[BaseModel]) -> None:
-        """Say that the invariant named `invariant` didn't hold over `step`."""
+    def __init__(
+        self, invariant: str, step: Step[BaseModel | None] | Settled[BaseModel | None]
+    ) -> None:
+        """Say that the invariant named `invariant` didn't hold over `step`, a slice's or lup at rest."""
+        where = "this step" if isinstance(step, Step) else "lup at rest"
         super().__init__(
-            f"the invariant `{invariant}` doesn't hold over this step: {step!r}"
+            f"the invariant `{invariant}` doesn't hold over {where}: {step!r}"
         )
         self.invariant = invariant
         self.step = step
@@ -200,19 +251,6 @@ class Reaching(ABC):
     @abstractmethod
     async def stopped(self) -> None:
         """Stop what's started: each class's methods run at `Stopping`, then what each runs since `Starting` cancelled."""
-
-
-class ProgramRun(Model):
-    """One run of a program a part asked for, as the harness's stand-in heard it."""
-
-    program: str
-    arguments: list[str]
-    given: bytes | None = None
-    """What it was given on its input."""
-    env: dict[str, str] = {}
-    """The variables it was run with beside the machine's own."""
-    cwd: Path | None = None
-    """The directory it was run from; none where it ran where its part runs."""
 
 
 class Heard(MutableModel):
@@ -282,8 +320,8 @@ class Telling(ABC):
     """A started lup's guidance, as a session's start renders it."""
 
     @abstractmethod
-    async def guidance(self, by: Agent) -> Guidance:
-        """Render what the session `by` is told at its start of the modules: each section, on its part as made here."""
+    async def guidance(self, by: Agent, room: str | None = None) -> Guidance:
+        """Render what the session `by` is told at its start of the modules, those of the project's room called `room` alone where it's given: each section, on its part as made here."""
 
 
 class Page(Model, ABC):
@@ -385,13 +423,14 @@ class Started(Model, arbitrary_types_allowed=True):
         """Check the promise named `promise` of the module named `module`, or every one where none is named, as the gate does, and say how each fared."""
         return await self.doors.checked(module, promise)
 
-    async def guidance(self, by: Agent) -> Guidance:
-        """Render what the session `by` is told at its start of its modules: each section they serve, in the declaration's order, on its part as started here.
+    async def guidance(self, by: Agent, room: str | None = None) -> Guidance:
+        """Render what the session `by` is told at its start of its modules, those of the project's room called `room` alone where it's given, as a session in it is told: each section they serve, in the declaration's order, on its part as started here.
 
         Raise `GuidanceError`, naming its module, where a section doesn't
-        render.
+        render, and `ProjectError` where the project has no room called
+        `room`.
         """
-        return await self.telling.guidance(by)
+        return await self.telling.guidance(by, room)
 
     async def happened(self, event: Event) -> Heeded:
         """Run every method run at `event` of the classes started, wherever each runs, a session's room among them, and say what they answered: their words, in order, and the first refusal, as a session's hook would tell them.
@@ -551,7 +590,7 @@ class Testing(Party, ABC):
 
     @abstractmethod
     def project(self) -> Project:
-        """Return the project whose gate checks this promise, as its gate loads its declaration: what a promise about every project checks (`@lup.promise(every_project=True)`)."""
+        """Return the project whose gate checks this promise, as its gate loads its declaration: what a promise about every project checks (`@lup.scenario(every_project=True)`)."""
 
     @abstractmethod
     def any[T](self, kind: type[T]) -> T:

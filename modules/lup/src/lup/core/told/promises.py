@@ -7,7 +7,7 @@ their defaults, and those of whichever project's gate checks it (`README.md`
 here, *Promises*).
 """
 
-from typing import Literal
+from typing import ClassVar, Literal
 lazy from string.templatelib import Template
 
 from pydantic import Field
@@ -24,6 +24,7 @@ from lup import (
     Project,
     ProjectError,
     Secret,
+    Side,
 )
 from lup.core.testing import Guidance, Repository, Testing, raises
 
@@ -63,6 +64,23 @@ class Guided(Module):
     broken: bool = False
     """Whether its section fails as it renders."""
     parts: Parts = Parts.of(GuidedPart)
+
+
+class ReviewingPart(Part):
+    """What a session working on the code is told of its review."""
+
+    @lup.guidance
+    async def reviewing(self) -> str:
+        """Say how the code is reviewed."""
+        return "## Reviewing\n\nThe operator reviews each landing."
+
+
+class Reviewing(Module):
+    """How the code is reviewed, told to sessions working on it."""
+
+    name = "reviewing"
+    side: ClassVar[Side] = "dev"
+    parts: Parts = Parts.of(ReviewingPart)
 
 
 class LongPart(Part):
@@ -200,7 +218,7 @@ project = lup.Project(modules=lup.Modules.default().add(Telling()))
 class GuidancePromises(Part):
     """What a module's author, and a project selecting modules, can count on of the sections a session is told."""
 
-    @lup.promise
+    @lup.scenario
     async def a_section_says_its_modules_settings(self, by: Testing) -> None:
         """A module's section is filled from its settings, every layer applied, for whichever session it's told to."""
         runner = by.any(Runner).runner
@@ -212,7 +230,7 @@ class GuidancePromises(Part):
         assert running.method == "GuidedPart.running"
         assert runner in running.text
 
-    @lup.promise
+    @lup.scenario
     async def a_section_with_nothing_to_say_is_left_out(self, by: Testing) -> None:
         """A section may differ by the session it's told to, and one rendering to nothing for it is left out."""
         greets = by.any(bool)
@@ -225,7 +243,7 @@ class GuidancePromises(Part):
         assert bool(greeting) == greets
         assert all(agent.id in each.text for each in greeting)
 
-    @lup.promise
+    @lup.scenario
     async def sections_come_in_the_declarations_order(self, by: Testing) -> None:
         """Sections come in the order the declaration gives their modules, then their parts', then their own, and the guidance is each of them, in that order."""
         modules: list[Module] = [Guided(greets=True), Long()]
@@ -245,7 +263,7 @@ class GuidancePromises(Part):
             assert found >= 0
             start = found + len(each.text)
 
-    @lup.promise
+    @lup.scenario
     async def a_section_that_cant_render_fails_naming_its_module(
         self, by: Testing
     ) -> None:
@@ -260,7 +278,7 @@ class GuidancePromises(Part):
             await started.guidance(by.any(Agent))
         assert module.name in failed.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def a_method_that_cant_be_a_section_fails_the_load(self, by: Testing) -> None:
         """A section that isn't async, takes a model, answers other than words, or is told to a party that isn't a session fails the declaration's load, naming it, before any session starts."""
         wrong = by.any(Misshapen)
@@ -268,7 +286,7 @@ class GuidancePromises(Part):
             await by.started(Repository(declaration=misshapen(wrong.methods())))
         assert "TellingPart.wrong" in failed.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def guidance_past_its_room_fails_naming_its_modules(
         self, by: Testing
     ) -> None:
@@ -287,7 +305,7 @@ class GuidancePromises(Part):
         named = past.raised().about
         assert named[0] == largest[0][1] or largest[0][0] == largest[1][0]
 
-    @lup.promise
+    @lup.scenario
     async def lups_own_modules_render_and_leave_a_project_room(
         self, by: Testing
     ) -> None:
@@ -296,11 +314,28 @@ class GuidancePromises(Part):
         told = await started.guidance(by.any(Agent))
         told.within(Guidance.shipped)
 
-    @lup.promise(every_project=True)
+    @lup.scenario
+    async def a_session_is_told_its_rooms_modules_alone(self, by: Testing) -> None:
+        """A session is told the sections of its room's modules alone: one of the project side's (`guided`) in `project` and never in `dev`, one of the dev side's (`reviewing`) the other way round."""
+        agent = by.any(Agent)
+        started = await by.started(declared(Guided(), Reviewing()))
+        for room in started.plan.rooms:
+            told = await started.guidance(agent, room.name)
+            assert all(each.module in room.modules for each in told.sections)
+        dev = await started.guidance(agent, "dev")
+        project = await started.guidance(agent, "project")
+        assert [each.module for each in dev.sections].count(Reviewing.name) == 1
+        assert Guided.name not in [each.module for each in dev.sections]
+        assert Guided.name in [each.module for each in project.sections]
+        assert Reviewing.name not in [each.module for each in project.sections]
+
+    @lup.scenario(every_project=True)
     async def a_projects_guidance_renders_and_leaves_the_operator_room(
         self, by: Testing
     ) -> None:
-        """Every section the project's modules serve, lup's and its own, renders for any session, and together they leave room under the smallest runtime's ceiling for the operator's own section and what a session's start adds: checked at every project's gate, so a project adding a long section learns there."""
+        """Every section the project's modules serve, lup's and its own, renders for any session, and what each of its rooms tells a session leaves room under the smallest runtime's ceiling for the operator's own section and what a session's start adds: checked at every project's gate, so a project adding a long section learns there."""
         started = await by.started(by.project())
-        told = await started.guidance(by.any(Agent))
-        told.within(Guidance.project)
+        agent = by.any(Agent)
+        await started.guidance(agent)
+        for room in started.plan.rooms:
+            (await started.guidance(agent, room.name)).within(Guidance.project)

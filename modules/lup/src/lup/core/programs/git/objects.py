@@ -2,8 +2,10 @@
 
 A room writes a repository's object store, and git reads an object by its id
 without hashing it: a planted loose object, a replace ref, a graft or a
-commit-graph could each hand it other content for an id a commit names
-(`docs/field-notes.md`, *What git reads a commit's parents from*). So what the
+commit-graph could each hand it other content for an id a commit names. git
+2.55.0's `cat-file --batch`, `diff` and `ls-tree` read a loose object planted
+at an id as that id's, before a pack holding it (2026-11-06; the second lup's
+`docs/field-notes.md`, *What git reads a commit's parents from*). So what the
 machine reads of a commit is read object by object (`Store.verified`), each
 hashed as git hashes one and compared with its id, and its trees walked from
 their own bytes.

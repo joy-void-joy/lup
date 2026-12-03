@@ -12,7 +12,9 @@ from string.templatelib import Interpolation, Template
 from typing import TYPE_CHECKING
 lazy from pathlib import Path
 
+from lup.core.declaration.errors import ProjectError
 from lup.core.environment.declaration import load, resolve
+from lup.core.running.plan import DEV, Plan
 from lup.core.told.door import GuidanceDoor
 from lup.core.told.guidance import Guidance, GuidanceError, Section
 
@@ -21,27 +23,37 @@ if TYPE_CHECKING:
     from lup.core.environment.doors import Entry, Running
 
 
-async def rendered_at(root: Path, declaration: Path, by: Agent) -> Guidance:
-    """Render what the session `by` is told at its start, of the declaration at `declaration`, relative to `root`: only the parts serving a section made, and stopped once it's rendered.
+async def rendered_at(
+    root: Path, declaration: Path, by: Agent, room: str = DEV
+) -> Guidance:
+    """Render what the session `by`, in the project's room called `room`, is told at its start, of the declaration at `declaration`, relative to `root`: the sections of the room's modules alone, only the parts serving one made, and stopped once it's rendered.
 
-    Raise `ProjectError` where the declaration doesn't load or resolve, and
-    `GuidanceError` where a section doesn't render.
+    Raise `ProjectError` where the declaration doesn't load or resolve, or
+    has no room so called, and `GuidanceError` where a section doesn't render.
     """
     resolved = resolve(load(root / declaration))
+    rooms = Plan(rooms=resolved.rooms)
+    found = rooms.room(room)
+    if found is None:
+        raise ProjectError(rooms.unfurnished(room), about=[room])
     serving = list(
         dict.fromkeys(
-            entry.serves.named() for entry in resolved.doors.through(GuidanceDoor)
+            entry.serves.named()
+            for entry in resolved.doors.through(GuidanceDoor)
+            if entry.serves.module.name in found.modules
         )
     )
     running = await resolved.doors.started("", {}, only=serving)
     try:
-        return await rendered(running, by)
+        return await rendered(running, by, found.modules)
     finally:
         await running.stopped()
 
 
-async def rendered(running: Running, by: Agent) -> Guidance:
-    """Render the guidance the session `by` is told at its start: each section the modules `running` made serve, in their modules' order, then their parts', then their own.
+async def rendered(
+    running: Running, by: Agent, modules: list[str] | None = None
+) -> Guidance:
+    """Render the guidance the session `by` is told at its start: each section the modules `running` made serve, those named in `modules` alone where it's given, as a room's are, in their modules' order, then their parts', then their own.
 
     A section for other sessions than `by` (its `by` naming a party `by` isn't
     one of), or rendering to nothing, is left out. Raise `GuidanceError`,
@@ -55,7 +67,8 @@ async def rendered(running: Running, by: Agent) -> Guidance:
             text=text,
         )
         for entry in running.doors.through(GuidanceDoor)
-        if entry.method.admits(by)
+        if (modules is None or entry.serves.module.name in modules)
+        and entry.method.admits(by)
         and (text := (await section(running, entry, by)).strip())
     ]
     return Guidance(sections=told)

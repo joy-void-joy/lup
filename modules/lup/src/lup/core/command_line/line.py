@@ -89,8 +89,7 @@ class Unasked(Model):
         """Ask each field left out, in order, but one asked only after answers other fields didn't give (`Asked.when`), and return what's given with each answer."""
         given = dict(self.given)
         for each in self.parameters:
-            when = {} if each.asked is None else each.asked.when
-            if any(given.get(key) != value for key, value in when.items()):
+            if each.asked is not None and not each.asked.follows(given):
                 continue
             given[each.key] = await asker.asked(each.question())
         return given

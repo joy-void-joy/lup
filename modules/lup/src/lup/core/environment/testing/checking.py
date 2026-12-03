@@ -10,11 +10,14 @@ gate's doesn't; what it finds is written into a scenario by whoever fixes it
 import asyncio
 import hashlib
 import inspect
+import tempfile
+from contextlib import chdir
 from functools import partial
 from typing import TYPE_CHECKING
 
-from hypothesis import HealthCheck, Phase, given, seed, settings
+from hypothesis import HealthCheck, Phase, given, reject, seed, settings
 from hypothesis import strategies as st
+from pydantic import BaseModel, ValidationError
 
 from lup.core.declaration.project import Project
 from lup.core.doors.command import CommandDoor
@@ -24,18 +27,29 @@ from lup.core.doors.service import ServiceDoor
 from lup.core.doors.tool import ToolDoor
 from lup.core.environment.doors import Entry
 from lup.core.environment.testing.guarding import Guard, HaltedError
-from lup.core.environment.testing.harness import Harness, Run, promises, watched
+from lup.core.environment.testing.harness import (
+    Harness,
+    Run,
+    StandIn,
+    constrained,
+    promises,
+    watched,
+)
 from lup.core.environment.testing.simulation import Simulation
+from lup.core.errors import LupError
 from lup.core.testing.harness import (
+    Answering,
     Broken,
+    Heard,
     Kept,
     Ran,
+    Scripted,
     Sent,
     Served,
     ToolCall,
     sent,
 )
-from lup.core.testing.promise import PromiseDoor
+from lup.core.testing.promise import InvariantDoor
 from lup.core.types import Model
 
 if TYPE_CHECKING:
@@ -95,7 +109,9 @@ class Check(Model, arbitrary_types_allowed=True):
         def once(data: st.DataObject) -> None:
             run = Run(checking=partial(checked, guard=self.guard))
             runs.append(run)
-            loop = Simulation(choose=chooser(data), watch=watching(self.guard))
+            loop = Simulation(
+                choose=chooser(data), watch=watching(self.guard), rest=run.rested
+            )
             try:
                 loop.run_until_complete(
                     self.ran(Harness(data=data, run=run, gated=self.project))
@@ -145,10 +161,14 @@ class Check(Model, arbitrary_types_allowed=True):
             await harness.run.stopped()
 
     async def told(self, harness: Harness) -> None:
-        """Run the promise once: a scenario's story on its class made for it, or a run of calls through every door of its module, the invariant checked after each."""
+        """Run the promise once: a scenario's story on its class made for it, or a run of calls through every door of its module, the invariant checked after each.
+
+        The calls are made from a directory of their own, removed after: a door
+        writing where it's told, as `lup new` does, writes there rather than in
+        the repository the gate checks.
+        """
         method = self.entry.method
-        door = method.door
-        if not (isinstance(door, PromiseDoor) and door.invariant(method.taken)):
+        if not isinstance(method.door, InvariantDoor):
             serves = self.entry.serves
             made = serves.part.made(serves.module, Given())
             told = method.function(made, by=harness)
@@ -157,21 +177,15 @@ class Check(Model, arbitrary_types_allowed=True):
                 raise DoorError(message)
             await told
             return
-        reached = await harness.reached(self.project)
-        mine = reached.model_copy(
-            update={
-                "invariants": [
-                    invariant
-                    for invariant in reached.invariants
-                    if invariant.method is method
-                    and invariant.entry.serves.module.name
-                    == self.entry.serves.module.name
-                ]
-            }
-        )
         module = self.entry.serves.module.name
+        reached = await harness.reached(
+            self.project,
+            runs=StandIn(heard=Heard(), otherwise=Scripted(answers=[Answering()])),
+        )
+        mine = reached.only(method, module)
         drawn = harness.data.draw(st.lists(calls(reached.doors, module)))
-        await asyncio.gather(*(mine.answered(each) for each in drawn))
+        with tempfile.TemporaryDirectory(prefix="lup-calls-") as apart, chdir(apart):
+            await asyncio.gather(*(mine.answered(each) for each in drawn))
 
     def seed(self) -> int:
         """Return the seed the promise's own source fixes, its name and its body, so its values change only as it does."""
@@ -257,4 +271,21 @@ def call(entry: Entry, by: SearchStrategy[Party]) -> SearchStrategy[Call]:
                     module=module, command=entry.name, arguments=sent(value), by=party
                 )
 
+    given = entry.method.taken.given().annotation
+    if isinstance(given, type) and issubclass(given, BaseModel):
+        return st.builds(made, sendable(given), by)
     return st.builds(made, st.from_type(entry.method.taken.given().annotation), by)
+
+
+def sendable[T](kind: type[T]) -> SearchStrategy[T]:
+    """Return how a run draws a value of `kind` a party sends through a door: as pydantic constrains it (`constrained`), a draw `kind` refuses as it's made, as a tool's spec with no summary, left out, since the door would refuse it before its method saw it."""
+    constrained(kind)
+
+    @st.composite
+    def drawn(draw: st.DrawFn) -> T:
+        try:
+            return draw(st.from_type(kind))
+        except ValidationError, LupError:
+            return reject()
+
+    return drawn()

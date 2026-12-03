@@ -22,7 +22,7 @@ from pylatexenc.latexwalker import (
 from pylatexenc.macrospec import EnvironmentSpec, MacroSpec
 
 from lup import Model
-from papers.markdown import Kind, Target, argument, markdown, plain
+from papers.markdown import Kind, Target, argument, markdown, plain, verbatim
 
 
 class Prose(Model):
@@ -82,6 +82,9 @@ class Paper(Model):
     title: str
     abstract: str | None = None
     sections: list[Section] = []
+    macros: dict[str, str] = {}
+    r"""The macros it defines (`\newcommand`, `\DeclareMathOperator`), each name
+    to what it stands for, which its maths is drawn with."""
 
     def statements(self) -> list[Statement]:
         """Return its statements, in order."""
@@ -147,6 +150,7 @@ class Paper(Model):
             title=next(iter(titles), ""),
             abstract=next(iter(abstracts), None),
             sections=[each for each in sections if each.number or each.parts],
+            macros={each.name: each.body for each in defined([*nodes, *document])},
         )
 
 
@@ -392,4 +396,31 @@ def carried(nodes: list[LatexNode], macro: str) -> list[str]:
         plain(argument(each, 0))
         for each in nodes
         if isinstance(each, LatexMacroNode) and each.macroname == macro
+    ]
+
+
+class Defined(Model):
+    """A macro a paper defines: its name, and what it stands for."""
+
+    name: str
+    body: str
+
+
+def defined(nodes: list[LatexNode]) -> list[Defined]:
+    r"""Return each macro `nodes` define, as the page draws maths with it: `\newcommand` and its kin as their body, `\DeclareMathOperator` as an operator's name.
+
+    >>> [each.body for each in defined(walked(r"\newcommand{\R}{\mathbb{R}}\DeclareMathOperator{\rk}{rk}"))]
+    ['\\mathbb{R}', '\\operatorname{rk}']
+    """
+    return [
+        Defined(
+            name=verbatim(argument(each, 1)).strip(),
+            body=f"\\operatorname{{{verbatim(argument(each, -1))}}}"
+            if each.macroname == "DeclareMathOperator"
+            else verbatim(argument(each, -1)),
+        )
+        for each in nodes
+        if isinstance(each, LatexMacroNode)
+        and each.macroname
+        in ("newcommand", "renewcommand", "providecommand", "DeclareMathOperator")
     ]

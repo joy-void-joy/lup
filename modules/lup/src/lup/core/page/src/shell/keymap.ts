@@ -5,6 +5,7 @@
 // `{kind}` the fold kind's letter typed after it. A command is named once here and does the same wherever a binding
 // reaches it.
 
+import { foldedRanges } from "@codemirror/language";
 import { Vim, getCM } from "@replit/codemirror-vim";
 
 import type { FoldKind, Referred, Verb } from "../generated/read";
@@ -260,12 +261,12 @@ export const commands: Readonly<Record<string, Command>> = {
             }
         },
     },
-    /** Enter pane mode, to move between the outline, the document and the window: Space w w, or Esc twice. */
+    /** Enter pane mode, to move between the page's panes: Space w w, or Esc twice. */
     "panes": {
-        says: "move between the outline, the document and the window, in pane mode",
+        says: "move between the page's panes, in pane mode",
         short: "pane mode",
         run: (shell) => {
-            (shell.owner ?? shell).panes?.enter();
+            (shell.owner ?? shell).panes?.enter(shell);
         },
     },
     "pane-left": {
@@ -305,6 +306,32 @@ export const commands: Readonly<Record<string, Command>> = {
         },
     },
     /** Hide the outline beside the document, or show it again: `\`. */
+    /** Go to the dashboard's next tab, its next layout: `gt`, as vim's goes to its next tab page. */
+    "tab-next": {
+        says: "go to the next tab, the dashboard's next layout",
+        short: "next tab",
+        run: (shell) => {
+            const tabs = (shell.owner ?? shell).tabs;
+            if (tabs === null) {
+                shell.say("the page has no tabs");
+                return;
+            }
+            tabs.next();
+        },
+    },
+    /** Go to the dashboard's previous tab: `gT`. */
+    "tab-previous": {
+        says: "go to the previous tab, the dashboard's previous layout",
+        short: "previous tab",
+        run: (shell) => {
+            const tabs = (shell.owner ?? shell).tabs;
+            if (tabs === null) {
+                shell.say("the page has no tabs");
+                return;
+            }
+            tabs.previous();
+        },
+    },
     "overview": {
         says: "hide the outline beside the document, or show it again",
         run: (shell) => {
@@ -766,6 +793,8 @@ export const vimBindings: readonly Bind[] = [
     { keys: "]a", command: "waiting-next", modes: ["normal"] },
     { keys: "[a", command: "waiting-previous", modes: ["normal"] },
     { keys: "gd", command: "go", modes: ["normal"] },
+    { keys: "gt", command: "tab-next", modes: ["normal"] },
+    { keys: "gT", command: "tab-previous", modes: ["normal"] },
     { keys: "]f", command: "file-next", modes: ["normal"] },
     { keys: "[f", command: "file-previous", modes: ["normal"] },
     { keys: "]c", command: "change-next", modes: ["normal"] },
@@ -799,6 +828,7 @@ export function verbBindings(verbs: Iterable<Verb>): Bind[] {
  * key that's bound whole before waiting for the keys after it.
  */
 export function bindVim(bindings: readonly Bind[]): void {
+    bindPaging();
     if (bindings.some((bind) => bind.keys.startsWith("<Space>"))) {
         // vim's own Space is bound in no mode of its own, which `unmap` reaches with no mode given; its declared type
         // asks for one, though what it does compares the mode given with the binding's, none matching none.
@@ -831,6 +861,89 @@ export function bindVim(bindings: readonly Bind[]): void {
         const keys = bind.keys.replace("{kind}", "<character>");
         for (const mode of bind.modes) {
             Vim.mapCommand(keys, "action", action, {}, { context: mode });
+        }
+    }
+}
+
+/**
+ * Return the line `shell`'s cursor pages to from the line `from`, counted from 1, moving `count` lines that show, down
+ * where `forward`, else up: never across the edge of an open fold of an outlined kind (a party, a file, an item) but as
+ * its first step, and stopping once it's crossed one, so the cursor rests on the last line of what it was reading
+ * before it goes on into the next.
+ */
+export function paged(shell: Shell, from: number, forward: boolean, count: number): number {
+    const state = shell.view.state;
+    const doc = state.doc;
+    const folded = foldedRanges(state);
+    const hidden = (line: number): boolean => {
+        const start = doc.line(line).from;
+        let inside = false;
+        folded.between(start, start, (foldFrom, foldTo) => {
+            inside ||= foldFrom < start && start <= foldTo;
+        });
+        return inside;
+    };
+    // The first line of each open outlined fold that shows, and the line after its last: where one ends and the next begins.
+    const edges: number[] = [];
+    for (const node of every(shell.document.root)) {
+        const kind = foldKind(node);
+        if (kind === null || shell.kinds.folds.get(kind)?.outlined !== true || node.lines < 2 || !shell.isOpen(node) || !shell.shows(node)) {
+            continue;
+        }
+        const start = offsetOf(node);
+        edges.push(doc.lineAt(start).number, doc.lineAt(start + node.size).number + 1);
+    }
+    let at = from;
+    for (let moved = 0; moved < count; moved++) {
+        let next = forward ? at + 1 : at - 1;
+        while (next >= 1 && next <= doc.lines && hidden(next)) {
+            next = forward ? next + 1 : next - 1;
+        }
+        if (next < 1 || next > doc.lines) {
+            break;
+        }
+        const crossing = edges.some((edge) => (forward ? at < edge && edge <= next : next < edge && edge <= at));
+        if (crossing && moved > 0) {
+            break;
+        }
+        at = next;
+        if (crossing) {
+            break;
+        }
+    }
+    return at;
+}
+
+/**
+ * Bind vim's paging keys in Normal and Visual mode to page as the shell does (`paged`): Ctrl+D and Ctrl+U by half the
+ * editor's height, Ctrl+F and Ctrl+B by its height less two lines, as vim pages; given a count, Ctrl+D and Ctrl+U move
+ * that many lines, Ctrl+F and Ctrl+B that many pages. The view scrolls with the cursor, which keeps its place on the
+ * screen, as vim's does.
+ */
+function bindPaging(): void {
+    Vim.defineMotion("lup:page", (cm, head, args) => {
+        const shell = (cm.cm6 as { state: { facet: (facet: typeof shells) => Shell | null } }).state.facet(shells);
+        if (shell === null) {
+            return head;
+        }
+        const { half } = args as { half?: boolean };
+        const scroll = cm.getScrollInfo();
+        const height = scroll.clientHeight / Math.max(cm.defaultTextHeight(), 1);
+        const page = half === true ? height / 2 : height - 2;
+        const count = Math.max(Math.round(args.repeatIsExplicit === true ? (half === true ? args.repeat : args.repeat * page) : page), 1);
+        const line = paged(shell, head.line + 1, args.forward === true, count);
+        const to = { line: line - 1, ch: Math.min(head.ch, shell.view.state.doc.line(line).length) };
+        cm.scrollTo(null, scroll.top + cm.charCoords(to, "local").top - cm.charCoords(head, "local").top);
+        return to;
+    });
+    for (const { keys, forward, half } of [
+        { keys: "<C-d>", forward: true, half: true },
+        { keys: "<C-u>", forward: false, half: true },
+        { keys: "<C-f>", forward: true, half: false },
+        { keys: "<C-b>", forward: false, half: false },
+    ]) {
+        for (const mode of ["normal", "visual"]) {
+            Vim.mapCommand(keys, "motion", "lup:page", { forward, half, explicitRepeat: true }, { context: mode });
         }
     }
 }

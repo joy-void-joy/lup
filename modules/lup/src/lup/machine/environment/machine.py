@@ -14,6 +14,7 @@ import logging
 import shutil
 import signal
 import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import override
 
@@ -31,6 +32,7 @@ from lup.core.doors.service import WITHIN, Carrier
 from lup.core.environment.declaration import load, resolve
 from lup.core.environment.running.container import (
     REPLIES,
+    Calls,
     answered,
     asked,
     declined,
@@ -58,6 +60,7 @@ from lup.machine.carrying import (
     Aiming,
     Arrival,
     Carrying,
+    Delivered,
     Forwards,
     Listens,
     Route,
@@ -117,7 +120,25 @@ async def carried(
     if route.to is None:
         return await answered(running, vouched, looks=looks)
     try:
-        return await asked(route.to, vouched)
+        return await forwarded(route.to, vouched)
+    finally:
+        if route.container is not None:
+            await delivering(running, route.container)
+
+
+async def delivering(running: Running, container: str) -> None:
+    """Say a call carried to `container` was answered, or cut, so a replaced container answering none is stopped; where saying it is refused, log why, the reply going on to its caller."""
+    said = await running.serve(
+        "delivered", Delivered(container=container).model_dump(mode="json"), Machine()
+    )
+    if not isinstance(said, Accepted):
+        log.error("couldn't say a call to %s was delivered: %s", container, said)
+
+
+async def forwarded(to: Path, vouched: bytes) -> bytes:
+    """Carry `vouched` to the container answering on `to`, and return its answer, or a refusal saying why it gave none."""
+    try:
+        return await asked(to, vouched)
     except (OSError, ValueError) as lost:
         return declined(
             f"the container answering it doesn't answer ({lost}): it may still be "
@@ -148,6 +169,12 @@ class Binder(MutableModel, Listens, arbitrary_types_allowed=True):
     """The longest message read, in bytes."""
     servers: dict[Path, asyncio.Server] = {}
     """Each socket listened on, by its directory."""
+    calls: Calls = Calls()
+    """The calls being carried, on every socket, which a stop cuts with a
+    refusal saying why once they've had `letting`."""
+    letting: timedelta = timedelta(seconds=5)
+    """How long a call being carried may go on as the machine stops, before
+    it's cut."""
 
     @override
     async def listened(self, directory: Path) -> None:
@@ -158,13 +185,16 @@ class Binder(MutableModel, Listens, arbitrary_types_allowed=True):
         async def answer(text: bytes) -> bytes:
             return await carried(self.running, directory, text, self.looks)
 
-        server = await listening(directory / "calling.sock", answer, limit=self.limit)
+        server = await listening(
+            directory / "calling.sock", answer, limit=self.limit, calls=self.calls
+        )
         self.servers = {**self.servers, directory: server}
 
-    def closed(self) -> None:
-        """Stop listening on every socket."""
+    async def closed(self) -> None:
+        """Stop listening on every socket, letting each call being carried finish for `letting`, then cutting each still held, its caller told why."""
         for each in self.servers.values():
             each.close()
+        await self.calls.cut(self.letting)
 
 
 class Inward(MutableModel, Carrier, arbitrary_types_allowed=True):
@@ -268,8 +298,9 @@ async def hosted(host: Host, runs: Runs | None, *, limit: int = 16 * 2**20) -> N
     (`lup.core.environment.shell.hosted`). Each project the machine's parts ran
     before they last stopped is opened again, every container they left stopped first, since nothing routes
     calls to it any more. Stopped (`SIGTERM`, as `lup stop` sends it), it
-    stops listening and runs its parts' `Stopping`, which stop the projects'
-    containers. Raise `ProjectError` where the home repository's
+    stops listening, cuts each call it's still carrying after a while with a
+    refusal saying why (`Binder.closed`), and runs its parts' `Stopping`, which
+    stop the projects' containers. Raise `ProjectError` where the home repository's
     declaration doesn't select `Hosting`, which carries calls, and
     `ContainerError` where podman can't stop those left.
     """
@@ -355,7 +386,7 @@ async def hosted(host: Host, runs: Runs | None, *, limit: int = 16 * 2**20) -> N
     finally:
         if dashboard is not None:
             await dashboard.stopped()
-        binder.closed()
+        await binder.closed()
         try:
             await running.stopped()
         except LupError as unstopped:

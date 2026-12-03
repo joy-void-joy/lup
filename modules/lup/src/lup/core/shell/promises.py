@@ -13,18 +13,22 @@ import tempfile
 from pathlib import Path
 from typing import ClassVar, Literal, get_args
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 import lup
 from lup import (
     Agent,
     Anchor,
     Blocks,
+    Column,
     Commented,
     Done,
     Fold,
     FoldKind,
     Folds,
+    Following,
+    Layout,
+    Layouts,
     Line,
     Markdown,
     Model,
@@ -32,6 +36,7 @@ from lup import (
     Modules,
     Offer,
     Operator,
+    Outlining,
     Part,
     Parts,
     Project,
@@ -41,6 +46,7 @@ from lup import (
     Tones,
     Verb,
     Verbs,
+    Viewed,
     Viewing,
 )
 from lup.core.testing import (
@@ -145,6 +151,8 @@ class NotesPart(Part, project=True):
     released: asyncio.Event = Field(default_factory=asyncio.Event)
     """Set once the comments it holds may go through, where its module holds
     them (`Notes.holding`)."""
+    reads: int = 0
+    """How many times `counted` has been read."""
 
     @lup.view
     async def pile(self, of: PileOf) -> Blocks:
@@ -156,6 +164,7 @@ class NotesPart(Part, project=True):
                     kind="note",
                     summary=[Span(text=title, tone="title")],
                     content=Viewing.of(NotesPart.note, NoteOf(number=number)),
+                    beside=Viewing.of(NotesPart.note, NoteOf(number=number)),
                     reaches=Pile(repository="harness", path=f"notes/note-{number}"),
                     sighted=Offer.of(NotesPart.see, Clearing(number=number)),
                     offers=[
@@ -167,6 +176,14 @@ class NotesPart(Part, project=True):
                 for number, title in enumerate(self.titles(), start=1)
             ),
             summary=[Span(text=f"{of.pile} · {len(self.titles())} notes")],
+        )
+
+    @lup.view
+    async def counted(self, of: PileOf) -> Blocks:
+        """Show how many times it's been read: each read is new."""
+        self.reads += 1
+        return Blocks.of(
+            Line(id="reads", spans=[Span(text=f"{of.pile} read {self.reads} times")])
         )
 
     @lup.view
@@ -315,6 +332,24 @@ class Notes(Module):
     (`release`): what keeps a send running while a promise writes beside it."""
     folds: Folds = Folds.of(FoldKind(name="note", letter="n", called="note", level=1))
     tones: Tones = Tones.of(Tone(name="title", like="strong"))
+    layouts: Layouts = Layouts.of(
+        Layout(
+            name="notes",
+            columns=[
+                Column(
+                    panes=[
+                        Viewed(
+                            name="pile",
+                            shows=Viewing(
+                                module="notes", view="pile", given={"pile": "p"}
+                            ),
+                        )
+                    ]
+                ),
+                Column(panes=[Following(name="note", follows="pile")]),
+            ],
+        )
+    )
     verbs: Verbs = Verbs.of(
         Verb(name="release", letter="r", says="Let the comments held through.")
     )
@@ -326,6 +361,15 @@ class Echoes(Module):
 
     name = "echoes"
     folds: Folds = Folds.of(FoldKind(name="echo", letter="n", called="echo"))
+
+
+class Shadow(Module):
+    """A layout of the name the notes' takes."""
+
+    name = "shadow"
+    layouts: Layouts = Layouts.of(
+        Layout(name="notes", columns=[Column(panes=[Viewed(name="document")])])
+    )
 
 
 def noted(notes: int, *, holding: bool = False, titled: str = "note") -> Project:
@@ -351,7 +395,7 @@ class Drawn(Model):
 class ShellPromises(Part):
     """What a module's views and their readers can count on of the shell's Python side."""
 
-    @lup.promise
+    @lup.scenario
     async def a_view_answers_its_blocks_to_whoever_may_read_it(
         self, by: Testing
     ) -> None:
@@ -373,7 +417,7 @@ class ShellPromises(Part):
                 for fold in folds
             )
 
-    @lup.promise
+    @lup.scenario
     async def a_text_says_what_cites_its_lines(self, by: Testing) -> None:
         """A Markdown block's text form says each of its lines, and after each line something cites from there on, what cites it, and after no other."""
         of = by.any(CitedText)
@@ -387,7 +431,7 @@ class ShellPromises(Part):
             assert shown.startswith(line)
             assert ("@7." in shown) == (at in of.apart())
 
-    @lup.promise
+    @lup.scenario
     async def a_view_says_in_text_what_the_operator_sees(self, by: Testing) -> None:
         """A view's text form says its summary, then each block, a fold read as it opens as its summary with the view that shows what's under it."""
         notes = by.any(Drawn).notes
@@ -407,7 +451,7 @@ class ShellPromises(Part):
             view.said() in line for view, line in zip(views, text[1:], strict=True)
         )
 
-    @lup.promise
+    @lup.scenario
     async def a_view_naming_a_kind_nobody_declares_fails(self, by: Testing) -> None:
         """A view whose blocks name a tone, a fold kind or a mark kind neither the core nor its module declares fails as it's answered, naming its module, rather than drawing wrong."""
         started = await by.started(noted(1))
@@ -415,7 +459,7 @@ class ShellPromises(Part):
             await started.view("notes", "unknown", PileOf(pile="p"), Operator())
         assert "notes" in failed.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def what_a_view_doesnt_take_is_refused(self, by: Testing) -> None:
         """A view read with what it doesn't take, or one no module serves, is refused with what was sent, rather than answered."""
         started = await by.started(noted(1))
@@ -426,7 +470,7 @@ class ShellPromises(Part):
         nothing = await started.view("notes", "elsewhere", {}, Operator())
         assert isinstance(nothing, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def two_modules_cant_take_one_fold_letter(self, by: Testing) -> None:
         """Two modules' fold kinds taking one letter fail the declaration as it starts, naming both modules: the page has one set of keys."""
         project = Project(modules=Modules.default().add(Notes(), Echoes()))
@@ -434,7 +478,50 @@ class ShellPromises(Part):
             await by.started(project)
         assert all(name in clash.raised().about for name in ["notes", "echoes"])
 
-    @lup.promise
+    @lup.scenario
+    async def a_layout_joins_only_its_own_panes(self, by: Testing) -> None:
+        """A layout naming two panes alike, or a pane following or outlining one it hasn't that shows a view, fails as it's declared; two modules' layouts of one name fail the declaration as it starts, naming both, since a layout's address is its name."""
+        with raises(ValidationError):
+            Layout(
+                name="x",
+                columns=[Column(panes=[Viewed(name="a"), Viewed(name="a")])],
+            )
+        with raises(ValidationError):
+            Layout(
+                name="x",
+                columns=[Column(panes=[Following(name="a", follows="b")])],
+            )
+        with raises(ValidationError):
+            Layout(
+                name="x",
+                columns=[
+                    Column(
+                        panes=[
+                            Outlining(name="a", outlines="b"),
+                            Outlining(name="b", outlines="a"),
+                        ]
+                    )
+                ],
+            )
+        project = Project(modules=Modules.default().add(Notes(), Shadow()))
+        with raises(ProjectError) as clash:
+            await by.started(project)
+        assert all(name in clash.raised().about for name in ["notes", "shadow"])
+
+    @lup.scenario
+    async def a_page_is_told_each_layout_its_modules_declare(self, by: Testing) -> None:
+        """A page that has said its token is told every layout the project's modules declare, lup's own first, which the page draws as its address names one, and the project's repository, which a layout's address names."""
+        started = await by.started(noted(1))
+        page = await started.dashboard()
+        await page.say(Hello(token=page.token))
+        opened = await heard(page)
+        assert isinstance(opened, Opened)
+        named = [(each.module, each.kind.name) for each in opened.looks.layouts]
+        assert named[0] == ("core", "lup")
+        assert ("notes", "notes") in named
+        await page.leave()
+
+    @lup.scenario
     async def a_block_offers_only_a_command_with_a_key(self, by: Testing) -> None:
         """A block offering a method that isn't a command given a verb, or reading a method that isn't a view, fails as it's laid out, naming the method."""
         del by
@@ -445,7 +532,7 @@ class ShellPromises(Part):
             Viewing.of(NotesPart.clear, Clearing(number=1))
         assert "NotesPart.clear" in read.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def the_dashboard_answers_nothing_before_its_token(self, by: Testing) -> None:
         """The dashboard answers no view until the page has said its token, and closes a page that says another, since rooms reach every port on the operator's machine."""
         started = await by.started(noted(1))
@@ -462,7 +549,7 @@ class ShellPromises(Part):
         await page.say(Hello(token=f"not-{page.token}"))
         assert await heard(page) is None
 
-    @lup.promise
+    @lup.scenario
     async def a_page_watching_a_view_is_told_its_blocks(self, by: Testing) -> None:
         """A page that has said its token is told the document's root view and the project's kinds, and each view it watches is answered under the number it picked, with the view's blocks as the operator reads them."""
         notes = by.any(Drawn).notes
@@ -482,7 +569,7 @@ class ShellPromises(Part):
         assert len(answered.blocks.blocks) == notes
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_view_watched_is_told_again_once_it_changes(self, by: Testing) -> None:
         """A view a page watches is told again once what it shows changes, without the page asking again: a comment the pile takes shows among what it took."""
         words = f"said {by.any(Words).words}".strip()
@@ -506,7 +593,39 @@ class ShellPromises(Part):
         assert said == [words]
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
+    async def pages_watching_one_view_share_its_reads(self, by: Testing) -> None:
+        """Pages watching one view share its reads: it's read once for all of them, each told every answer under its own number, a page joining told the last at once; and once one page goes, the others go on being told."""
+        started = await by.started(noted(1))
+        first = await opened(started)
+        second = await opened(started)
+        counting = Viewing(module="notes", view="counted", given={"pile": "p"})
+
+        async def counts(page: Page, watch: int, many: int) -> list[int]:
+            """Return how many reads each of the next `many` answers `page` is told says, each told under `watch`."""
+            found: list[int] = []
+            while len(found) < many:
+                told = await heard(page)
+                assert isinstance(told, Answered), told
+                assert told.watch == watch
+                line = told.blocks.blocks[0]
+                assert isinstance(line, Line)
+                found.append(int(line.spans[0].text.split()[2]))
+            return found
+
+        await first.say(Watch(watch=1, viewing=counting))
+        assert await counts(first, 1, 1) == [1]
+        await second.say(Watch(watch=2, viewing=counting))
+        # Read once for both, each read is told to both: neither misses one, as
+        # each would were it read for each page apart.
+        joined = await counts(second, 2, 3)
+        assert joined == list(range(joined[0], joined[0] + 3))
+        assert await counts(first, 1, joined[-1] - 1) == list(range(2, joined[-1] + 1))
+        await first.leave()
+        assert await counts(second, 2, 2) == [joined[-1] + 1, joined[-1] + 2]
+        await second.leave()
+
+    @lup.scenario
     async def what_changes_elsewhere_shows_on_its_own(self, by: Testing) -> None:
         """A view a page watches is told again once what it shows changes by another's hand, the page doing nothing: what the pile takes from elsewhere shows within the longest wait between reads."""
         words = f"said {by.any(Words).words}".strip()
@@ -524,7 +643,7 @@ class ShellPromises(Part):
         assert len(told.blocks.blocks) == 1
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_frame_the_server_cant_read_is_refused_alone(self, by: Testing) -> None:
         """A frame the dashboard can't read is refused on its own, and the page's socket keeps answering what comes after it."""
         garbage = by.any(Garbage).text
@@ -547,7 +666,7 @@ class ShellPromises(Part):
         assert answered.watch == 7
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def every_page_shows_the_same_draft(self, by: Testing) -> None:
         """Every other page open on the dashboard is told the draft as one changes it, so a comment written in one shows in the other, and a closed tab loses nothing; the page that wrote it holds it already, and isn't told it back over what's typed since."""
         words = f"said {by.any(Words).words}"
@@ -568,7 +687,7 @@ class ShellPromises(Part):
         await second.leave()
         await third.leave()
 
-    @lup.promise
+    @lup.scenario
     async def sending_sends_each_part_on_its_own(self, by: Testing) -> None:
         """Sending the draft sends each comment on its own: one whose block takes comments goes, and leaves the draft; one whose block takes none stays in it, saying why, and holds up nothing else."""
         words = f"said {by.any(Words).words}"
@@ -586,7 +705,7 @@ class ShellPromises(Part):
         assert all(each.reason for each in sent.drafted.comments)
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_mark_sent_runs_what_its_block_offers_once(self, by: Testing) -> None:
         """A verb marked on a block shows in the review as what it does, and the send runs the action the block offers under it once, the mark leaving the draft; one held back runs nothing and stays."""
         notes = by.any(Counted).count
@@ -614,7 +733,7 @@ class ShellPromises(Part):
         assert sorted(await gone(started)) == list(range(1, notes))
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_block_seen_runs_what_being_seen_does(self, by: Testing) -> None:
         """A block the page says has been on the operator's screen runs what being seen does, as the block offers it when the server reads it, and the views the page watches are read again; a block that's gone runs nothing."""
         notes = by.any(Counted).count
@@ -634,7 +753,7 @@ class ShellPromises(Part):
         assert sorted(await looked(started)) == list(range(1, notes + 1))
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_comment_on_a_block_marked_goes_as_the_marks_words(
         self, by: Testing
     ) -> None:
@@ -670,7 +789,7 @@ class ShellPromises(Part):
         assert sorted(await dropped(started)) == sorted([f"1: {words}", "2: "])
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_block_offers_one_action_under_each_verb(self, by: Testing) -> None:
         """A block offering two actions under one verb fails as it's made, naming the verb, since Space and the verb's key does one thing on it."""
         del by
@@ -684,7 +803,7 @@ class ShellPromises(Part):
             )
         assert "done" in twice.raised().about
 
-    @lup.promise
+    @lup.scenario
     async def a_comment_that_says_nothing_is_never_sent(self, by: Testing) -> None:
         """A comment that says nothing, blank or only spaces, is dropped at the send rather than sent: what it's on never hears of it, and it leaves the draft, while what was said goes trimmed."""
         blank = by.any(Blank).text()
@@ -704,7 +823,7 @@ class ShellPromises(Part):
         assert await taken(started) == [words.strip()]
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_part_sent_leaves_the_draft_as_it_goes_whatever_is_slow(
         self, by: Testing
     ) -> None:
@@ -740,7 +859,7 @@ class ShellPromises(Part):
         assert sorted(sent.went) == ["fast", "slow"]
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def each_comment_is_taken_once_however_sends_and_writes_meet(
         self, by: Testing
     ) -> None:
@@ -778,7 +897,7 @@ class ShellPromises(Part):
         for page in [first, second, third]:
             await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_comment_on_what_changed_goes_at_the_second_send(
         self, by: Testing
     ) -> None:
@@ -800,7 +919,7 @@ class ShellPromises(Part):
         assert await taken(started) == [words.strip()]
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def a_part_held_back_stays_through_sends_and_goes_once_let_go(
         self, by: Testing
     ) -> None:
@@ -824,7 +943,7 @@ class ShellPromises(Part):
         assert await taken(started) == [words.strip()]
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def every_block_answered_carries_a_version_of_what_it_shows(
         self, by: Testing
     ) -> None:
@@ -839,7 +958,7 @@ class ShellPromises(Part):
             one != other for one, other in zip(versions[0], versions[2], strict=True)
         )
 
-    @lup.promise
+    @lup.scenario
     async def a_comment_reaches_its_party_whoever_takes_it(self, by: Testing) -> None:
         """A comment on a block offering none of its own goes through the inbox to the party the block reaches, or the fold its view was read under does, or to the No agent pile where none does; one the operator sent elsewhere goes there instead of to what its block offers."""
         words = f"said {by.any(Words).words}".strip()
@@ -899,7 +1018,7 @@ class ShellPromises(Part):
             )
         await page.leave()
 
-    @lup.promise
+    @lup.scenario
     async def every_page_is_told_the_review_as_the_draft_changes(
         self, by: Testing
     ) -> None:
@@ -1208,7 +1327,7 @@ def built_at(answered: Accepted) -> Path:
 class PagesPromises(Part):
     """What the operator can count on of the dashboard's page, as the machine builds it."""
 
-    @lup.promise
+    @lup.scenario
     async def a_page_is_built_once_for_what_it_is_built_from(self, by: Testing) -> None:
         """A page is built once for what it's built from: asked again for the same source, the page already built is answered and nothing runs; a file of the source changed, it's built again, elsewhere."""
         drawn = by.any(Source)
@@ -1235,7 +1354,7 @@ class PagesPromises(Part):
             assert (built_at(changed) / "index.html").is_file()
             assert (built / "index.html").is_file()
 
-    @lup.promise
+    @lup.scenario
     async def a_failed_step_leaves_no_page_and_says_where_its_log_is(
         self, by: Testing
     ) -> None:
@@ -1257,7 +1376,7 @@ class PagesPromises(Part):
         assert "ERR_PNPM step failed" in log.read_text()
         assert [each.name for each in log.parent.iterdir()] == [log.name]
 
-    @lup.promise
+    @lup.scenario
     async def a_build_mounts_only_what_it_works_in(self, by: Testing) -> None:
         """A build's containers mount only directories of its own, its copy of the source among them, never the source itself nor anything else of the machine's."""
         started = await by.started(
@@ -1275,7 +1394,7 @@ class PagesPromises(Part):
         assert all(each.is_relative_to(own) for each in mounted_from)
         assert all(not each.is_relative_to(source) for each in mounted_from)
 
-    @lup.promise
+    @lup.scenario
     async def a_source_without_a_package_builds_nothing(self, by: Testing) -> None:
         """A source holding no `package.json` is refused, and podman never runs a build."""
         started = await by.started(

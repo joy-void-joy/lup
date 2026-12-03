@@ -1,9 +1,13 @@
 """The programs' promises: what a caller can count on of running a program.
 
-Unlike every other promise, these start real programs, each a small one that
-either ends as told or waits for good to open a named pipe nothing writes, so
-no verdict depends on how loaded the machine is (`README.md` here, *Its
-promises*).
+Unlike every other promise, these start real programs, since what they promise
+is how the system's processes are started, fed, read, timed and killed, which
+nothing in the process checking them can stand in for. Each is a small one every
+room has (`sh`, `cat`, `printf`, `true`, `false`, `setsid`), which either ends
+as told or waits for good to open a named pipe nothing writes, so a time limit
+always fires on it, and no verdict depends on how loaded the machine is. A
+promise waits on what a program says through another named pipe, never on a
+sleep, and asserts nothing of how long a call took.
 """
 
 import asyncio
@@ -116,7 +120,7 @@ def released(pipe: Path) -> None:
 class ProgramsPromises(lup.Part):
     """What a caller can count on of running a program."""
 
-    @lup.promise
+    @lup.scenario
     async def what_it_is_given_and_prints_arrives_whole(self, by: Testing) -> None:
         """What a program is given reaches its input whole, and what it prints and what it says come back apart, or joined in the order written where merged, through `run` and `awaited` alike."""
         given = by.any(bytes)
@@ -136,7 +140,7 @@ class ProgramsPromises(lup.Part):
             assert ran.output == b"abc"
             assert ran.error == b""
 
-    @lup.promise
+    @lup.scenario
     async def a_status_not_accepted_raises_how_it_ended(self, by: Testing) -> None:
         """A program ending with a status its caller doesn't accept raises `ProgramFailedError`, carrying how it ended; one it accepts, or any where it doesn't check, is answered; through `run` and `awaited` alike."""
         with raises(ProgramFailedError) as failed:
@@ -159,7 +163,7 @@ class ProgramsPromises(lup.Part):
 
         assert looped(through_awaited) == [1, 1, 1, 0]
 
-    @lup.promise
+    @lup.scenario
     async def a_program_that_isnt_there_is_missing(self, by: Testing) -> None:
         """Every way of running a program raises `ProgramMissingError` where it isn't there."""
         with scratch() as here:
@@ -179,7 +183,7 @@ class ProgramsPromises(lup.Part):
 
             looped(on_a_loop)
 
-    @lup.promise
+    @lup.scenario
     async def arguments_arrive_as_given(self, by: Testing) -> None:
         """A program's arguments reach it as given, never read by a shell, through `run` and `awaited` alike."""
 
@@ -189,7 +193,7 @@ class ProgramsPromises(lup.Part):
         assert run("printf", "%s", TRICKY).output == TRICKY.encode()
         assert looped(through_awaited).output == TRICKY.encode()
 
-    @lup.promise
+    @lup.scenario
     async def a_program_past_its_time_is_killed(self, by: Testing) -> None:
         """A program running past `within` is killed, raising `ProgramOverdueError` with its command and the time it had; `awaited` kills what it started in its group too, so nothing it left waits on."""
         within = timedelta(milliseconds=10)
@@ -210,7 +214,7 @@ class ProgramsPromises(lup.Part):
             assert looped(through_awaited) == within
             assert not waited_on(blocked)
 
-    @lup.promise
+    @lup.scenario
     async def a_program_printing_past_its_limit_is_killed(self, by: Testing) -> None:
         """A program printing more than `limit` on its output is killed, raising `ProgramOverflowError`; one printing no more is answered whole."""
 
@@ -221,7 +225,7 @@ class ProgramsPromises(lup.Part):
 
         assert looped(limited) == b"0123456789"
 
-    @lup.promise
+    @lup.scenario
     async def past_kept_its_end_is_kept(self, by: Testing) -> None:
         """Where a program says more than `kept`, what's kept is its end, at least `kept` bytes and at most a read's 64 KiB more, what came before dropped as it runs on."""
         saying = "printf '%1000000s' '' >&2; printf end >&2; printf done"
@@ -234,7 +238,7 @@ class ProgramsPromises(lup.Part):
         assert ran.error.endswith(b" " * 997 + b"end")
         assert len(ran.error) < 1000 + 64 * 1024 + 1000
 
-    @lup.promise
+    @lup.scenario
     async def each_line_printed_is_handed_on_as_it_comes(self, by: Testing) -> None:
         """Each line a program prints, on its output or its error, is handed on as text without its end, a blank one left out and one past a read whole, its last handed on unended; what it prints is kept whole all the same."""
         printed = by.any(Printed)
@@ -259,7 +263,7 @@ class ProgramsPromises(lup.Part):
             == "".join(f"{each}\n" for each in printed.lines).encode() + b"last"
         )
 
-    @lup.promise
+    @lup.scenario
     async def discarded_output_is_waited_on_by_nothing(self, by: Testing) -> None:
         """Where what a program prints is discarded, `awaited` answers once it ends, though it left a process holding what would have been its output, and keeps nothing."""
         discarding = 'cat "$1" & printf printed; printf said >&2; cat > /dev/null'
@@ -284,7 +288,7 @@ class ProgramsPromises(lup.Part):
         assert ran.status == 0
         assert ran.output == ran.error == b""
 
-    @lup.promise
+    @lup.scenario
     async def a_cancelled_wait_kills_what_it_waited_on(self, by: Testing) -> None:
         """Where the wait on `awaited` is cancelled, the program is killed with what it started in its group before the cancellation goes on, so nothing it left waits on."""
         with scratch() as here:
@@ -304,7 +308,7 @@ class ProgramsPromises(lup.Part):
             looped(cancelled)
             assert not waited_on(blocked)
 
-    @lup.promise
+    @lup.scenario
     async def what_left_its_group_is_let_go_past_letting(self, by: Testing) -> None:
         """Where a program `awaited` kills left a process outside its group holding its output, which the kill doesn't reach, the wait gives up on that past `letting` and goes on."""
         with scratch() as here:
@@ -332,7 +336,7 @@ class ProgramsPromises(lup.Part):
             finally:
                 released(blocked)
 
-    @lup.promise
+    @lup.scenario
     async def started_is_talked_to_until_its_input_closes(self, by: Testing) -> None:
         """A program `started` is talked to over its input and output while it runs, and ends once `ended` closes its input, answering its status."""
 
@@ -347,7 +351,7 @@ class ProgramsPromises(lup.Part):
 
         assert looped(talked) == [b"hi\n", None, 0, 0]
 
-    @lup.promise
+    @lup.scenario
     async def started_is_killed_once_its_time_to_end_is_up(self, by: Testing) -> None:
         """A program `started` that's still there once the time `ended` gives it is up is killed."""
         with scratch() as here:
@@ -360,7 +364,7 @@ class ProgramsPromises(lup.Part):
             assert looped(ended) == -signal.SIGKILL
             assert not waited_on(blocked)
 
-    @lup.promise
+    @lup.scenario
     async def spawned_answers_how_it_ended(self, by: Testing) -> None:
         """A program `spawned` is given no input, and answers how it ended: by itself, asked to, or made to; asking one that has ended does nothing."""
         with scratch() as here:
@@ -380,7 +384,7 @@ class ProgramsPromises(lup.Part):
             assert looped(ended) == [0, -signal.SIGTERM, -signal.SIGKILL]
             assert not waited_on(blocked)
 
-    @lup.promise
+    @lup.scenario
     async def detached_appends_to_its_log_in_a_session_of_its_own(
         self, by: Testing
     ) -> None:

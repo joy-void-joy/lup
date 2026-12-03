@@ -2,7 +2,8 @@
 
 Each is checked through the harness, lup started on its default modules with
 transcripts reading a rooms' home made for the promise, written as Claude Code
-writes its records (`docs/field-notes.md`, *A session's record*), and none of
+writes its records (`lup-legacy-2`'s `docs/field-notes.md`, *A session's
+record*, Claude Code 2.1.302), and none of
 the machine's own.
 """
 
@@ -83,7 +84,7 @@ async def searched(started: Started, searching: Searching) -> str:
 class TranscriptsPromises(Part):
     """What searching past sessions can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def the_operators_words_are_found_under_what_they_answered(
         self, by: Testing
     ) -> None:
@@ -107,7 +108,7 @@ class TranscriptsPromises(Part):
             proposed = await searched(started, Searching(words=["propose"], by="agent"))
             assert "I propose readers per runtime" in proposed
 
-    @lup.promise
+    @lup.scenario
     async def a_record_that_grows_is_found_again(self, by: Testing) -> None:
         """A record that grew since a search is read again for what it added, so the next search finds it."""
         with tempfile.TemporaryDirectory() as made:
@@ -123,7 +124,7 @@ class TranscriptsPromises(Part):
                 started, Searching(words=["second"])
             )
 
-    @lup.promise
+    @lup.scenario
     async def a_hit_opens_the_conversation_around_it(self, by: Testing) -> None:
         """A hit names the step it's at, and showing the conversation there gives what was said around it."""
         with tempfile.TemporaryDirectory() as made:
@@ -156,7 +157,7 @@ class TranscriptsPromises(Part):
             assert "before it" in text
             assert "the hit itself" in text
 
-    @lup.promise
+    @lup.scenario
     async def the_operators_words_through_lup_are_found(self, by: Testing) -> None:
         """What the operator said through lup's inbox is found by a search for it, with the moment it was said."""
         with tempfile.TemporaryDirectory() as made:
@@ -179,7 +180,7 @@ class TranscriptsPromises(Part):
             found = await searched(started, Searching(words=["readers", "inbox"]))
             assert "readers per runtime, said through the inbox" in found
 
-    @lup.promise
+    @lup.scenario
     async def the_second_lups_ledger_is_searched(self, by: Testing) -> None:
         """A comment of the operator's in the second lup's ledger is found by a search, under the passage it quoted, once though its review reached several conversations."""
         with tempfile.TemporaryDirectory() as made:

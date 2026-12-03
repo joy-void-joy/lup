@@ -15,8 +15,9 @@ import json
 import os
 import sys
 import tempfile
+from datetime import timedelta
 from pathlib import Path
-from typing import Literal, get_args
+from typing import Literal, get_args, override
 
 from pydantic import Field, JsonValue
 
@@ -31,8 +32,10 @@ from lup.core.testing import (
     Responding,
     Scripted,
     Started,
+    Step,
     Testing,
 )
+from lup.inbox import Inboxed, Nothing
 
 HOME = """
 from lup import Modules, Project
@@ -219,6 +222,31 @@ class Hiding(Model):
         return {kind: path for kind, (asked, path) in kinds.items() if asked}
 
 
+class Homed(Model):
+    """A home a promise gives a container: none, one a passwd entry holds, or one it can't hold; and whether the container's variables name `HOME` beside it."""
+
+    home: (
+        Literal[
+            "/home/op",
+            "/home/with space",
+            "home/op",
+            "/home/op:0",
+            "/home/op\nroot::0:0::/root:/bin/sh",
+        ]
+        | None
+    ) = None
+    named: bool = False
+
+    def refused(self) -> bool:
+        """Say whether a container given it is refused: a home a passwd entry can't hold, or `HOME` named beside one."""
+        return self.home is not None and (
+            self.named
+            or not self.home.startswith("/")
+            or ":" in self.home
+            or "\n" in self.home
+        )
+
+
 class Unpinned(Model):
     """A base image named otherwise than by its digest."""
 
@@ -354,9 +382,38 @@ def covered_as_asked(command: list[str], place: Path, hidden: dict[str, Path]) -
 class HostingPromises(Part):
     """What the operator can count on of the parts that run on their machine."""
 
-    @lup.promise
-    async def every_container_stands_behind_the_same_walls(self, by: Testing) -> None:
-        """Every container lup starts, whatever asked for it and however, stands behind the same walls: the operator's uid inside, every capability dropped, no privilege gained, a limit on processes, reaped, removed when it ends, no image fetched, no log kept."""
+    @lup.invariant
+    def every_container_stands_behind_the_same_walls(self, step: Step) -> bool:
+        """Every container lup starts, whatever asked for it and however, stands behind the same walls: the operator's uid inside, every capability dropped, no privilege gained, a limit on processes, reaped, removed when it ends, no image fetched."""
+        return all(
+            all(wall in each for wall in get_args(Wall.__value__))
+            and any(option.startswith("--pids-limit=") for option in each)
+            for each in step.ran("podman", "run")
+        )
+
+    @lup.invariant
+    def a_mount_is_a_path_as_it_is(self, step: Step) -> bool:
+        """A directory or file lup mounts into a container is mounted by its path as it is, absolute and through no link, which podman would follow to wherever it points."""
+        sources = [
+            Path(field.removeprefix("source="))
+            for each in step.ran("podman", "run")
+            for option in each
+            if option.startswith("--mount=")
+            for field in next(csv.reader([option.removeprefix("--mount=")]))
+            if field.startswith("source=")
+        ]
+        return all(each.resolve() == each for each in sources)
+
+    @lup.invariant
+    def an_image_is_built_from_what_is_there(self, step: Step) -> bool:
+        """A build fetches nothing, and a base is fetched by its digest alone: what's fetched under a name could change."""
+        return all(
+            "--pull=never" in each for each in step.ran("podman", "build")
+        ) and all("@sha256:" in each[-1] for each in step.ran("podman", "pull"))
+
+    @lup.scenario
+    async def a_container_starts_as_its_spec_says(self, by: Testing) -> None:
+        """A container the machine asks for starts under the name its spec gives, whatever else the spec holds."""
         asked = by.any(Asked)
         started = await by.started(
             lup.core.testing.Repository(declaration=HOME),
@@ -366,11 +423,53 @@ class HostingPromises(Part):
         run = await started.serve("started", asked.spec(), Machine())
         assert isinstance(run, Accepted)
         [command] = podman_ran(started, "run")
-        assert all(wall in command for wall in get_args(Wall.__value__))
-        assert any(each.startswith("--pids-limit=") for each in command)
         assert f"--name={asked.name}" in command
 
-    @lup.promise
+    @lup.scenario
+    async def a_container_given_a_home_has_it_as_its_users(self, by: Testing) -> None:
+        """A container given a home has it as its user's, in the passwd entry podman writes for them as in `HOME`, since ssh reads `~` from the passwd entry alone; one given none is left podman's. One whose home a passwd entry can't hold, or naming `HOME` among its variables beside it, is refused, and podman never runs."""
+        asked, homed = by.any(Asked), by.any(Homed)
+        spec: dict[str, JsonValue] = {
+            **asked.spec(),
+            "home": homed.home,
+            "env": {"HOME": "/srv/elsewhere"} if homed.named else {},
+        }
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        run = await started.serve("started", spec, Machine())
+        if homed.refused():
+            assert isinstance(run, Refused)
+            assert acted(started) == []
+            return
+        assert isinstance(run, Accepted), run
+        [command] = podman_ran(started, "run")
+        entries = [
+            each.removeprefix("--passwd-entry=")
+            for each in command
+            if each.startswith("--passwd-entry=")
+        ]
+        homes = [each for each in command if each.startswith("--env=HOME=")]
+        if homed.home is None:
+            assert entries == []
+            assert homes == (["--env=HOME=/srv/elsewhere"] if homed.named else [])
+            return
+        [entry] = entries
+        [fields] = csv.reader([entry], delimiter=":", quoting=csv.QUOTE_NONE)
+        assert fields == [
+            "$USERNAME",
+            "*",
+            "$UID",
+            "$GID",
+            "$NAME",
+            homed.home,
+            "/bin/sh",
+        ]
+        assert homes == [f"--env=HOME={homed.home}"]
+
+    @lup.scenario
     async def a_mount_is_read_only_unless_it_says(self, by: Testing) -> None:
         """A directory lup mounts into a container is read-only there unless the container's spec says otherwise, and lands at its own path, a path holding a comma as one path."""
         asked = by.any(Asked)
@@ -385,9 +484,11 @@ class HostingPromises(Part):
         assert len(binds) == len(asked.sources)
         assert all(("ro=true" in each) != asked.writable for each in binds)
 
-    @lup.promise
-    async def only_the_machines_own_parts_start_a_container(self, by: Testing) -> None:
-        """Only the machine's own parts may start or stop a container: an agent, or any project's code, the home repository's own branch among it, is refused, and podman never runs for it."""
+    @lup.scenario
+    async def a_container_asked_for_by_anyone_else_is_refused(
+        self, by: Testing
+    ) -> None:
+        """An agent, or any project's code, the home repository's own branch among it, asking to start or stop a container is refused, and podman never runs for it."""
         asked = by.any(Asked)
         started = await by.started(
             lup.core.testing.Repository(declaration=HOME),
@@ -401,9 +502,9 @@ class HostingPromises(Part):
         assert isinstance(stopped, Refused)
         assert acted(started) == []
 
-    @lup.promise
+    @lup.scenario
     async def an_image_is_built_only_where_it_isnt_there(self, by: Testing) -> None:
-        """An image is built only where its tag isn't there yet, its base fetched by its digest first where it isn't there either, and the build itself fetches nothing."""
+        """An image is built only where its tag isn't there yet, its base fetched first where it isn't there either."""
         image = {"base": BASE, "definition": "FROM scratch", "project": "harness"}
         tagged, based = by.any(bool), by.any(bool)
         podman = Scripted(
@@ -423,12 +524,10 @@ class HostingPromises(Part):
         built = await started.serve("built", image, Machine())
         assert isinstance(built, Accepted)
         assert json.loads(built.answer())["built"] == (not tagged)
-        builds = podman_ran(started, "build")
-        assert bool(builds) != tagged
-        assert all("--pull=never" in each for each in builds)
+        assert bool(podman_ran(started, "build")) != tagged
         assert bool(podman_ran(started, "pull")) == (not tagged and not based)
 
-    @lup.promise
+    @lup.scenario
     async def a_base_not_named_by_its_digest_is_refused(self, by: Testing) -> None:
         """An image whose base isn't named by its digest is refused, and nothing is fetched or built: what's fetched under a name could change."""
         started = await by.started(
@@ -445,7 +544,7 @@ class HostingPromises(Part):
         assert isinstance(refused, Refused)
         assert acted(started) == []
 
-    @lup.promise
+    @lup.scenario
     async def a_mount_through_a_link_or_relative_path_is_refused(
         self, by: Testing
     ) -> None:
@@ -462,7 +561,7 @@ class HostingPromises(Part):
         assert isinstance(refused, Refused)
         assert acted(started) == []
 
-    @lup.promise
+    @lup.scenario
     async def a_hidden_path_is_covered_by_an_empty_one_read_only(
         self, by: Testing
     ) -> None:
@@ -494,7 +593,7 @@ class HostingPromises(Part):
             [command] = podman_ran(started, "run")
             await asyncio.to_thread(covered_as_asked, command, place, hidden)
 
-    @lup.promise
+    @lup.scenario
     async def podman_failing_is_a_refusal_saying_why(self, by: Testing) -> None:
         """podman failing to start a container refuses the call that asked, saying why, rather than leaving it believed running."""
         asked = by.any(Asked)
@@ -509,7 +608,7 @@ class HostingPromises(Part):
         refused = await started.serve("started", asked.spec(), Machine())
         assert isinstance(refused, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_part_is_handed_only_the_secrets_it_holds(self, by: Testing) -> None:
         """The machine's parts hand a part the secrets kept for its project that it holds, and name those that aren't kept, for the operator to be asked for; another project's secret of the same name is never among them."""
         kept, other = by.any(Kept), by.any(Kept)
@@ -539,7 +638,7 @@ class HostingPromises(Part):
         assert values["values"]["token"] == kept.value
         assert "key" in values["missing"]
 
-    @lup.promise
+    @lup.scenario
     async def only_the_machine_reads_a_secret_and_only_the_operator_keeps_one(
         self, by: Testing
     ) -> None:
@@ -562,7 +661,7 @@ class HostingPromises(Part):
         assert isinstance(held, Refused)
         assert isinstance(given, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_call_is_by_whom_its_socket_says(self, by: Testing) -> None:
         """A call coming in on a container's socket is by that container's project, whatever the call says it's by, or where it says nothing; one coming in on a socket no container lup started has is refused."""
         claimed = by.any(Agent) if by.any(bool) else None
@@ -611,7 +710,7 @@ class HostingPromises(Part):
         )
         assert isinstance(stranger, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_parts_event_goes_from_its_projects_containers_alone(
         self, by: Testing
     ) -> None:
@@ -669,7 +768,7 @@ class HostingPromises(Part):
         )
         assert isinstance(stray, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_call_from_a_room_is_by_its_session(self, by: Testing) -> None:
         """A call coming in on a session's room's socket is by that session's agent, or by the conversation of that session it names, a subagent's, whatever it says it's by; a conversation named from a project's container is refused, and so is a call from a room once it has stopped."""
         session, conversation = by.any(str), by.any(str) if by.any(bool) else None
@@ -716,7 +815,7 @@ class HostingPromises(Part):
         )
         assert isinstance(gone, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_call_to_a_room_part_goes_back_to_the_room_it_came_from(
         self, by: Testing
     ) -> None:
@@ -780,7 +879,7 @@ class HostingPromises(Part):
         )
         assert isinstance(gone, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_room_part_is_offered_to_a_room_alone(self, by: Testing) -> None:
         """A part run in each session's own room is offered, its tools among it, to a session's room alone, the one place it's reached from: a project's container asking what it may call is offered the project's other parts."""
         started = await by.started(
@@ -815,7 +914,7 @@ class HostingPromises(Part):
             assert ("submit" in tools) == roomed
             assert ("Writing" in parts) == roomed
 
-    @lup.promise
+    @lup.scenario
     async def a_part_holding_a_secret_runs_apart_given_only_its_own(
         self, by: Testing
     ) -> None:
@@ -852,7 +951,7 @@ class HostingPromises(Part):
         assert "--name=lup-harmon-project-1" in names
         assert ("--name=lup-harmon-vault-Vault-1" in names) == kept
 
-    @lup.promise
+    @lup.scenario
     async def a_call_reaches_its_own_projects_parts_or_the_machines(
         self, by: Testing
     ) -> None:
@@ -886,7 +985,7 @@ class HostingPromises(Part):
         assert json.loads(from_own.answer())["to"] == f"{own}/listening.sock"
         assert json.loads(from_other.answer())["to"] is None
 
-    @lup.promise
+    @lup.scenario
     async def a_plan_serving_a_name_twice_is_refused(self, by: Testing) -> None:
         """A project whose plan serves one name from two parts is refused before any of its containers starts, rather than a call going to whichever part comes first."""
         door = by.any(Tied).door
@@ -910,7 +1009,7 @@ class HostingPromises(Part):
             each for each in podman_ran(started, "run") if "--interactive" in each
         ]
 
-    @lup.promise
+    @lup.scenario
     async def a_name_unsafe_as_a_path_is_refused(self, by: Testing) -> None:
         """A repository's, a module's or a part's name that could be read as more than one name in a path or on podman's command line is refused before any container starts."""
         unsafe = by.any(Unsafe)
@@ -930,7 +1029,7 @@ class HostingPromises(Part):
         assert isinstance(opened, Refused)
         assert not [each for each in podman_ran(started, "run") if "--detach" in each]
 
-    @lup.promise
+    @lup.scenario
     async def each_container_has_its_own_environment(self, by: Testing) -> None:
         """Each container of a project syncs its Python environment and uv's cache in directories of its own, so code running in one never writes what another imports."""
         podman = Scripted(
@@ -1107,7 +1206,7 @@ class Escaping(Model):
 def files_in(path: Path) -> dict[str, str]:
     """Return each file under `path`, by its path from it, with its text."""
     return {
-        each.relative_to(path).as_posix(): each.read_text()
+        each.relative_to(path).as_posix(): each.read_text(newline="")
         for each in path.rglob("*")
         if each.is_file()
     }
@@ -1116,7 +1215,7 @@ def files_in(path: Path) -> dict[str, str]:
 class TreesPromises(Part):
     """What the operator can count on of what runs from a commit they approved: its files are what the commit names."""
 
-    @lup.promise
+    @lup.scenario
     async def an_export_holds_what_the_commit_names(self, by: Testing) -> None:
         """A commit written out holds each file its tree names, with the content its id says, an executable file kept executable, and nothing else."""
         files = by.any(Files)
@@ -1132,7 +1231,7 @@ class TreesPromises(Part):
         assert files_in(path) == files.expected()
         assert os.access(path / "run.sh", os.X_OK) == files.runnable
 
-    @lup.promise
+    @lup.scenario
     async def an_object_that_isnt_what_its_id_says_is_refused(
         self, by: Testing
     ) -> None:
@@ -1157,7 +1256,7 @@ class TreesPromises(Part):
         exported = await started.serve("exported", committed.exporting(), Machine())
         assert isinstance(exported, Refused) == (planted != files.nested)
 
-    @lup.promise
+    @lup.scenario
     async def git_reads_the_repository_alone(self, by: Testing) -> None:
         """git, reading a commit's objects, is held to the repository's own git directory, reading no `commondir`, graft, shallow file, replace ref, commit-graph or configuration but the repository's own, with nothing that could run code."""
         committed = Committed.of(by.any(Files))
@@ -1185,7 +1284,7 @@ class TreesPromises(Part):
             assert "core.fsmonitor=false" in each.arguments
             assert f"core.hooksPath={os.devnull}" in each.arguments
 
-    @lup.promise
+    @lup.scenario
     async def a_link_leaving_the_export_is_refused(self, by: Testing) -> None:
         """A commit holding a link that points outside its export is refused, rather than written out to lead a container elsewhere."""
         escaping = by.any(Escaping)
@@ -1203,7 +1302,7 @@ class TreesPromises(Part):
         exported = await started.serve("exported", committed.exporting(), Machine())
         assert isinstance(exported, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def only_the_machine_writes_out_a_commit(self, by: Testing) -> None:
         """Only the machine's own parts may write out a commit: an agent or a project's code asking is refused, and git never runs for it."""
         committed = Committed.of(by.any(Files))
@@ -1217,7 +1316,7 @@ class TreesPromises(Part):
         assert isinstance(exported, Refused)
         assert started.ran("git") == []
 
-    @lup.promise
+    @lup.scenario
     async def an_abbreviated_commit_is_refused(self, by: Testing) -> None:
         """A commit named otherwise than by its whole id, abbreviated or by a ref, is refused before git runs: those name whatever the store says."""
         named = by.any(Abbreviated)
@@ -1260,7 +1359,7 @@ class Approved(Model):
 class ApprovalsPromises(Part):
     """What the operator can count on of what runs: nothing they haven't approved, and what they're asked before it does."""
 
-    @lup.promise
+    @lup.scenario
     async def what_runs_is_what_was_approved_last(self, by: Testing) -> None:
         """A project runs the commit approved last, by a landing's review or by the operator answering the question asked, and nothing before its first approval."""
         approvals = by.any(list[Approved])
@@ -1278,7 +1377,7 @@ class ApprovalsPromises(Part):
         last = approvals[-1].commit if approvals else None
         assert json.loads(approval.answer())["commit"] == last
 
-    @lup.promise
+    @lup.scenario
     async def only_the_operator_or_their_review_approves(self, by: Testing) -> None:
         """Only the operator approves a commit to run, answering the question asked or reviewing a landing, which the machine records: an agent or a project's code asking to approve, record or read an approval is refused, and nothing is approved."""
         caller = by.any(Agent) if by.any(bool) else Codebase(repository="harmon")
@@ -1296,7 +1395,7 @@ class ApprovalsPromises(Part):
         assert isinstance(approval, Accepted)
         assert json.loads(approval.answer())["commit"] is None
 
-    @lup.promise
+    @lup.scenario
     async def the_question_shows_what_changed_what_holds_first(
         self, by: Testing
     ) -> None:
@@ -1339,7 +1438,63 @@ class ApprovalsPromises(Part):
         assert [each["path"] for each in question["holding"]] == holding
         assert question["dependencies"] == ("uv.lock" in changed)
 
-    @lup.promise
+    @lup.scenario
+    async def asked_in_the_inbox_it_waits_until_approved_or_kept(
+        self, by: Testing
+    ) -> None:
+        """A commit asked about in its project's inbox waits on the operator there, lup's own item, asked once however often it's asked, its review a diff of each file changed between the two commits written out, until they approve it, which records the approval, or keep what runs, which records none; either answers it."""
+        was, now = by.any(Files), by.any(Files)
+        approving = by.any(bool)
+        before, after = Committed.of(was), Committed.of(now)
+        store = Store(objects=[*before.store.objects, *after.store.objects])
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"git": store},
+            machine=True,
+        )
+        operator = lup.Operator()
+        approve = {"repository": "harmon", "commit": before.commit}
+        await started.run("machine", "approve", approve, operator)
+        questioned = {
+            "project": "harmon",
+            "common": "/srv/harmon.git",
+            "tip": after.commit,
+        }
+        asked = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(asked, Accepted), asked
+        item: int = json.loads(asked.answer())["item"]
+        harmon = Codebase(repository="harmon")
+
+        async def waiting() -> list[int]:
+            standing = await started.serve("standing", Nothing(), harmon)
+            assert isinstance(standing, Accepted), standing
+            return Inboxed.model_validate_json(standing.answer()).waiting
+
+        assert item in await waiting()
+        again = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(again, Accepted), again
+        assert json.loads(again.answer())["item"] == item
+        waits = {**questioned, "before": before.commit, "item": item}
+        review = await started.view("machine", "review", waits, operator)
+        assert isinstance(review, Accepted), review
+        assert isinstance(review.output, lup.Blocks)
+        old, new = was.expected(), now.expected()
+        changed = sorted(
+            path for path in old.keys() | new.keys() if old.get(path) != new.get(path)
+        )
+        diffs = [each for each in review.output.every() if isinstance(each, lup.Diff)]
+        assert [each.path for each in diffs] == changed
+        answered = await started.run(
+            "machine", "yes" if approving else "keep_running", waits, operator
+        )
+        assert isinstance(answered, Accepted), answered
+        approval = await started.serve("approval", {"project": "harmon"}, Machine())
+        assert isinstance(approval, Accepted)
+        runs = after.commit if approving else before.commit
+        assert json.loads(approval.answer())["commit"] == runs
+        assert item not in await waiting()
+
+    @lup.scenario
     async def the_whole_diff_is_of_what_would_run(self, by: Testing) -> None:
         """The whole diff the operator reads is git's comparison of the two commits written out, each file what its id says, with no repository, configuration or diff driver of anyone's having a say in it."""
         was, now = by.any(Files), by.any(Files)
@@ -1419,6 +1574,74 @@ the plan of a part holding nothing and one holding a secret, and every run and
 stop succeeding."""
 
 
+class Noting(Responding):
+    """podman as a promise opening a project of one part serving a tool stands it in, the image there and every run and stop succeeding, saying as it's asked to stop each container: what a promise waits on, rather than on time."""
+
+    def __init__(self) -> None:
+        """Stand in for podman, no container stopped yet."""
+        self.stops: dict[str, asyncio.Event] = {}
+
+    def stop_of(self, container: str) -> asyncio.Event:
+        """Return what's set once podman is asked to stop `container`."""
+        return self.stops.setdefault(container, asyncio.Event())
+
+    @override
+    def answered(self, arguments: list[str], given: bytes | None) -> Answering | None:
+        """Answer one run as `NOTES_PLAN`'s project's podman would."""
+        del given
+        match arguments:
+            case ["version", *_]:
+                return VERSIONED
+            case ["stop", *_, container]:
+                self.stop_of(container).set()
+                return Answering()
+            case ["run", "--interactive", *_]:
+                return Answering(output=json.dumps(NOTES_PLAN))
+            case ["image", "exists", *_] | ["run", "--detach", *_]:
+                return Answering()
+            case _:
+                return None
+
+
+class Held(Model):
+    """How many calls a container is answering as its project opens again, and how long it may go on answering them once replaced (`Projects.draining`)."""
+
+    calls: int = Field(ge=1, le=3)
+    draining: timedelta = Field(
+        default=timedelta(days=7), ge=timedelta(days=7), le=timedelta(days=7)
+    )
+
+
+async def seated_room(started: Started, repository: str) -> str:
+    """Seat a session's room of `repository`, as the machine's parts do as it starts, and return its directory of sockets."""
+    made = await started.serve("directory", {"container": "room"}, Machine())
+    assert isinstance(made, Accepted)
+    room: str = json.loads(made.answer())["path"]
+    seated: JsonValue = {
+        "repository": repository,
+        "session": "s1",
+        "container": "room",
+        "directory": room,
+    }
+    await started.serve("seated", seated, Machine())
+    return room
+
+
+async def noted(started: Started, room: str) -> str | None:
+    """Route a call to the `note` tool from the session's room on `room`, as the machine routes one coming in there, and return the container it goes to."""
+    call: JsonValue = {
+        "format": 1,
+        "kind": "tool",
+        "tool": "note",
+        "given": {},
+        "by": None,
+    }
+    route = await started.serve("routed", {"directory": room, "call": call}, Machine())
+    assert isinstance(route, Accepted), route
+    container: str | None = json.loads(route.answer())["container"]
+    return container
+
+
 class Repository(Model):
     """A project a caller may say they ask about."""
 
@@ -1428,7 +1651,7 @@ class Repository(Model):
 class ProjectsPromises(Part):
     """What the operator can count on of what runs of a project: the commit they approved last, and nothing before."""
 
-    @lup.promise
+    @lup.scenario
     async def nothing_of_a_project_runs_before_its_first_approval(
         self, by: Testing
     ) -> None:
@@ -1443,7 +1666,7 @@ class ProjectsPromises(Part):
         assert isinstance(opened, Refused)
         assert podman_ran(started, "run") == []
 
-    @lup.promise
+    @lup.scenario
     async def a_project_runs_the_commit_approved_last(self, by: Testing) -> None:
         """A project's containers run the commit the operator approved last, written out from git's objects and mounted read-only, never one approved before it."""
         first, last = Committed.of(by.any(Files)), Committed.of(by.any(Files))
@@ -1473,7 +1696,7 @@ class ProjectsPromises(Part):
         assert all(f"/harmon/{last.commit}," in each for each in mounted)
         assert all("ro=true" in each for each in mounted)
 
-    @lup.promise
+    @lup.scenario
     async def opening_again_stops_what_ran_before(self, by: Testing) -> None:
         """Opening a project again stops each container it ran before, before starting those of the commit approved last, so two never run under one name."""
         started = await started_approved(by, OPENING_PODMAN)
@@ -1491,7 +1714,7 @@ class ProjectsPromises(Part):
         stopped = [each[-1] for each in podman_ran(started, "stop")]
         assert stopped == containers
 
-    @lup.promise
+    @lup.scenario
     async def a_caller_is_offered_what_their_socket_says_they_may_call(
         self, by: Testing
     ) -> None:
@@ -1531,7 +1754,7 @@ class ProjectsPromises(Part):
         )
         assert isinstance(stranger, Refused)
 
-    @lup.promise
+    @lup.scenario
     async def a_room_is_offered_the_verbs_its_project_declares(
         self, by: Testing
     ) -> None:
@@ -1559,7 +1782,7 @@ class ProjectsPromises(Part):
         assert "pin" in [each["kind"]["name"] for each in offer["looks"]["verbs"]]
         assert "notes" in [each["name"] for each in offer["modules"]]
 
-    @lup.promise
+    @lup.scenario
     async def a_restart_cuts_no_call(self, by: Testing) -> None:
         """Opening a project it runs starts the containers of this opening beside those running, and stops those only once every container of this opening has started, so calls always have somewhere to go."""
         started = await started_approved(by, OPENING_PODMAN)
@@ -1591,7 +1814,35 @@ class ProjectsPromises(Part):
         )
         assert last_start < first_stop
 
-    @lup.promise
+    @lup.scenario
+    async def a_replaced_container_answers_its_calls_to_their_end(
+        self, by: Testing
+    ) -> None:
+        """Opening a project again routes each call after it to this opening's containers, and stops one it ran before only once each call it was answering is delivered, however long that one was held, or once a week has passed on the clock (`Projects.draining`): a wait on the operator outlives the opening."""
+        held, podman = by.any(Held), Noting()
+        loop = asyncio.get_running_loop()
+        started = await started_approved(by, podman)
+        first = await started.serve("opened", Opens().given(), Machine())
+        assert isinstance(first, Accepted), first
+        [old] = json.loads(first.answer())["containers"]
+        room = await seated_room(started, "harmon")
+        routed = [await noted(started, room) for _ in range(held.calls)]
+        assert routed == [old] * held.calls
+        replacing = loop.time()
+        again = await started.serve("opened", Opens().given(), Machine())
+        assert isinstance(again, Accepted), again
+        [new] = json.loads(again.answer())["containers"]
+        assert await noted(started, room) == new
+        stopping, delivered = podman.stop_of(old), 0
+        while delivered < held.calls and not stopping.is_set():
+            answered = await started.serve("delivered", {"container": old}, Machine())
+            assert isinstance(answered, Accepted), answered
+            delivered += 1
+        await stopping.wait()
+        draining = held.draining.total_seconds()
+        assert delivered == held.calls or loop.time() - replacing >= draining
+
+    @lup.scenario
     async def a_restart_that_fails_leaves_the_project_running(
         self, by: Testing
     ) -> None:
@@ -1643,7 +1894,7 @@ class Failing(lup.MutableModel, Responding):
 class LendingPromises(Part):
     """What the operator can count on of what their machine lends a part acting for agents: only to a part holding it, running apart."""
 
-    @lup.promise
+    @lup.scenario
     async def a_part_is_lent_the_git_directory_and_login_it_holds(
         self, by: Testing
     ) -> None:
@@ -1718,7 +1969,7 @@ class LendingPromises(Part):
 class ClearingPromises(Part):
     """What the operator can count on of the machine's parts starting again: nothing left running that no call reaches."""
 
-    @lup.promise
+    @lup.scenario
     async def the_machine_stops_every_container_it_left(self, by: Testing) -> None:
         """Every container lup starts is labelled as lup's and its project's, and clearing stops every container so labelled, as the machine's parts start, those a machine that stopped before left among them; only the machine's own parts may clear."""
         asked = by.any(Asked)
@@ -1739,7 +1990,7 @@ class ClearingPromises(Part):
         assert stopped
         assert all("--filter=label=lup.machine" in each for each in stopped)
 
-    @lup.promise
+    @lup.scenario
     async def the_machine_opens_again_what_it_ran(self, by: Testing) -> None:
         """As the machine's parts start, they open again each project they ran before they last stopped, at the commit approved last; with nothing run before, they open nothing."""
         ran = by.any(bool)
@@ -1751,7 +2002,7 @@ class ClearingPromises(Part):
         answer = json.loads(resumed.answer())
         assert ("harmon" in answer["opened"]) == ran
 
-    @lup.promise
+    @lup.scenario
     async def a_project_registered_is_opened_as_the_machine_starts(
         self, by: Testing
     ) -> None:
@@ -1772,7 +2023,7 @@ class ClearingPromises(Part):
         assert isinstance(resumed, Accepted)
         assert "harmon" in json.loads(resumed.answer())["opened"]
 
-    @lup.promise
+    @lup.scenario
     async def where_a_project_is_registered_is_the_machines_word(
         self, by: Testing
     ) -> None:
@@ -1804,7 +2055,7 @@ class Podmanless(Model):
 class WithoutPromises(Part):
     """What the operator can count on of the machine without a program it uses: the parts needing it don't start, the others do."""
 
-    @lup.promise
+    @lup.scenario
     async def without_podman_only_what_needs_it_is_refused(self, by: Testing) -> None:
         """Without podman, or with one at a version lup doesn't take, the part holding it isn't made and what needs it is refused, saying it's podman and why, while the machine's other parts answer: the operator can still keep a secret; with one it takes, it starts containers."""
         podman = by.any(Podmanless).version
@@ -1841,7 +2092,7 @@ class WithoutPromises(Part):
         if isinstance(run, Refused):
             assert "podman" in run.rejection.about
 
-    @lup.promise
+    @lup.scenario
     async def the_machine_stopping_stops_its_projects(self, by: Testing) -> None:
         """As the machine's parts stop, every container of every project they run is stopped: nothing would route calls to it."""
         started = await started_approved(by, OPENING_PODMAN)
@@ -1858,7 +2109,7 @@ class WithoutPromises(Part):
         stopped = [each[-1] for each in podman_ran(started, "stop")]
         assert stopped == containers
 
-    @lup.promise
+    @lup.scenario
     async def the_operator_sees_what_the_machine_runs(self, by: Testing) -> None:
         """The operator can ask what the machine runs: each project open with the commit it runs and its containers, each registered and not open; an agent or a project's code can't."""
         opened = by.any(bool)
@@ -1877,7 +2128,7 @@ class WithoutPromises(Part):
         assert (committed.commit in status.output.text()) == opened
         assert ("lup-harmon-project-1" in shown) == opened
 
-    @lup.promise
+    @lup.scenario
     async def what_a_container_prints_is_kept_capped(self, by: Testing) -> None:
         """What a project's container prints goes to a file of its own, capped in size, which no container mounts; a container run to its end, whose output its caller reads, keeps nothing."""
         started = await started_approved(by, OPENING_PODMAN)
@@ -1909,7 +2160,7 @@ class HereCommand(Model):
 class HerePromises(Part):
     """What the operator can count on of a command `lup` answers where it's typed: the machine never carries it."""
 
-    @lup.promise
+    @lup.scenario
     async def a_command_answered_where_typed_is_never_carried(
         self, by: Testing
     ) -> None:
@@ -1959,7 +2210,7 @@ class HerePromises(Part):
         assert isinstance(refused, Refused)
         assert isinstance(carried, Accepted)
 
-    @lup.promise
+    @lup.scenario
     async def status_says_why_a_project_isnt_open(self, by: Testing) -> None:
         """Where opening a project registered was refused, the operator's status says why, beside saying it isn't open."""
         podman = Scripted(
@@ -2010,7 +2261,7 @@ class Failures(Model):
 class BuildingPromises(Part):
     """What the operator can count on of an image built over a network that fails at times."""
 
-    @lup.promise
+    @lup.scenario
     async def a_build_failing_for_a_moment_is_built_again(self, by: Testing) -> None:
         """An image whose build fails is built again, three times at most: a failure that passes is built; one that doesn't is refused, saying podman's words."""
         podman = Flaky(failing=by.any(Failures).failing)
@@ -2028,7 +2279,7 @@ class BuildingPromises(Part):
 class MachinewidePromises(Part):
     """What the operator can count on of a part one for the whole machine that doesn't hold the machine: it runs in a container of its own, from the machine's own code, holding only what it declares."""
 
-    @lup.promise
+    @lup.scenario
     async def a_part_one_for_the_machine_runs_in_a_container_of_its_own(
         self, by: Testing
     ) -> None:
@@ -2107,7 +2358,7 @@ class MachinewidePromises(Part):
         assert isinstance(hosted, Accepted)
         assert json.loads(hosted.answer())["to"] is not None
 
-    @lup.promise
+    @lup.scenario
     async def every_part_holding_the_store_runs_in_the_stores_container(
         self, by: Testing
     ) -> None:
@@ -2150,7 +2401,7 @@ class MachinewidePromises(Part):
         assert "inbox.Inboxes" in asked
         assert "core.Store" in asked
 
-    @lup.promise
+    @lup.scenario
     async def a_machinewide_container_starts_whatever_its_tree_holds(
         self, by: Testing
     ) -> None:
@@ -2205,7 +2456,7 @@ class Aim(Model):
 class AimingPromises(Part):
     """What the operator can count on of the machine calling one project's part: it reaches that project's container, and no other."""
 
-    @lup.promise
+    @lup.scenario
     async def the_machines_call_reaches_the_project_it_names(self, by: Testing) -> None:
         """A service call the machine's own parts make to a part one per project goes to the container of the project the call names, never another project's: one naming no project, or a project running no such part, is refused; and only the machine's own parts may aim one."""
         aim = by.any(Aim).project

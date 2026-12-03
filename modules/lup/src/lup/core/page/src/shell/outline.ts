@@ -46,7 +46,7 @@ function outlined(node: Node, open: (node: Node) => boolean, shown: (kind: strin
                 sighted: null,
                 standing: child.block?.standing ?? null,
                 aside: [],
-                home: null,
+                home: null, beside: null,
                 kind,
                 summary: summaryOf(child),
                 open: open(child),
