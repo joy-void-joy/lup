@@ -14,6 +14,7 @@ firing wherever hypothesis picks: a promise holds whenever it looks.
 
 import asyncio
 import csv
+import fcntl
 import hashlib
 import io
 import json
@@ -22,6 +23,7 @@ import shlex
 import sys
 import tarfile
 import tempfile
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal, get_args
@@ -44,14 +46,21 @@ from lup.core.testing import (
     Scripted,
     Section,
     Started,
+    Step,
     Testing,
     TypedIn,
 )
 
 
 def home(kept: Path, *settings: str) -> str:
-    """Return the home repository's declaration, as lup's own declares it, its rooms keeping what they share across sessions in `kept`, the machine given `settings` beside it, each a field as a declaration writes it."""
-    given = ", ".join([f"rooms_keep=Path({str(kept)!r})", *settings])
+    """Return the home repository's declaration, as lup's own declares it, its rooms keeping what they share across sessions in `kept`, the second lup's state read in `kept` too, never where the operator's is, the machine given `settings` beside it, each a field as a declaration writes it."""
+    given = ", ".join(
+        [
+            f"rooms_keep=Path({str(kept)!r})",
+            f"second_lup_state=Path({str(kept / SECOND_LUP)!r})",
+            *settings,
+        ]
+    )
     return f"""
 from datetime import timedelta
 from pathlib import Path
@@ -68,6 +77,9 @@ REPOSITORY = "harmon"
 
 HOLDER = "lup.machine.environment.sessions.holder"
 """The holder's module, which the machine's Python runs."""
+
+SECOND_LUP = "second-lup"
+"""Where the second lup keeps its state, among what the promise's rooms keep."""
 
 
 class Stored(Model):
@@ -273,11 +285,29 @@ class Curl(Model, Responding):
         return Answering()
 
 
+class Beginning(Model):
+    """How a holder begins its session's conversation, of which the promises read whether it's started or goes on, lup's id for it, and the runtime's it goes on with."""
+
+    begun: str
+    session: str
+    known_as: str | None = None
+
+
 class Holding(Model):
-    """What a holder is started with, of which the promises read the socket it listens on for the room's first program, and the worktree its session works in."""
+    """What a holder is started with, of which the promises read the socket it listens on for the room's first program, the worktree its session works in, and how it begins it."""
 
     room: Path
     worktree: Path
+    begin: Beginning
+
+
+def holds(run: ProgramRun) -> Holding | None:
+    """Return what `run` started a holder with, where it started one."""
+    if HOLDER not in run.arguments or "start" not in run.arguments:
+        return None
+    if run.given is None:
+        return None
+    return Holding.model_validate_json(run.given)
 
 
 class Ordered(Model):
@@ -453,6 +483,46 @@ class Machined(Model, arbitrary_types_allowed=True):
     holder: Holder
     common: Path
     """The project's common git directory on the machine."""
+    kept: Path
+    """Where the machine's rooms keep what they share across sessions, the
+    second lup's state among it (`SECOND_LUP`)."""
+
+    async def taken(
+        self, name: str, known_as: str, worktree: Path, prompt: str | None = None
+    ) -> Accepted | Refused:
+        """Take over the conversation Claude Code calls `known_as`, run in `worktree`, as a session called `name`, its first turn `prompt` where given, as the operator does, and say what came of it."""
+        return await self.started.run(
+            "machine",
+            "launch",
+            {
+                "repository": REPOSITORY,
+                "name": name,
+                "resume": known_as,
+                "worktree": str(worktree),
+                **({} if prompt is None else {"prompt": prompt}),
+            },
+            Operator(),
+        )
+
+    def recorded(self, known_as: str, worktree: Path) -> None:
+        """Keep a record of the conversation Claude Code calls `known_as`, run in `worktree`, where the project's rooms keep their history, as Claude Code files one: in the folder named for the directory it ran in, each character but an ASCII letter or digit a `-`."""
+        common = hashlib.sha256(str(self.common).encode()).hexdigest()
+        folder = "".join(
+            each if each.isascii() and each.isalnum() else "-" for each in str(worktree)
+        )
+        history = self.kept / "homes" / "projects" / common / "claude" / "projects"
+        record = history / folder / f"{known_as}.jsonl"
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text('{"type": "user"}\n')
+
+    def writer(self, known_as: str, launch: str) -> Path:
+        """Return the lock the second lup's launch `launch` holds while it writes the conversation Claude Code calls `known_as`, as its state keeps it, made with the file naming the launch beside it."""
+        writers = self.kept / SECOND_LUP / "writers" / "claude"
+        writers.mkdir(parents=True, exist_ok=True)
+        (writers / f"{known_as}.launch").write_text(launch)
+        lock = writers / f"{known_as}.lock"
+        lock.touch()
+        return lock
 
     async def session(
         self,
@@ -687,7 +757,13 @@ async def machined(
         )
         assert isinstance(opened, Accepted), opened
         try:
-            yield Machined(started=started, podman=podman, holder=holder, common=common)
+            yield Machined(
+                started=started,
+                podman=podman,
+                holder=holder,
+                common=common,
+                kept=place / "kept",
+            )
         finally:
             await started.stopped()
 
@@ -863,6 +939,16 @@ class Runtimed(Model):
     runtime: Literal["claude", "codex"]
 
 
+class Conversed(Model):
+    """A conversation lup didn't start, as the second lup ran one: the runtime's id for it."""
+
+    known_as: uuid.UUID
+
+    def id(self) -> str:
+        """Return the id as Claude Code writes one."""
+        return str(self.known_as)
+
+
 class Called(Model):
     """A call a session's conversation is about to make, as its hook says it: to one of lup's own tools or another, by the session's own conversation or a subagent's."""
 
@@ -1030,6 +1116,124 @@ class SessionsPromises(Part):
                 each.text for each in machine.holder.orders if each.order == "turn"
             ]
             assert turns == ([words] if prompted else [])
+
+    @lup.invariant
+    def only_the_operator_takes_a_conversation_over(self, step: Step) -> bool:
+        """No call but the operator's starts a session going on with a conversation: an agent's spawn and a project's code start theirs afresh, so neither takes over another's conversation, the operator's own among them."""
+        resumed = [
+            each
+            for run in step.programs
+            if (each := holds(run)) is not None and each.begin.begun == "resume"
+        ]
+        return not resumed or isinstance(step.by(), Operator)
+
+    @lup.scenario
+    async def a_conversation_the_second_lup_ran_goes_on_where_it_ran(
+        self, by: Testing
+    ) -> None:
+        """`lup spawn NAME --resume ID --worktree PATH` goes on with the conversation the runtime calls `ID`, from the record the project's rooms keep of it run in that worktree: its holder resumes it there, under the runtime's id as lup's, so the agent the inbox knew by it, ended as a conversion of the second lup's leaves them, is named so and holds what they held again. It's told once, beside its first start, that it's in this lup now; its first turn is `--prompt`'s words where they're given; and it isn't taken over twice."""
+        named, words, prompted = by.any(Named).name, by.any(Words).text, by.any(bool)
+        known_as = by.any(Conversed).id()
+        async with machined(by) as machine:
+            worktree = machine.common / "tree" / named
+            await asyncio.to_thread(worktree.mkdir)
+            await asyncio.to_thread(machine.recorded, known_as, worktree)
+            agent = Agent.of(known_as).model_dump(mode="json")
+            opened = await machine.started.serve(
+                "concern",
+                {"agent": agent, "said": {"text": "watch the keys", "title": "keys"}},
+                Codebase(repository=REPOSITORY),
+            )
+            assert isinstance(opened, Accepted), opened
+            ended = await machine.started.serve(
+                "agent_ended", {"repository": REPOSITORY, "agent": agent}, Machine()
+            )
+            assert isinstance(ended, Accepted), ended
+            assert await machine.holding("keys") == "@no-agent"
+            where = lup.core.testing.TypedIn(
+                directory=machine.common / "tree" / "dev",
+                repository=REPOSITORY,
+                common=machine.common,
+            )
+            prompt = [f"--prompt={words}"] if prompted else []
+            typed = await machine.started.typed(
+                [
+                    "spawn",
+                    named,
+                    f"--resume={known_as}",
+                    f"--worktree={worktree}",
+                    *prompt,
+                ],
+                Operator(),
+                typed_in=where,
+            )
+            assert typed.status == 0, typed
+            [holding] = machine.holder.holds
+            assert holding.worktree == worktree
+            assert holding.begin.begun == "resume"
+            assert holding.begin.session == holding.begin.known_as == known_as
+            assert await machine.holding("keys") == f"@{named}"
+            turns = [
+                each.text for each in machine.holder.orders if each.order == "turn"
+            ]
+            assert turns == ([words] if prompted else [])
+            first = await machine.hooked(known_as, "SessionStart", {"source": "resume"})
+            again = await machine.hooked(known_as, "SessionStart", {"source": "resume"})
+            assert spoken(first).told is not None
+            assert spoken(again).told is None
+            twice = await machine.taken("again", known_as, worktree)
+            assert isinstance(twice, Refused)
+            assert named in twice.rejection.about
+            assert len(machine.holder.holds) == 1
+
+    @lup.scenario
+    async def a_conversation_goes_on_only_from_a_record_its_rooms_keep(
+        self, by: Testing
+    ) -> None:
+        """A conversation the project's rooms keep no record of run in the worktree named, as one run in another worktree or in no room of the project's, isn't taken over: refused before any holder or room starts, lup holding no session of it."""
+        named, known_as, elsewhere = (
+            by.any(Named).name,
+            by.any(Conversed).id(),
+            by.any(bool),
+        )
+        async with machined(by) as machine:
+            worktree = machine.common / "tree" / named
+            await asyncio.to_thread(worktree.mkdir)
+            if elsewhere:
+                other = machine.common / "tree" / "other"
+                await asyncio.to_thread(machine.recorded, known_as, other)
+            refused = await machine.taken(named, known_as, worktree)
+            assert isinstance(refused, Refused)
+            assert known_as in refused.rejection.about
+            assert machine.holder.holds == []
+            assert not [
+                each for each in machine.started.ran("podman") if "--detach" in each
+            ]
+            assert all(each.session != known_as for each in await machine.listed())
+
+    @lup.scenario
+    async def a_conversation_the_second_lup_still_writes_isnt_taken_over(
+        self, by: Testing
+    ) -> None:
+        """While a launch of the second lup's holds its lock on writing a conversation, taking the conversation over is refused, naming the launch, before any holder starts, since two processes writing one conversation branch its record; once the launch lets go, it goes on here."""
+        named, known_as = by.any(Named).name, by.any(Conversed).id()
+        launch = "6ead03247923f7fd"
+        async with machined(by) as machine:
+            worktree = machine.common / "tree" / named
+            await asyncio.to_thread(worktree.mkdir)
+            await asyncio.to_thread(machine.recorded, known_as, worktree)
+            lock = await asyncio.to_thread(machine.writer, known_as, launch)
+            held = await asyncio.to_thread(os.open, lock, os.O_RDWR)
+            try:
+                await asyncio.to_thread(fcntl.flock, held, fcntl.LOCK_EX)
+                refused = await machine.taken(named, known_as, worktree)
+            finally:
+                await asyncio.to_thread(os.close, held)
+            assert isinstance(refused, Refused)
+            assert launch in refused.rejection.about
+            assert machine.holder.holds == []
+            taken = await machine.taken(named, known_as, worktree)
+            assert isinstance(taken, Accepted), taken
 
     @lup.scenario
     async def a_room_holds_the_machines_own_lup_whole(self, by: Testing) -> None:

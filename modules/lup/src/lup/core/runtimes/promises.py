@@ -610,3 +610,40 @@ class RecordsPromises(Part):
                     elsewhere / f"{SESSION}.jsonl"
                 )
             assert ClaudeRecords().found(home) == []
+
+    @lup.scenario
+    async def a_conversation_goes_on_from_where_its_runtime_finds_it(
+        self, by: Testing
+    ) -> None:
+        """A conversation to go on with is found where its runtime would find it, and nowhere else: Claude Code's in the folder of the directory it runs in, never another's; Codex's by its id, wherever it ran. Neither is found through a link, nor by an id naming a path."""
+        worktree, other = Path("/work/lup.git/tree/dev"), Path("/work/lup.git/tree/x")
+        linked = by.any(bool)
+        with tempfile.TemporaryDirectory() as made:
+            claude, codex = Path(made) / "claude", Path(made) / "codex"
+            folder = claude / "projects" / "-work-lup-git-tree-dev"
+            folder.mkdir(parents=True)
+            record = folder / f"{SESSION}.jsonl"
+            rollouts = codex / "sessions" / "2026" / "12" / "03"
+            rollouts.mkdir(parents=True)
+            rollout = rollouts / f"rollout-2026-12-03T01-02-03-{SESSION}.jsonl"
+            if linked:
+                elsewhere = Path(made) / "elsewhere.jsonl"
+                elsewhere.write_bytes(lined(*CLAUDE_LINES))
+                record.symlink_to(elsewhere)
+                rollout.symlink_to(elsewhere)
+            else:
+                record.write_bytes(lined(*CLAUDE_LINES))
+                rollout.write_bytes(lined(*CODEX_LINES))
+            claudes = ClaudeRecords()
+            codexes = CodexRecords()
+            found = [
+                claudes.resumable(claude, worktree, SESSION),
+                codexes.resumable(codex, other, SESSION),
+            ]
+            nowhere = [
+                claudes.resumable(claude, other, SESSION),
+                claudes.resumable(claude, worktree, f"../{folder.name}/{SESSION}"),
+                codexes.resumable(codex, worktree, "0b0c5f0e"),
+            ]
+        assert found == ([None, None] if linked else [record, rollout])
+        assert nowhere == [None, None, None]

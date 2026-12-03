@@ -238,7 +238,7 @@ class Read(Model):
 
 
 class Records(Model, ABC):
-    """A runtime's records: finding them in one of its homes, and reading one into steps from where an earlier read stopped."""
+    """A runtime's records: finding them in one of its homes, finding the one it goes on with a conversation from, and reading one into steps from where an earlier read stopped."""
 
     longest: Annotated[int, Field(ge=1)] = 64 * 2**20
     """The longest line read, in bytes: one longer is skipped as it's read,
@@ -272,6 +272,14 @@ class Records(Model, ABC):
     def beside(self, record: Record) -> list[Path]:
         """Return the files reading `record` reads beside it, such as a subagent's spawn or a call's output saved whole: what a copy of the record needs to be read as it is."""
 
+    @abstractmethod
+    def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
+        """Return the record the runtime, run in `worktree` on the history `home` holds, goes on with the conversation it calls `known_as` from; none where it would find none there.
+
+        It's found by its path alone, never opened (`lies`), so the machine
+        itself may look, where no record is read.
+        """
+
 
 class Line(Model):
     """A line of a record: the byte it starts at, how long it is, and its bytes, its newline among them; none where it was too long to hold."""
@@ -298,6 +306,29 @@ class Lined(Model):
 def confined(path: Path, within: Path) -> bool:
     """Say whether `path`, every link in it followed, lies inside `within`: a link at any step pointing outside leaves it outside."""
     return path.resolve().is_relative_to(within.resolve())
+
+
+def lies(path: Path, within: Path) -> bool:
+    """Say whether a regular file is at `path`, inside `within` once every link before its last step is followed, and no link at it: looked at, never opened, so nothing a room links there is read.
+
+    >>> lies(Path("/nowhere/x.jsonl"), Path("/nowhere"))
+    False
+    """
+    if not confined(path, within):
+        return False
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def plain(name: str) -> bool:
+    """Say whether `name` names one file in a directory, and no path: what a conversation's id has to be to be looked for by its file's name.
+
+    >>> plain("0b0c5f0e-1d1e-4c5a-9f31-6a0c3b2d9e11"), plain("../x"), plain("..")
+    (True, False, False)
+    """
+    return name not in {"", ".", ".."} and Path(name).name == name
 
 
 def opened(path: Path, within: Path) -> BinaryIO:
