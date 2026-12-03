@@ -421,6 +421,11 @@ class Settling(Model):
     """The item, by its number."""
     text: str
     """What came of it, in words: `on trial at 4f2a1c0`, or the operator's own."""
+    laid: Laid | None = None
+    """How the item is laid out from then on, where what came of it changes
+    what can be done with it, as a branch put on trial is accepted next: its
+    fold's summary, the view it opens and what it offers, of its own module
+    alone; none to leave it laid out as it was."""
 
 
 # What stands, as data

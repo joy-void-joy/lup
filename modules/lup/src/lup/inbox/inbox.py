@@ -50,6 +50,7 @@ from lup.inbox.records import (
     Friction,
     In,
     Item,
+    Laid,
     LupRecord,
     Message,
     OperatorRecord,
@@ -93,6 +94,11 @@ if TYPE_CHECKING:
 
 DURATION = TypeAdapter(timedelta)
 """How a wait's `within` is said back: an ISO 8601 duration, as it's given."""
+
+
+OWN_KINDS = "inbox:"
+"""What the name of each of the inbox's own kinds of node starts with:
+`inbox:item`, `inbox:outcome`; a module's own kinds start with the module's."""
 
 
 class InboxError(StoreError):
@@ -1129,8 +1135,8 @@ class Inbox(Model, arbitrary_types_allowed=True):
             self.edge(In, concern, kept, by)
         return kept
 
-    def settled(self, item: Item, text: str) -> Outcome:
-        """Keep what came of `item` for the operator's act, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it."""
+    def settled(self, item: Item, text: str, laid: Laid | None = None) -> Outcome:
+        """Keep what came of `item` for the operator's act, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it, and laying it out as `laid` says from then on, where it says (`laid`)."""
         outcome = self.database.kept(
             Outcome(
                 repository=self.repository,
@@ -1138,10 +1144,27 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 at=self.now(),
                 to=[] if item.by is None else [item.by],
                 text=text,
+                relaid=laid,
             )
         )
         self.edge(Answers, item, outcome, None)
         return outcome
+
+    def laid(self, item: Item) -> Laid | None:
+        """Return how `item` is laid out beyond its words: as the last of what came of it says, where one re-lays it (`Outcome.relaid`), else as its kind says; none for its words alone.
+
+        Only a module's own kind of item is settled, so only such an item's
+        answers are read: the inbox's own kinds, each named `inbox:`, are
+        laid out as their kind says, with no read of the store each.
+        """
+        if item.kind.startswith(OWN_KINDS):
+            return item.laid()
+        relaid = [
+            each.relaid
+            for each in self.answered_by(item)
+            if isinstance(each, Outcome) and each.relaid is not None
+        ]
+        return relaid[-1] if relaid else item.laid()
 
     def withdrawn(self, by: AgentRecord, item: Item, why: str) -> None:
         """Take back `by`'s `item`, saying why: it waits on nobody after."""

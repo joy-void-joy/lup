@@ -289,6 +289,10 @@ class Outcome(Item):
     """What came of an item of a module's own kind, said for the operator's act, as the module says it: told to whoever wrote the item, and answering it."""
 
     kind: str = "inbox:outcome"
+    relaid: Laid | None = None
+    """How the item it answers is laid out from then on, as the module says
+    what came of it changes that: what the item offers follows what can be
+    done with it; none to leave it as it was (`Inbox.laid`)."""
 
 
 class Comment(Item):

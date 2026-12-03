@@ -34,6 +34,7 @@ from lup.inbox.records import (
     AgentRecord,
     Concern,
     Item,
+    Laid,
     PartyRecord,
     PileRecord,
     Question,
@@ -423,21 +424,7 @@ class Inboxes(Part):
                 "declares one deriving from `Item`"
             )
             raise RefusedError(message, about=[given.kind])
-        if given.laid is not None:
-            strangers = [
-                each
-                for each in [
-                    given.laid.opens.module,
-                    *(offer.module for offer in given.laid.offers),
-                ]
-                if each is None or not given.kind.startswith(f"{each}:")
-            ]
-            if strangers:
-                message = (
-                    f"a `{given.kind}` opens its own module's view and offers its "
-                    "own module's commands alone, the module its kind's name says"
-                )
-                raise RefusedError(message, about=[given.kind])
+        owns(given.kind, given.laid)
         theirs(by, given.repository)
         inbox = self.inbox(given.repository)
         posted: dict[str, JsonValue] = {
@@ -456,9 +443,12 @@ class Inboxes(Part):
 
     @lup.service
     async def settle(self, given: Settling, by: Machine | Codebase) -> None:
-        """Say what came of an item of a module's own kind, for the operator's act: told to whoever wrote it, at their next call, and answering it, so it waits no more.
+        """Say what came of an item of a module's own kind, for the operator's act: told to whoever wrote it, at their next call, and answering it, so it waits no more; laid out from then on as it says, where it says.
 
-        Raise `RefusedError` where the item isn't one of a module's own kind, or, called by a project's code, where it's another repository's than the project's.
+        Raise `RefusedError` where the item isn't one of a module's own kind,
+        where it lays it out opening another module's view or offering another
+        module's command than its kind's, or, called by a project's code, where
+        it's another repository's than the project's.
         """
         theirs(by, given.repository)
         inbox = self.inbox(given.repository)
@@ -470,7 +460,9 @@ class Inboxes(Part):
                     "module doesn't settle"
                 )
                 raise InboxError(message, about=[str(given.item)])
-            inbox.settled(item, given.text)
+        owns(item.kind, given.laid)
+        with refusing():
+            inbox.settled(item, given.text, given.laid)
 
     # The operator's acts
 
@@ -861,6 +853,23 @@ def theirs(by: Machine | Codebase, repository: str) -> None:
             f"{by.repository}'s code can't say what's kept in {repository}'s inbox"
         )
         raise RefusedError(message, about=[repository])
+
+
+def owns(kind: str, laid: Laid | None) -> None:
+    """Refuse an item of `kind` laid out as `laid` opening another module's view, or offering another module's command, than the one its kind's name says: what an item offers is its own module's to say."""
+    if laid is None:
+        return
+    strangers = [
+        each
+        for each in [laid.opens.module, *(offer.module for offer in laid.offers)]
+        if each is None or not kind.startswith(f"{each}:")
+    ]
+    if strangers:
+        message = (
+            f"a `{kind}` opens its own module's view and offers its "
+            "own module's commands alone, the module its kind's name says"
+        )
+        raise RefusedError(message, about=[kind])
 
 
 @contextmanager

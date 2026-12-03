@@ -61,6 +61,7 @@ from lup.inbox import (
     Answering,
     AskSaid,
     Awaited,
+    Citing,
     Clearing,
     ConcernOf,
     ConcernSaid,
@@ -145,6 +146,13 @@ class ChangeWaits(Item):
         )
 
 
+class Ran(Model):
+    """A command the command line ran, by its module and its name."""
+
+    module: str
+    command: str
+
+
 class Declaring(Model):
     """Whether a module's own kind of item is declared in its `Recorded`, so the inbox reads it as its class, or not, as a project's own kind is to the inbox."""
 
@@ -185,6 +193,12 @@ class Reviews(Part, project=True):
     @lup.command(verb="done", says="accept it")
     async def accept(self, change: Change, by: Operator) -> ChangeAccepted:
         """Accept a change."""
+        del by
+        return ChangeAccepted(change=change.change)
+
+    @lup.command(verb="toggle", says="reopen it")
+    async def reopen(self, change: Change, by: Operator) -> ChangeAccepted:
+        """Reopen a change accepted."""
         del by
         return ChangeAccepted(change=change.change)
 
@@ -1511,6 +1525,61 @@ class InboxPromises(Part):
         )
         refused = await started.serve("post", stranger, Machine())
         assert isinstance(refused, Refused)
+
+    @lup.scenario
+    async def a_modules_item_offers_what_came_of_it_leaves_to_do(
+        self, by: Testing
+    ) -> None:
+        """An item of a module's own kind is laid out as the last of what came of it says from then on, where the module says, so its key and `lup <verb>` on it do what can be done with it next: once it says nothing's left under a verb, the item is cleared under it, as one offering nothing there is; one laying it out opening another module's view or offering another's command is refused, and the item stays as it was."""
+        started = await by.started(reviewing())
+        agent = by.any(Agent)
+        given = Change(change="tidy")
+        waits = Posting.of(
+            ChangeWaits, given, by=agent, repository="harness", text="it waits"
+        )
+        posted = await started.serve("post", waits, Machine())
+        assert isinstance(posted, Accepted), posted
+        assert isinstance(posted.output, Posted)
+        cited = f"@{posted.output.number}"
+        before = await started.typed(["done", cited], Operator())
+        assert before.call is not None
+        assert Ran.model_validate(before.call.model_dump()) == Ran(
+            module="reviewing", command="accept"
+        )
+        stranger = Settling(
+            repository="harness",
+            item=posted.output.number,
+            text="accepted elsewhere",
+            laid=Laid(
+                fold="body",
+                summary="the change tidy, elsewhere",
+                opens=Viewing(
+                    module="inbox", view="parties", given={"repository": "harness"}
+                ),
+            ),
+        )
+        assert isinstance(await started.serve("settle", stranger, HERE), Refused)
+        relaid = Settling(
+            repository="harness",
+            item=posted.output.number,
+            text="accepted",
+            laid=Laid(
+                fold="change",
+                summary="the change tidy, accepted",
+                opens=Viewing.of(Reviews.review, given, module=Reviewing.name),
+                offers=[Offer.of(Reviews.reopen, given, module=Reviewing.name)],
+            ),
+        )
+        assert isinstance(await started.serve("settle", relaid, HERE), Accepted)
+        shown = await viewed(started, "cited", Citing(cite=cited, repository="harness"))
+        offers = [(each.module, each.command) for each in shown.blocks[0].offers]
+        assert ("reviewing", "reopen") in offers
+        assert ("reviewing", "accept") not in offers
+        after = await started.typed(["done", cited], Operator())
+        assert after.call is not None
+        assert Ran.model_validate(after.call.model_dump()) == Ran(
+            module="inbox", command="clear"
+        )
 
     @lup.scenario
     async def the_second_lups_concerns_come_over_once(self, by: Testing) -> None:
