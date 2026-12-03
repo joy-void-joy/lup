@@ -49,7 +49,7 @@ from lup.core.doors.parts import (
 )
 from lup.core.doors.saying import Hears, Said, saying
 from lup.core.doors.tool import ToolDoor, ToolSpec
-from lup.core.environment.declaration import read, resolve
+from lup.core.environment.declaration import Resolved, read, resolve
 from lup.core.environment.doors import Doors, Entry, Running, Serves
 from lup.core.environment.running.container import answered, answering
 from lup.core.environment.running.planning import plan_of
@@ -955,6 +955,60 @@ class Paged(Page, arbitrary_types_allowed=True):
         await self.serving
 
 
+class Resolution(Model, arbitrary_types_allowed=True):
+    """A declaration resolved once in a check, for its later runs."""
+
+    project: Project
+    resolved: Resolved
+
+
+class Loading(Model, arbitrary_types_allowed=True):
+    """A repository's files loaded once in a check, for its later runs."""
+
+    files: Repository
+    project: Project
+
+
+class Resolving(MutableModel, arbitrary_types_allowed=True):
+    """What a check's runs resolved and loaded, kept for its later runs: a promise's every run starts lup on the same declaration, and resolving it was most of a run's time.
+
+    Kept per check, never across checks, so what one check resolved can't
+    change another's.
+    """
+
+    resolutions: list[Resolution] = []
+    loadings: list[Loading] = []
+
+    def resolved(self, project: Project) -> Resolved:
+        """Return `project` resolved (`resolve`), once a check for a declaration equal to it.
+
+        Raise `ProjectError` where it doesn't resolve, each time.
+        """
+        found = next(
+            (each for each in self.resolutions if each.project == project), None
+        )
+        if found is not None:
+            return found.resolved
+        resolved = resolve(project)
+        self.resolutions = [
+            *self.resolutions,
+            Resolution(project=project, resolved=resolved),
+        ]
+        return resolved
+
+    def loaded(self, files: Repository) -> Project:
+        """Return the declaration a repository holding `files` reads as (`loaded`), once a check for the same files.
+
+        Raise `ProjectError` where a file that's there doesn't load, each time.
+        """
+        found = next((each for each in self.loadings if each.files == files), None)
+        if found is not None:
+            return found.project
+        project = loaded(files)
+        self.loadings = [*self.loadings, Loading(files=files, project=project)]
+        return project
+
+
 class Harness(Testing, arbitrary_types_allowed=True):
     """The harness as the gate runs it: lup started in this process, and values drawn by hypothesis."""
 
@@ -962,6 +1016,8 @@ class Harness(Testing, arbitrary_types_allowed=True):
     run: Run
     gated: Project
     """The project whose gate checks the promise, as its gate loads it."""
+    resolving: Resolving
+    """What the check's runs resolved and loaded so far."""
 
     def project(self) -> Project:
         """Return the project whose gate checks this promise, as its gate loads it."""
@@ -984,7 +1040,11 @@ class Harness(Testing, arbitrary_types_allowed=True):
         class holds isn't given, or where an invariant its modules hold has nowhere to
         read its state through.
         """
-        project = declared if isinstance(declared, Project) else loaded(declared)
+        project = (
+            declared
+            if isinstance(declared, Project)
+            else self.resolving.loaded(declared)
+        )
         heard = Heard()
         stand = StandIn(scripts=dict(programs or {}), heard=heard)
         reached = await self.reached(
@@ -1031,7 +1091,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
         an empty directory where it's left out, as a law's runs give none; and
         the operator's SSH agent, a socket nothing answers on.
         """
-        resolved = resolve(project)
+        resolved = self.resolving.resolved(project)
         held = [
             name for each in resolved.doors.served for name in each.part.holds().secrets
         ]
