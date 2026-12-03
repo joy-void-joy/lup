@@ -123,6 +123,19 @@ class Lent(Model):
 OPENINGS = TypeAdapter(dict[str, Opening])
 
 
+def homed(path: Path, home: Path) -> Path:
+    """Return `path` with a leading `~` read as `home`, as a directory a part is lent is written (`PartPlan.lent`); any other as it is.
+
+    >>> homed(Path("~/.claude/projects"), Path("/home/op"))
+    PosixPath('/home/op/.claude/projects')
+    """
+    match path.parts:
+        case ("~", *rest):
+            return home.joinpath(*rest)
+        case _:
+            return path
+
+
 class Locating(Model):
     """A project, by its repository, as lup names it."""
 
@@ -165,6 +178,10 @@ class Sharing(Model):
     """Where the machine keeps its parts' data: each part's own directory
     there is mounted at its own path, so it keeps what it kept before."""
     plan: Plan
+    home: Path = Field(default_factory=Path.home)
+    """The operator's home, which a directory a part is lent reads its
+    leading `~` from (`PartPlan.lent`), and its container's user has as
+    theirs."""
 
 
 class Shared(Model):
@@ -544,7 +561,12 @@ class Projects(
         interpreters: Path,
         sockets: Path,
     ) -> Spec:
-        """Return the container named `name` of `parts`, one for the whole machine: the machine's tree, environment and interpreters read-only at their own paths, the data each kept on the machine, and the store's directory where one holds its database, its sockets in memory.
+        """Return the container named `name` of `parts`, one for the whole machine: the machine's tree, environment and interpreters read-only at their own paths, the data each kept on the machine, the store's directory where one holds its database, each directory of the operator's they're lent that's there, read-only at its own path, its user's home theirs, and its sockets in memory.
+
+        A directory lent that isn't there as the container starts is left
+        out, and lent once it's there and the machine starts the container
+        again: podman can't mount what isn't there. What a part keeps is
+        mounted after what it's lent, so it stays writable inside it.
 
         Its Python runs isolated (`-I`), from `/`, so no tree it starts in,
         the installed `lup`'s `lup/machine/` among them, is searched for
@@ -565,6 +587,13 @@ class Projects(
             for each in dict.fromkeys(sharing.paths)
             if each not in [sharing.root, sharing.environment, interpreters]
         ]
+        lent = [
+            path
+            for each in dict.fromkeys(
+                directory for part in parts for directory in part.lent
+            )
+            if (path := homed(each, sharing.home)).is_absolute() and path.is_dir()
+        ]
         return Spec(
             name=name,
             image=self.image(sharing.repository, packages),
@@ -580,12 +609,14 @@ class Projects(
                 Bind(source=sharing.environment.resolve(), target=sharing.environment),
                 Bind(source=interpreters.resolve(), target=interpreters),
                 *imported,
+                *(Bind(source=each.resolve(), target=each) for each in lent),
                 *(
                     Bind(source=each.resolve(), target=each, read_only=False)
                     for each in kept
                 ),
                 Bind(source=sockets, target=Path("/run/lup"), read_only=False),
             ],
+            home=sharing.home if any(each.lent for each in parts) else None,
             output=self.output(name),
         )
 

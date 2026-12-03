@@ -684,6 +684,21 @@ class Part(MutableModel, arbitrary_types_allowed=True):
         }
 
     @classmethod
+    def borrowed(cls, module: Module, declared: Declared) -> list[Path]:
+        """Return the operator's directories the part reads where they are, lent it read-only: none, but where a part one for the whole machine says which, from its module and the project's modules.
+
+        Each is from the operator's home with a leading `~`, or absolute, as the
+        plan carries it (`PartPlan.lent`). The machine lends each that's there,
+        at its own path, to the container of a part one for the whole machine
+        in the home repository's plan alone, its user's home the operator's, so
+        `~` reads as theirs there: no project's own code reads their home, and
+        declaring one for any other part is refused as the declaration
+        resolves. Read where the plan is made, so it reads no file.
+        """
+        del module, declared
+        return []
+
+    @classmethod
     def admits(cls, module: Module) -> bool:
         """Say whether the class can be made with `module`: whether the `module` it declares, where it does, is typed as that module's class."""
         # lup: ignore("dict-literal-key", why="pydantic lists a model's fields in a dict by name, and `module` is the one lup hands a class")

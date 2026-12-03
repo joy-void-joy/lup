@@ -87,6 +87,22 @@ class Machine(Party):
     """Which of the core's parties it is, as a call across containers names it."""
 
 
+class Machinewide(Party):
+    """A part one for the whole machine that doesn't hold the machine, calling another part's service: the home repository's code, from the commit the operator approved, serving every project.
+
+    Only the home repository's plan says which part is one, and a call is by
+    `Machinewide` only where it comes from such a part's container, as whoever
+    carries it says from the socket it came in on, or from such a part's code
+    where it runs: so no project's code is ever it, and it's never the
+    machine, whose powers stay with the machine's own parts. What reads every
+    project's exchange with the operator for all of them, as transcripts'
+    index does, takes it.
+    """
+
+    party: Literal["machinewide"] = "machinewide"
+    """Which of the core's parties it is, as a call across containers names it."""
+
+
 def said(parties: list[type[Party]]) -> str:
     """Name `parties` as a type naming them does, a union for several.
 

@@ -8,7 +8,7 @@ tells nothing.
 """
 
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, override
 lazy from collections.abc import Iterator
 lazy from string.templatelib import Template
 
@@ -47,6 +47,25 @@ class Transcribing(Part, shared=True, calls=[Inboxes]):
     read and where the operator's own are."""
     index: Index | None = None
     """The index, opened the first time it's needed."""
+
+    @classmethod
+    @override
+    def borrowed(cls, module: Module, declared: Declared) -> list[Path]:
+        """Return the directories the index reads, lent it read-only: the rooms' homes, the second lup's copies and its ledger's directory, which holds its write-ahead log beside it, and, of the operator's own runtime directories, only where each runtime keeps their records, so never their login."""
+        if not isinstance(module, Transcripts):
+            return []
+        own = [
+            runtime.records.own / each
+            for runtime in declared.held(Runtimes)
+            for each in runtime.records.kept_in
+            if module.own
+        ]
+        return [
+            module.homes,
+            *own,
+            *([] if module.archive is None else [module.archive]),
+            *([] if module.ledger is None else [module.ledger.parent]),
+        ]
 
     def opened(self) -> Index:
         """Return the index, opening it the first time."""

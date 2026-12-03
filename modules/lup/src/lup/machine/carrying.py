@@ -4,8 +4,9 @@ Each container lup starts gets a directory of sockets of its own, mounted at
 `/run/lup` in it: `calling.sock`, which it calls out through, and
 `listening.sock`, which it answers calls on. Who a call is by is this part's
 word, from the directory it came in on, never what the call says: a project's
-container is its project's `Codebase`, a session's room is that session's
-`Agent`, the operator's directory is the `Operator`. A room may say which of
+container is its project's `Codebase`, the container of a part one for the
+whole machine is `Machinewide`, a session's room is that session's `Agent`,
+the operator's directory is the `Operator`. A room may say which of
 its session's conversations calls, a subagent's, and nothing else of who it
 is. Every socket is a file in a directory no other container mounts,
 never an abstract socket, which rooms, sharing the machine's network, could
@@ -27,7 +28,7 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 import lup
 from lup.core.doors.door import RefusedError
 from lup.core.doors.events import Heeded
-from lup.core.doors.parties import Agent, Codebase, Machine, Operator
+from lup.core.doors.parties import Agent, Codebase, Machine, Machinewide, Operator
 from lup.core.doors.parts import Part, Runtime
 from lup.core.errors import LupError
 from lup.core.running.plan import DEV, Name, Plan
@@ -670,7 +671,10 @@ class Carrying(Part, machine=True, shared=True):
         """Return who a call coming in on `directory` is by, and the project it's of: the one the operator names (`named`), else the caller's own.
 
         A session's room vouches for its session's agent, the conversation it
-        names within that session where it names one. Raise `RefusedError`
+        names within that session where it names one; a project's container for
+        its project's code; and the container of a part one for the whole
+        machine for `Machinewide`, of the home repository, since only the home
+        repository's plan places one (`sharing`). Raise `RefusedError`
         where the directory is no container's, no session's room nor the
         operator's, or where a caller that isn't a room names a conversation.
         """
@@ -689,13 +693,13 @@ class Carrying(Part, machine=True, shared=True):
             raise RefusedError(message)
         if directory == self.operator():
             return Vouched(by=Operator(), repository=named)
+        sharing = next(
+            (each for each in self.machinewide if each.directory == directory), None
+        )
+        if sharing is not None:
+            return Vouched(by=Machinewide(), repository=sharing.repository)
         placement = next(
-            (
-                each
-                for each in [*self.placements, *self.machinewide]
-                if each.directory == directory
-            ),
-            None,
+            (each for each in self.placements if each.directory == directory), None
         )
         if placement is None:
             message = (

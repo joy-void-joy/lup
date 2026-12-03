@@ -17,7 +17,13 @@ machine:
 
 Its decisions:
 - **A record is the room's to write,** so it's read in a container, never on
-  the machine itself.
+  the machine itself: the index is one part for the whole machine, in a
+  container of its own, lent read-only what it reads alone (`Part.borrowed`),
+  and of the operator's own runtime directories only where each keeps their
+  records, never their login.
+- **The inbox's words are read as the index's own,** `Machinewide`, which
+  reads every project's exchange with the operator, never as a project's code
+  nor as the machine.
 - **One index, caught up before each answer** (`index.py`), each record read
   from where its last read stopped, rather than a process watching the files:
   a record that didn't change costs a `stat`.

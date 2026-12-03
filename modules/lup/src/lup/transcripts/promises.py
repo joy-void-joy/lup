@@ -22,6 +22,10 @@ from lup.transcripts import Searching, Showing
 SESSION = "5f0b9a1e-3c2d-4e8f-9a7b-1c2d3e4f5a6b"
 """A session's id, as Claude Code names one."""
 
+OWN = [Path("~/.claude"), Path("~/.codex")]
+"""The operator's own directories for Claude Code and Codex, which hold their
+logins beside their records (`.credentials.json`, `auth.json`)."""
+
 
 def line(**fields: JsonValue) -> bytes:
     """Return a line of a Claude Code session's record, its session and directory said."""
@@ -181,6 +185,42 @@ class TranscriptsPromises(Part):
             assert "readers per runtime, said through the inbox" in found
 
     @lup.scenario
+    async def the_index_is_lent_what_it_reads_and_never_a_login(
+        self, by: Testing
+    ) -> None:
+        """The index's container is lent, read-only, the rooms' homes, the second lup's copies and its ledger's directory where it reads them, and, where it reads the operator's own records, only where each runtime keeps them, never the runtime's directory whole, which holds their login."""
+        reading = by.any(Reading)
+        homes = Path("~/homes")
+        archive = Path("~/archive")
+        ledger = Path("~/state/ledger/ledger.sqlite3")
+        started = await by.started(
+            machine=True,
+            declared=Project(
+                modules=Modules.default().edit(
+                    lup.Transcripts(
+                        homes=homes,
+                        own=reading.own,
+                        archive=archive if reading.archive else None,
+                        ledger=ledger if reading.ledger else None,
+                    )
+                )
+            ),
+        )
+        [index] = [
+            each
+            for each in started.plan.parts
+            if each.module == "transcripts" and each.holds.shared
+        ]
+        assert homes in index.lent
+        assert (archive in index.lent) == reading.archive
+        assert (ledger.parent in index.lent) == reading.ledger
+        assert not [each for each in index.lent if each in OWN]
+        within = [
+            each for each in index.lent for own in OWN if each.is_relative_to(own)
+        ]
+        assert bool(within) == reading.own
+
+    @lup.scenario
     async def the_second_lups_ledger_is_searched(self, by: Testing) -> None:
         """A comment of the operator's in the second lup's ledger is found by a search, under the passage it quoted, once though its review reached several conversations."""
         with tempfile.TemporaryDirectory() as made:
@@ -191,6 +231,14 @@ class TranscriptsPromises(Part):
             found = await searched(started, Searching(words=["ledger"], whole=True))
             assert found.count("from the ledger, my answer") == 1
             assert "the passage quoted" in found
+
+
+class Reading(lup.Model):
+    """What a promise sets transcripts to read: the operator's own records or not, and the second lup's copies and ledger or not."""
+
+    own: bool
+    archive: bool
+    ledger: bool
 
 
 def spans(block: lup.Model) -> list[lup.Span]:

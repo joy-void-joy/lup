@@ -18,7 +18,7 @@ from pydantic import Field, JsonValue
 
 import lup
 from lup.core.doors.door import RefusedError
-from lup.core.doors.parties import Agent, Codebase, Machine, Operator
+from lup.core.doors.parties import Agent, Codebase, Machine, Machinewide, Operator
 from lup.core.doors.parts import Declared, Part
 from lup.core.shell.blocks import Blocks
 from lup.core.shell.draft import Commented, Commenting
@@ -355,8 +355,14 @@ class Inboxes(Part):
         return self.waiting_now
 
     @lup.service
-    async def said(self, given: Since, by: Machine) -> SaidSince:
-        """Read every item kept since `given`'s key, every repository's, in the order kept: each with who said it, its words whole, and what it's on, as a search reads them."""
+    async def said(self, given: Since, by: Machine | Machinewide) -> SaidSince:
+        """Read every item kept since `given`'s key, every repository's, in the order kept: each with who said it, its words whole, and what it's on, as a search reads them.
+
+        Reading every repository's exchange with the operator is theirs
+        (`everywhere`), never a project's code's: the machine's own parts call
+        it, and a part one for the whole machine, run from the home
+        repository's approved commit, as transcripts' index is.
+        """
         del by
         database = self.database
         items = [each for each in database.every(Item) if each.key > given.after]

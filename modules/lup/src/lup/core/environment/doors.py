@@ -45,7 +45,15 @@ from lup.core.doors.door import (
 )
 from lup.core.doors.events import Event, Heeded, Starting, Stopping
 from lup.core.doors.on import OnDoor
-from lup.core.doors.parties import Agent, Codebase, Machine, Operator, Party, said
+from lup.core.doors.parties import (
+    Agent,
+    Codebase,
+    Machine,
+    Machinewide,
+    Operator,
+    Party,
+    said,
+)
 from lup.core.doors.parts import Declared, Given, Part, Parts, Runs, SshAgent
 from lup.core.doors.service import CARRYING, DOORWAY, WITHIN, Carrier, ServiceDoor
 from lup.core.doors.tool import ToolDoor, ToolSpec
@@ -151,6 +159,22 @@ def called_served(serves: Serves, served: list[Serves]) -> None:
         raise ProjectError(message, about=[serves.module.name, *missing])
 
 
+def lent_machinewide(serves: Serves, modules: list[Module]) -> None:
+    """Raise `ProjectError` where the class says it's lent the operator's directories (`Part.borrowed`) and isn't one for the whole machine that doesn't hold it: the machine lends them to such a part's container alone, so they'd never reach it."""
+    holds = serves.part.holds()
+    if holds.shared and not holds.machine:
+        return
+    if not serves.part.borrowed(serves.module, Declared(modules=modules)):
+        return
+    message = (
+        f"{serves.said()} says it's lent the operator's directories, which the "
+        "machine lends only to a part one for the whole machine that doesn't "
+        "hold it, from the home repository's approved commit: say "
+        "`shared=True` in its header"
+    )
+    raise ProjectError(message, about=[serves.module.name])
+
+
 def roomed(entry: Entry) -> None:
     """Raise `ProjectError` where the method's part runs in each session's own room and the method can't be reached there: the operator may call it, it's a command offered under a verb, or it hears an event a part fires; each is the project's own part's, from approved code (`project=True`).
 
@@ -206,8 +230,9 @@ class Doors(Model):
         annotations name is defined, where two methods are reached by one
         name: a tool's or a service's across modules, a command's
         within a module; where a class says it calls a part nothing here
-        serves; or where a method of a part run in each session's room can't be
-        reached there (`roomed`).
+        serves, or says it's lent the operator's directories and isn't one for
+        the whole machine (`lent_machinewide`); or where a method of a part run
+        in each session's room can't be reached there (`roomed`).
         """
         doors = cls(
             served=[
@@ -220,6 +245,7 @@ class Doors(Model):
         for each in doors.served:
             made_with(each)
             called_served(each, doors.served)
+            lent_machinewide(each, modules)
         try:
             for entry in doors.entries():
                 entry.method.checked()
@@ -305,7 +331,9 @@ class Doors(Model):
         the machine's own parts, and a service their code calls is by `Machine`;
         where `room` names a session, they're run in its room, and a service
         their code calls is by the agent whose call they're answering, else by
-        the session's own (`Running.speaking`).
+        the session's own; but a service a part one for the whole machine that
+        doesn't hold it calls is by `Machinewide`, wherever it's made
+        (`Running.speaking`).
         A part holding the project's git directory is given `git`, and one
         holding the operator's SSH agent `ssh`; their GitHub login is among
         `secrets`, under its field's name. Where a part made here holds the
@@ -443,7 +471,8 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     caller: Codebase | Machine | Agent
     """Whose code this is: the project's, the machine's, or, in a session's
     room, the session's agent's, who a service's call made here is by where
-    it answers no agent's call of that session (`speaking`)."""
+    it answers no agent's call of that session, and its part isn't one for
+    the whole machine (`speaking`)."""
     made: list[Made] = Field(frozen=True)
     """Each part made here, once: never replaced, since `parts` reads it once."""
     beyond: Carrier | None = None
@@ -552,7 +581,7 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     def acting(self, part: type[Part], by: Party) -> Generator[None]:
         """Run what's inside as `part`'s code, answering `by`: a service it calls is carried here, by whom `speaking` says, and only to a part its header says it calls."""
         carrying = CARRYING.set(self)
-        calling = CALLER.set(self.speaking(by))
+        calling = CALLER.set(self.speaking(by, part))
         acting = ACTING.set(part)
         through = DOORWAY.set(False)
         try:
@@ -563,13 +592,16 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             CALLER.reset(calling)
             CARRYING.reset(carrying)
 
-    def speaking(self, by: Party) -> Party:
-        """Return who a service's call made while answering `by` is by: in a session's room, the agent of that session answering, the subagent where one called, since the room's code is theirs; anywhere else, whose code this is.
+    def speaking(self, by: Party, part: type[Part] | None = None) -> Party:
+        """Return who a service's call made while answering `by`, as `part`'s code, is by: a part one for the whole machine that doesn't hold it, `Machinewide`, wherever it runs, as its container is vouched for, so what it may call never hangs on where it runs; in a session's room, the agent of that session answering, the subagent where one called, since the room's code is theirs; anywhere else, whose code this is.
 
         >>> running = Running(doors=Doors(), caller=Agent.of("s1"), made=[])
         >>> running.speaking(Agent.of("s1", "a7")).id, running.speaking(Agent.of("s2")).id
         ('s1/a7', 's1')
         """
+        holds = None if part is None else part.holds()
+        if holds is not None and holds.shared and not holds.machine:
+            return Machinewide()
         if (
             isinstance(self.caller, Agent)
             and isinstance(by, Agent)
@@ -715,7 +747,8 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
         """
         name = method.taken.qualified
         project = WITHIN.get()
-        if project is not None and not isinstance(self.caller, Machine):
+        caller = CALLER.get() or self.caller
+        if project is not None and not isinstance(caller, Machine):
             message = (
                 f"`{name}` was called within {project}, which only the machine's "
                 "own parts may name: a project's code calls its own project's parts"
@@ -738,9 +771,7 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
         unrun = any(each.part == found.serves.named() for each in self.unrun)
         if elsewhere and not unrun and self.beyond is not None:
             return await self.beyond.carried(method, value)
-        answered = await self.answered(
-            found, value.model_dump(mode="json"), CALLER.get() or self.caller
-        )
+        answered = await self.answered(found, value.model_dump(mode="json"), caller)
         match answered:
             case Refused(rejection=rejection):
                 raise RefusedError(rejection.reason, about=[method.taken.qualified])
