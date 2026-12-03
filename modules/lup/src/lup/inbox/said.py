@@ -229,7 +229,7 @@ class Piling(Model):
 
 
 class Converting(Model):
-    """A repository's frictions and concerns to bring over from the second lup's ledger, once."""
+    """A repository's frictions and concerns to bring over from the second lup's ledger, each once."""
 
     ledger: Path
     """The second lup's ledger: its SQLite file, read and never written."""
