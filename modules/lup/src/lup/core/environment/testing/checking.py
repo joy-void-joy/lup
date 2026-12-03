@@ -29,6 +29,7 @@ from lup.core.environment.doors import Entry
 from lup.core.environment.testing.guarding import Guard, HaltedError
 from lup.core.environment.testing.harness import (
     Harness,
+    Resolving,
     Run,
     StandIn,
     constrained,
@@ -105,6 +106,7 @@ class Check(Model, arbitrary_types_allowed=True):
         ('Broken', [Small(number=10)])
         """
         runs: list[Run] = []
+        resolving = Resolving()
 
         def once(data: st.DataObject) -> None:
             run = Run(checking=partial(checked, guard=self.guard))
@@ -114,7 +116,11 @@ class Check(Model, arbitrary_types_allowed=True):
             )
             try:
                 loop.run_until_complete(
-                    self.ran(Harness(data=data, run=run, gated=self.project))
+                    self.ran(
+                        Harness(
+                            data=data, run=run, gated=self.project, resolving=resolving
+                        )
+                    )
                 )
             except Exception as error:
                 run.error = error
