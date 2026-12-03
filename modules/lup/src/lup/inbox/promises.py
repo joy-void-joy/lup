@@ -1486,7 +1486,8 @@ class InboxPromises(Part):
             ("reviewing", "accept")
         ]
         listed = await viewed(started, "parties", PartiesOf(repository="harness"))
-        assert ("lup" in listed.text()) == itself
+        lups = Viewing(view="party", given={"repository": "harness", "name": "@lup"})
+        assert any(each.content == lups for each in folds(listed)) == itself
         new = (await inboxed(started)).new
         settled = Settling(repository="harness", item=number, text="accepted")
         assert isinstance(await started.serve("settle", settled, HERE), Accepted)
