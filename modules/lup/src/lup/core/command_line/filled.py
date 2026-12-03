@@ -13,7 +13,7 @@ gives it.
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field
 
 from lup.core.running.plan import Name
 from lup.core.types import Model, written_schema
@@ -91,6 +91,22 @@ class TypedIn(Model):
                 return None if self.declaration is None else str(self.declaration)
 
 
+class Marking(Model):
+    """A model's JSON Schema, as far as a field's mark is read from it: the mark, what it refers to, its properties and the definitions they refer to."""
+
+    mark: Marked | None = Field(default=None, alias=MARK)
+    ref: str | None = Field(default=None, alias="$ref")
+    properties: dict[str, Marking] = {}
+    defs: dict[str, Marking] = Field(default={}, alias="$defs")
+
+    def marking(self, defs: dict[str, Marking]) -> Marked | None:
+        """Return its mark, or the mark of the schema among `defs` it refers to."""
+        if self.mark is not None or self.ref is None:
+            return self.mark
+        found = defs.get(self.ref.removeprefix("#/$defs/"))
+        return None if found is None else found.marking(defs)
+
+
 def marked(model: type[BaseModel], filled: Filled) -> list[str]:
     """Return the fields of `model` marked to be filled with `filled` where they're left out, by its JSON Schema's mark (`MARK`), as the command line reads them.
 
@@ -100,19 +116,9 @@ def marked(model: type[BaseModel], filled: Filled) -> list[str]:
     >>> marked(Asking, "repository")
     ['repository']
     """
-    schema = written_schema(model)
-    defs = schema.get("$defs")
-    properties = schema.get("properties")
-
-    def mark(of: JsonValue) -> JsonValue:
-        """Return the mark `of` carries, or the schema it refers to does."""
-        if not isinstance(of, dict):
-            return None
-        ref = of.get("$ref")
-        if MARK in of or not isinstance(ref, str) or not isinstance(defs, dict):
-            return of.get(MARK)
-        return mark(defs.get(ref.removeprefix("#/$defs/")))
-
-    if not isinstance(properties, dict):
-        return []
-    return [name for name, each in properties.items() if mark(each) == filled]
+    schema = Marking.model_validate(written_schema(model))
+    return [
+        name
+        for name, each in schema.properties.items()
+        if each.marking(schema.defs) == filled
+    ]

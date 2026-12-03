@@ -1843,7 +1843,7 @@ def item_laid(project: str, landed: Landed) -> Laid:
 
 
 def superseded(project: str, branch: str, tip: Commit) -> Laid:
-    """Return how a landing's item is laid out once its branch landed again at `tip`, its review waiting in a new item: offering nothing, as the new one offers what can be done."""
+    """Return how a landing's item is laid out once its branch landed again at `tip`, whose review waits in the item posted for it: offering nothing, as that item offers what can be done."""
     naming = Naming(repository=project, branch=branch)
     return Laid(
         fold="landing",
