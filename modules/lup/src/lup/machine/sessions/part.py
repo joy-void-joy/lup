@@ -12,7 +12,10 @@ Between hooks, a sweep looks at each session (`swept`): an idle one with
 something told for it is woken with a turn; one idle past its profile's idle
 time is ended, its room stopped; and one not running with something for it is
 started again, its whole conversation resumed, so a reply always reaches it
-(`README.md` here).
+(`README.md` here). Where lup can't, the operator is told why once, in an item
+in the agent's name that waits on them until the session runs again
+(`SessionFailed`); what fails for one session never stops the sweep for the
+others.
 
 A conversation lup didn't start, as one the second lup ran, goes on in a
 session of lup's where the operator takes it over (`lup spawn NAME --resume
@@ -59,7 +62,15 @@ from lup.core.runtimes.known import named
 from lup.core.runtimes.runtime import Answer, Begin, Spoken, Stamp
 from lup.core.types import Model
 from lup.inbox.part import Inboxes
-from lup.inbox.said import Ended, Ending, Finishing, Untelling
+from lup.inbox.records import Item
+from lup.inbox.said import (
+    Ended,
+    Ending,
+    Finishing,
+    Posting,
+    Settling,
+    Untelling,
+)
 from lup.inbox.said import Naming as Named2
 from lup.machine.carrying import (
     Carrying,
@@ -99,6 +110,30 @@ class Stretch(Model):
     account: str
 
 
+class SessionFailed(Item):
+    """Something lup couldn't do for a session, as starting it again for a reply to it, said in its agent's name: it waits on the operator until lup does it, which settles it."""
+
+    kind: str = "machine:session-failed"
+
+    def waits(self) -> bool:
+        """Say it waits on the operator: what was for the session isn't reaching it."""
+        return True
+
+
+class Failed(Model):
+    """Why lup last couldn't do something for a session, as the operator was told, and the item telling them."""
+
+    why: str
+    item: int
+
+
+def said(error: Exception) -> str:
+    """Return what `error` says, as the operator is told it: a refusal's words alone, anything else's with its type, since it's a bug's."""
+    if isinstance(error, RefusedError):
+        return str(error)
+    return f"{type(error).__name__}: {error}"
+
+
 class Session(Model):
     """A session lup started, kept for good: its project, its runtime and the ids each gives it, where it works, what it's called, and each stretch it ran."""
 
@@ -127,6 +162,9 @@ class Session(Model):
     here (`Sessions.arrived`)."""
     stretches: list[Stretch] = []
     """Each stretch it ran, in order."""
+    failed: Failed | None = None
+    """Why lup couldn't start it again, or look at it, as the operator was
+    told once (`Sessions.failed`), until it runs again."""
 
 
 class Known(Model):
@@ -726,39 +764,45 @@ class Sessions(
         if started.status != 0:
             message = f"{session.name}'s holder didn't start: {started.said()}"
             raise RefusedError(message)
-        await Carrying.seated(
-            SessionRoom(
-                repository=session.repository,
-                session=session.session,
-                room=room.name,
-                container=container,
-                directory=sockets,
+        try:
+            await Carrying.seated(
+                SessionRoom(
+                    repository=session.repository,
+                    session=session.session,
+                    room=room.name,
+                    container=container,
+                    directory=sockets,
+                )
             )
-        )
-        offered = await Carrying.offered(Visiting(directory=sockets))
-        told = guidance.offering(offered.plan.tools_for(type(offered.by).__name__))
-        roomed = await Rooms.readied(
-            RoomFor(
-                repository=session.repository,
-                common=session.common,
-                session=session.session,
-                runtime=session.runtime,
-                begin=begin.model_copy(
-                    update={"model": session.model, "effort": session.effort}
-                ),
-                worktree=session.worktree,
-                guidance=told.text(),
-                account=session.account,
-                packages=located.opened.plan.roomed(),
-                secret_files=located.opened.plan.secret_files,
-                caches=located.opened.plan.caches,
-                declaration=located.opening.declaration,
-                serving=[each.named() for each in located.opened.plan.served_in(room)],
-                code=None if room.side == "dev" else located.opened.root,
-                lent=located.opened.plan.lent,
-                kept=self.kept_by_rooms(),
+            offered = await Carrying.offered(Visiting(directory=sockets))
+            told = guidance.offering(offered.plan.tools_for(type(offered.by).__name__))
+            roomed = await Rooms.readied(
+                RoomFor(
+                    repository=session.repository,
+                    common=session.common,
+                    session=session.session,
+                    runtime=session.runtime,
+                    begin=begin.model_copy(
+                        update={"model": session.model, "effort": session.effort}
+                    ),
+                    worktree=session.worktree,
+                    guidance=told.text(),
+                    account=session.account,
+                    packages=located.opened.plan.roomed(),
+                    secret_files=located.opened.plan.secret_files,
+                    caches=located.opened.plan.caches,
+                    declaration=located.opening.declaration,
+                    serving=[
+                        each.named() for each in located.opened.plan.served_in(room)
+                    ],
+                    code=None if room.side == "dev" else located.opened.root,
+                    lent=located.opened.plan.lent,
+                    kept=self.kept_by_rooms(),
+                )
             )
-        )
+        except Exception:
+            await self.abandoned(session.session, control)
+            raise
         run = Run(
             container=container,
             sockets=sockets,
@@ -778,6 +822,18 @@ class Sessions(
         self.keep(now.model_copy(update={"stretches": [*now.stretches, stretch]}))
         return run
 
+    async def abandoned(self, session: str, control: Path) -> None:
+        """End the holder listening on `control`, started for a session whose room then didn't start, and forget the room: so starting it again starts afresh, rather than beside a holder still waiting for its room.
+
+        A holder gone already has nothing left to end: the failure that
+        abandoned it is what's raised, and what's told.
+        """
+        try:
+            await self.ordered_at(control, Order(order="end"))
+        except RefusedError:
+            pass
+        await Carrying.left(Leaving(session=session))
+
     @lup.service
     async def known(self, nothing: Nothing, by: Machine) -> Known:
         """List every session lup started, on every project, each with the stretches it ran: where each ran and when, which a session's records don't say."""
@@ -793,10 +849,17 @@ class Sessions(
         if run is None:
             message = "the session isn't running"
             raise RefusedError(message)
+        return await self.ordered_at(run.control, order)
+
+    async def ordered_at(self, control: Path, order: Order) -> Standing:
+        """Tell the holder listening on `control` `order`, and return where its session stands after.
+
+        Raise `RefusedError` where its holder doesn't answer.
+        """
         answered = await self.holder.ran(
             *self.running_holder,
             "order",
-            str(run.control),
+            str(control),
             given=order.model_dump_json(),
         )
         if answered.status != 0:
@@ -1046,20 +1109,22 @@ class Sessions(
             await self.sweep()
 
     async def sweep(self) -> None:
-        """Look at each session once, as the sweep does."""
+        """Look at each session once, as the sweep does.
+
+        Each session is looked at on its own: what fails for one, a holder
+        that doesn't answer or a room that doesn't start, is told the
+        operator once (`failed`), and the sweep goes on with the others, as
+        it does at its next look.
+        """
         kept = self.kept()
         for session, run in list(self.running.items()):
             each = kept.get(session)
             if each is None:
                 continue
             try:
-                standing = await self.ordered(session, Order(order="standing"))
-            except RefusedError:
-                await self.gone(each)
-                continue
-            idle = timedelta(seconds=asyncio.get_running_loop().time() - run.heard)
-            if not standing.busy and standing.up and idle > self.module.session_idle:
-                await self.ended(each)
+                await self.looked_at(each, run)
+            except Exception as error:
+                await self.failed(each, f"look at {each.name}", said(error))
         repositories = list(dict.fromkeys(each.repository for each in kept.values()))
         for repository in repositories:
             untold = await Inboxes.untold(Untelling(repository=repository))
@@ -1067,49 +1132,117 @@ class Sessions(
                 each = kept.get(agent.session)
                 if each is None or agent != Agent.of(each.session):
                     continue
-                await self.woken(each)
+                doing = (
+                    f"wake {each.name}"
+                    if each.session in self.running
+                    else f"start {each.name} again"
+                )
+                try:
+                    await self.woken(each)
+                except Exception as error:
+                    await self.failed(each, doing, said(error))
+
+    async def looked_at(self, session: Session, run: Run) -> None:
+        """Look at a running session once: one whose holder doesn't answer is taken for stopped, one idle past its idle time is ended."""
+        try:
+            standing = await self.ordered(session.session, Order(order="standing"))
+        except RefusedError:
+            await self.gone(session)
+            return
+        idle = timedelta(seconds=asyncio.get_running_loop().time() - run.heard)
+        if not standing.busy and standing.up and idle > self.module.session_idle:
+            await self.ended(session)
 
     async def woken(self, session: Session) -> None:
-        """Start a turn of a session's own conversation on what waits for it: where it runs idle, at once; where it isn't running, once it's started again, its conversation resumed."""
+        """Start a turn of a session's own conversation on what waits for it: where it runs idle, at once; where it isn't running, once it's started again, its conversation resumed (`resumed`).
+
+        One whose holder doesn't answer the turn is taken for stopped, and
+        started again at the next look. Raise `RefusedError` where it can't
+        be started again.
+        """
         run = self.running.get(session.session)
         if run is not None and run.busy:
             return
         if run is None:
-            if session.known_as is None:
-                return
-            try:
-                self.limited(session.repository)
-                await self.opened(
-                    session,
-                    Begin(
-                        begun="resume",
-                        session=session.session,
-                        known_as=session.known_as,
-                    ),
-                )
-            except RefusedError:
-                return
-            started = self.kept().get(session.session, session)
-            self.keep(started.model_copy(update={"ended": False}))
-            await Inboxes.agent_started(
-                Ending(repository=session.repository, agent=Agent.of(session.session))
-            )
+            await self.resumed(session)
         told = await Inboxes.told(
             Ending(repository=session.repository, agent=Agent.of(session.session))
         )
         if not told.items:
             return
         text = "\n\n".join(each.said() for each in told.items)
-        await self.ordered(
-            session.session,
-            Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),
-        )
+        try:
+            await self.ordered(
+                session.session,
+                Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),
+            )
+        except RefusedError:
+            await self.gone(session)
+            return
         woke = self.running.get(session.session)
         if woke is not None:
             stamped = woke.model_copy(
                 update={"busy": True, "heard": asyncio.get_running_loop().time()}
             )
             self.running = {**self.running, session.session: stamped}
+
+    async def resumed(self, session: Session) -> None:
+        """Start a session that isn't running again, its whole conversation resumed: what told the operator it couldn't be is settled.
+
+        Raise `RefusedError` where its runtime never said its id for it, so
+        there's no conversation to resume, past the limits on sessions
+        running, or where its holder or room doesn't start (`opened`).
+        """
+        if session.known_as is None:
+            message = (
+                f"{session.runtime} never said its id for {session.name}'s "
+                "conversation, so there's none to resume"
+            )
+            raise RefusedError(message, about=[session.name])
+        self.limited(session.repository)
+        await self.opened(
+            session,
+            Begin(begun="resume", session=session.session, known_as=session.known_as),
+        )
+        started = self.kept().get(session.session, session)
+        self.keep(started.model_copy(update={"ended": False, "failed": None}))
+        if started.failed is not None:
+            await Inboxes.settle(
+                Settling(
+                    repository=session.repository,
+                    item=started.failed.item,
+                    text=f"started {session.name} again",
+                )
+            )
+        await Inboxes.agent_started(
+            Ending(repository=session.repository, agent=Agent.of(session.session))
+        )
+
+    async def failed(self, session: Session, doing: str, why: str) -> None:
+        """Tell the operator lup couldn't `doing` for a session, and `why`, once: in an item in its agent's name, waiting on them, which a later cause settles, and so does the session running again (`resumed`)."""
+        now = self.kept().get(session.session, session)
+        told = f"lup couldn't {doing}: {why}"
+        if now.failed is not None and now.failed.why == told:
+            return
+        posted = await Inboxes.post(
+            Posting.of(
+                SessionFailed,
+                by=Agent.of(session.session),
+                repository=session.repository,
+                text=told,
+            )
+        )
+        self.keep(
+            now.model_copy(update={"failed": Failed(why=told, item=posted.number)})
+        )
+        if now.failed is not None:
+            await Inboxes.settle(
+                Settling(
+                    repository=session.repository,
+                    item=now.failed.item,
+                    text=f"a later cause, @{posted.number}",
+                )
+            )
 
     async def gone(self, session: Session) -> None:
         """Take a session whose holder is gone for stopped: its room stopped, where it still runs, and calls from it refused from then on."""

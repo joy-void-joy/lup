@@ -338,23 +338,55 @@ class Holder(MutableModel, Responding, arbitrary_types_allowed=True):
     orders: list[Ordered] = []
     """Each order told a holder, in order."""
     heard: asyncio.Event = Field(default_factory=asyncio.Event)
-    """Set each time an order is told."""
+    """Set each time an order is told, or a holder started."""
+    gone: list[str] = []
+    """The sessions, by lup's id, whose holder is gone, as a machine's restart
+    leaves one whose room it stopped: an order to it isn't answered, until a
+    holder of the session's is started again."""
 
     def answered(self, arguments: list[str], given: bytes | None) -> Answering | None:
-        """Answer a holder's start, or an order told one, saying where its session stands."""
+        """Answer a holder's start, or an order told one, saying where its session stands; an order to a holder gone, with a failure."""
         if HOLDER not in arguments or given is None:
             return None
         standing = json.dumps({"connected": True, "up": True, "busy": False})
-        match arguments[arguments.index(HOLDER) + 1]:
+        place = arguments.index(HOLDER) + 1
+        match arguments[place]:
             case "start":
-                self.holds = [*self.holds, Holding.model_validate_json(given)]
+                holding = Holding.model_validate_json(given)
+                self.holds = [*self.holds, holding]
+                self.gone = [
+                    each for each in self.gone if each != holding.begin.session
+                ]
+                self.heard.set()
                 return Answering(output=standing)
+            case "order" if Path(arguments[place + 1]).stem in self.gone:
+                return Answering(status=1, error="no holder listens there")
             case "order":
                 self.orders = [*self.orders, Ordered.model_validate_json(given)]
                 self.heard.set()
                 return Answering(output=standing)
             case _:
                 return None
+
+    async def resumed(self, session: str) -> Holding:
+        """Wait until a holder is started resuming the session lup knows as `session`, and return what it was given."""
+        while True:
+            found = [
+                each
+                for each in self.holds
+                if each.begin.begun == "resume" and each.begin.session == session
+            ]
+            if found:
+                return found[0]
+            self.heard.clear()
+            await self.heard.wait()
+
+    async def looked(self, times: int) -> None:
+        """Wait until `times` more orders asking where a session stands are told, as as many sweeps over a running session tell them."""
+        goal = self.kinds().count("standing") + times
+        while self.kinds().count("standing") < goal:
+            self.heard.clear()
+            await self.heard.wait()
 
     def kinds(self) -> list[str]:
         """Return the kind of each order told, in order."""
@@ -479,8 +511,9 @@ class Concerned(Model):
 
 
 class Inboxed(Model):
-    """The project's inbox as data, of which the promises read what's new to the operator, what's been told whom, and who holds each concern."""
+    """The project's inbox as data, of which the promises read what waits on the operator, what's new to them, what's been told whom, and who holds each concern."""
 
+    waiting: list[int] = []
     new: list[int] = []
     told: list[Telling] = []
     concerns: list[Concerned] = []
@@ -1940,6 +1973,55 @@ class SessionsPromises(Part):
             assert await machine.times(named, item) == 1
             after = await machine.hooked(session, later.hook, later.payload())
             assert spoken(after).told is None
+
+    @lup.scenario
+    async def a_reply_starts_a_session_a_restart_stopped_again(
+        self, by: Testing
+    ) -> None:
+        """A session whose holder is gone and room stopped, as a machine's restart leaves one, not ended, is started again by a reply to it: its holder resumes its conversation, under the runtime's id for it, and the reply is told once, as its turn."""
+        named, words = by.any(Named).name, by.any(Words).text
+        async with machined(by) as machine:
+            session = await machine.begun(named)
+            await machine.hooked(session, "SessionStart", {"source": "startup"})
+            machine.holder.gone = [session]
+            await machine.podman.stopped(f"lup-{REPOSITORY}-{session}")
+            item = await machine.told(named, words)
+            resumed = await machine.holder.resumed(session)
+            assert resumed.begin.known_as == session
+            await machine.holder.told("turn")
+            assert await machine.times(named, item) == 1
+
+    @lup.scenario
+    async def a_resume_refused_says_why_once(self, by: Testing) -> None:
+        """A reply to a session that can't be started again, as past the most sessions running, tells the operator why once, in an item in its agent's name that waits on them, however many sweeps refuse it; once a later sweep starts it, that item waits no more."""
+        named, words = by.any(Named).name, by.any(Words).text
+        async with machined(by, "most_sessions=1") as machine:
+            session = await machine.begun(named)
+            await machine.hooked(session, "SessionStart", {"source": "startup"})
+            machine.holder.gone = [session]
+            await machine.podman.stopped(f"lup-{REPOSITORY}-{session}")
+            other = await machine.begun("other")
+            before = (await machine.inboxed()).waiting
+            await machine.told(named, words)
+            await machine.holder.looked(4)
+            failed = [
+                each for each in (await machine.inboxed()).waiting if each not in before
+            ]
+            assert len(failed) == 1
+            assert not any(
+                each.begin.session == session and each.begin.begun == "resume"
+                for each in machine.holder.holds
+            )
+            ended = await machine.started.run(
+                "machine",
+                "stop",
+                {"agent": Agent.of(other).model_dump(mode="json")},
+                Operator(),
+            )
+            assert isinstance(ended, Accepted), ended
+            await machine.holder.resumed(session)
+            await machine.holder.told("turn")
+            assert failed[0] not in (await machine.inboxed()).waiting
 
     @lup.scenario
     async def a_session_idle_past_its_time_is_ended(self, by: Testing) -> None:
