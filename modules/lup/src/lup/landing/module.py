@@ -5,7 +5,9 @@ from typing import ClassVar
 
 from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
+from lup.core.shell.blocks import Viewing
 from lup.core.shell.kinds import FoldKind, Folds
+from lup.core.shell.layouts import LUP, Placing, Placings, Viewed
 from lup.core.store.records import Recorded
 from lup.gate.module import Gate
 from lup.landing.landers import Landers
@@ -20,6 +22,13 @@ class Landing(Module):
     on trial in what their lup runs, and who accepts it onto the integration
     branch once they've lived with it. A branch lands once it holds the integration branch's tip and the gate
     passed on its files, so it needs the gate.
+
+    The operator does both where they already look. A landing's item, in its
+    agent's conversation, offers what can be done with it next, as what came
+    of it lays it out again (`Landings.settled`): `lup done @12`, or Space d
+    on it, says yes to it, and the same again accepts it once it's on trial.
+    What runs and what's on trial shows under lup's own document (`panes`),
+    each landing offering the same under the same keys.
     """
 
     name = "landing"
@@ -52,6 +61,17 @@ class Landing(Module):
         )
     )
     """A landing in what's on trial, its review under it."""
+    panes: Placings = Placings.of(
+        Placing(
+            layout=LUP,
+            column=1,
+            pane=Viewed(name="trial", shows=Viewing.shown(Landings.trial)),
+        )
+    )
+    """What runs and what's on trial, under lup's own document, where the
+    operator sees it without looking for it: each landing waiting on them or
+    on trial, offering its yes, its accept, its toggle and taking it off, of
+    the project whose dashboard it's on."""
     kinds: Recorded = Recorded.of(WaitsOnReview)
     """A landing's item, waiting on the operator in the agent's conversation."""
     parts: Parts = Parts.of(Landings, Landers, LandingPromises)

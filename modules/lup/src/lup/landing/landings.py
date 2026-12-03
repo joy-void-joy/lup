@@ -740,7 +740,7 @@ class Landings(
                 integration=trial.integration,
                 **dict(effect),
             )
-            await self.settled(project, before, stays)
+            await self.settled(project, before, stays, item_laid(project, landed))
         else:
             if before is not None and before.queued is not None:
                 message = (
@@ -753,7 +753,12 @@ class Landings(
                     UnqueuedError(message, about=[landing.branch]),
                 )
             if before is not None and before.item is not None:
-                await self.settled(project, before, f"landed again, at {tip}")
+                await self.settled(
+                    project,
+                    before,
+                    f"landed again, at {tip}",
+                    superseded(project, before.branch, tip),
+                )
             posted = await Inboxes.post(
                 Posting.of(
                     WaitsOnReview,
@@ -811,12 +816,13 @@ class Landings(
                     "its review there before saying yes"
                 )
                 raise RefusedError(message, about=[reviewing.branch])
-            trial = trial.with_landing(
-                landed.model_copy(update={"reviewed": landed.tip, "against": None})
-            )
+            yes = landed.model_copy(update={"reviewed": landed.tip, "against": None})
+            trial = trial.with_landing(yes)
             effect = await self.ran(reviewing.repository, trial)
             done = OnTrial(branch=reviewing.branch, **dict(effect))
-            await self.settled(reviewing.repository, landed, done)
+            await self.settled(
+                reviewing.repository, landed, done, item_laid(reviewing.repository, yes)
+            )
             return done
 
     @lup.command(verb="toggle", says="run it or not")
@@ -846,7 +852,8 @@ class Landings(
         async with self.lock(naming.repository):
             trial = self.kept(naming.repository)
             landed = trial.landing(naming.branch)
-            trial = trial.with_landing(landed.model_copy(update={"ended": "dropped"}))
+            dropped = landed.model_copy(update={"ended": "dropped"})
+            trial = trial.with_landing(dropped)
             if landed.queued is not None:
                 message = f"{naming.branch} was taken off trial before it was accepted"
                 self.answered(
@@ -859,7 +866,9 @@ class Landings(
                 )
             effect = await self.ran(naming.repository, trial)
             done = OffTrial(branch=naming.branch, **dict(effect))
-            await self.settled(naming.repository, landed, done)
+            await self.settled(
+                naming.repository, landed, done, item_laid(naming.repository, dropped)
+            )
             return done
 
     @lup.command(verb="done", says="accept it onto the integration branch")
@@ -1122,9 +1131,12 @@ class Landings(
                         if await self.remote_tip(project, trial) != dev:
                             continue
                         raise UnpushedError(str(unpushed), about=[branch]) from unpushed
-                trial = trial.with_landing(
-                    landed.model_copy(update={"ended": "accepted", "queued": None})
-                ).model_copy(update={"accepted": merge})
+                accepted = landed.model_copy(
+                    update={"ended": "accepted", "queued": None}
+                )
+                trial = trial.with_landing(accepted).model_copy(
+                    update={"accepted": merge}
+                )
                 self.keep(project, trial)
                 cleaned = await self.cleaned(project, git, trial, landed, merge)
                 try:
@@ -1138,7 +1150,7 @@ class Landings(
                     kept=cleaned,
                     **dict(effect),
                 )
-                await self.settled(project, landed, done)
+                await self.settled(project, landed, done, item_laid(project, accepted))
                 return done
 
     async def refused(
@@ -1165,25 +1177,23 @@ class Landings(
             )
             if landed is None:
                 return
-            self.keep(
-                project,
-                trial.with_landing(
-                    landed.model_copy(update={"queued": None, "refused": why})
-                ),
-            )
+            left = landed.model_copy(update={"queued": None, "refused": why})
+            self.keep(project, trial.with_landing(left))
         if told:
             said = (
                 f"The operator accepted {branch}, and lup couldn't put it on "
                 f"{trial.integration}: {why}"
             )
-            await self.settled(project, landed, said)
+            await self.settled(project, landed, said, item_laid(project, left))
 
-    async def settled(self, project: str, landed: Landed, said: Done | str) -> None:
-        """Tell the agent who landed `landed` what came of it, `said`, in the lines the operator reads of it where it's what the operator did, answering its item so it waits no more; nothing where it has none."""
+    async def settled(
+        self, project: str, landed: Landed, said: Done | str, laid: Laid
+    ) -> None:
+        """Tell the agent who landed `landed` what came of it, `said`, in the lines the operator reads of it where it's what the operator did, answering its item so it waits no more, and laid out from then on as `laid` says, as the landing stands after (`item_laid`): so `lup done` on it, or Space d, does what can be done with it next; nothing where it has none."""
         if landed.item is not None:
             text = said if isinstance(said, str) else said.shown().text()
             await Inboxes.settle(
-                Settling(repository=project, item=landed.item, text=text)
+                Settling(repository=project, item=landed.item, text=text, laid=laid)
             )
 
     async def held(
@@ -1525,20 +1535,32 @@ class Landings(
 
     @lup.view
     async def trial(self, of: TrialOf, by: Operator) -> Blocks:
-        """Show a project's landings, waiting on you or on trial.
+        """Show what a project runs, and what's on trial.
 
-        Each with who landed it, since when, who wants it accepted, and its
-        review under it.
+        What runs first: the integration branch and each branch on trial
+        merged into it, where it's what lup computed. Then each landing
+        waiting on you or on trial, with who landed it, since when, who wants
+        it accepted, and its review under it. The dashboard shows it under
+        lup's own document, for the project whose dashboard it is
+        (`Landing.panes`).
         """
         del by
         self.lock(of.repository)
         trial = self.kept(of.repository)
         out = [each.branch for each in trial.out]
         approved = await Approvals.approval(Asking(project=of.repository))
+        merged = [
+            each.branch
+            for each in trial.landings
+            if each.on_trial() and each.picked and each.branch not in out
+        ]
         running = (
-            f"{of.repository} runs {approved.commit}"
-            if approved.commit is not None
-            else f"nothing of {of.repository} is approved to run yet"
+            f"nothing of {of.repository} is approved to run yet"
+            if approved.commit is None
+            else f"{of.repository} runs {trial.integration} with "
+            f"{', '.join(merged)}, at {approved.commit}"
+            if merged and trial.live == approved.commit
+            else f"{of.repository} runs {approved.commit}"
         )
         waiting = (
             f"; {trial.live} waits on your approval, as {trial.integration} moved "
@@ -1768,11 +1790,16 @@ class WaitsOnReview(Item):
         )
 
 
-def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
-    """Return a landing's fold in a project's trial: its branch, how it stands, who landed it and since when, who wants it accepted, and its review under it, offering what can be done with it."""
-    naming = Naming(repository=project, branch=landed.branch)
-    reviewing = Reviewing(repository=project, branch=landed.branch, tip=landed.tip)
-    stands = (
+def standing(landed: Landed, *, left_out: bool = False) -> str:
+    """Say how a landing stands, as its line in what's on trial and its item's fold say it: waiting on the operator's review or to be accepted, left out of what runs, on trial and running or not, accepted, taken off trial, or declined."""
+    match landed.ended:
+        case "accepted":
+            return "accepted"
+        case "dropped":
+            return "declined" if landed.reviewed is None else "off trial"
+        case None:
+            pass
+    return (
         "waits on your review"
         if landed.waiting()
         else "waits to be accepted"
@@ -1783,6 +1810,51 @@ def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
         if landed.picked
         else "on trial, not running"
     )
+
+
+def offered(project: str, landed: Landed) -> list[Offer]:
+    """Return what can be done with a landing as it stands, one action under each verb, as its line in what's on trial and its item offer it: Space d, or `lup done`, says yes to what waits on the operator's review and accepts once nothing does, as accepting is refused till then; a toggle once it's been on trial; and taking it off trial, or declining it. Nothing once it's ended."""
+    if landed.ended is not None:
+        return []
+    naming = Naming(repository=project, branch=landed.branch)
+    reviewing = Reviewing(repository=project, branch=landed.branch, tip=landed.tip)
+    accepting = Accepting(repository=project, branch=landed.branch)
+    drop = Offer.of(Landings.drop, naming, module=Landing.name)
+    if landed.waiting() and landed.reviewed is None:
+        return [Offer.of(Landings.yes, reviewing, module=Landing.name), drop]
+    return [
+        Offer.of(Landings.yes, reviewing, module=Landing.name)
+        if landed.waiting()
+        else Offer.of(Landings.accept, accepting, module=Landing.name),
+        Offer.of(Landings.toggle, naming, module=Landing.name),
+        drop,
+    ]
+
+
+def item_laid(project: str, landed: Landed) -> Laid:
+    """Return how a landing's item is laid out as the landing stands: a fold of the landing kind saying its branch, its tip and how it stands, opening on its review, offering what can be done with it next (`offered`)."""
+    naming = Naming(repository=project, branch=landed.branch)
+    return Laid(
+        fold="landing",
+        summary=f"{landed.branch} at {landed.tip}: {standing(landed)}",
+        opens=Viewing.of(Landings.review, naming, module=Landing.name),
+        offers=offered(project, landed),
+    )
+
+
+def superseded(project: str, branch: str, tip: Commit) -> Laid:
+    """Return how a landing's item is laid out once its branch landed again at `tip`, its review waiting in a new item: offering nothing, as the new one offers what can be done."""
+    naming = Naming(repository=project, branch=branch)
+    return Laid(
+        fold="landing",
+        summary=f"{branch} landed again, at {tip}",
+        opens=Viewing.of(Landings.review, naming, module=Landing.name),
+    )
+
+
+def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
+    """Return a landing's fold in a project's trial: its branch, how it stands, who landed it and since when, who wants it accepted, and its review under it, offering what can be done with it (`offered`); a comment on it reaches who landed it."""
+    naming = Naming(repository=project, branch=landed.branch)
     wanted = [
         Span(text=f"  wanted by {each.agent.id}: {each.why}", tone="muted")
         for each in landed.wanted
@@ -1792,26 +1864,12 @@ def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
         if landed.refused is None
         else [Span(text=f"  not accepted: {landed.refused}", tone="muted")]
     )
-    accepting = Accepting(repository=project, branch=landed.branch)
-    # One action under each verb: Space d says yes to what waits on the operator's
-    # review, and accepts once nothing does, as accepting is refused till then.
-    offers = (
-        [Offer.of(Landings.yes, reviewing), Offer.of(Landings.drop, naming)]
-        if landed.waiting() and landed.reviewed is None
-        else [
-            Offer.of(Landings.yes, reviewing)
-            if landed.waiting()
-            else Offer.of(Landings.accept, accepting),
-            Offer.of(Landings.toggle, naming),
-            Offer.of(Landings.drop, naming),
-        ]
-    )
     return Fold(
         id=f"landing-{landed.branch}",
         kind="landing",
         summary=[
             Span(text=landed.branch, tone="strong"),
-            Span(text=f"  {stands}  "),
+            Span(text=f"  {standing(landed, left_out=left_out)}  "),
             Span(text=landed.agent.id, tone="muted"),
             Span(
                 text="  ", ticking=Ticking(since=landed.at, before="  ", after=" ago")
@@ -1820,6 +1878,7 @@ def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
             *refused,
         ],
         content=Viewing.of(Landings.review, naming),
-        offers=offers,
+        offers=offered(project, landed),
+        reaches=landed.agent,
         standing="waiting" if landed.waiting() else None,
     )

@@ -29,16 +29,27 @@ from lup import (
     Model,
     Operator,
     Part,
+    Viewed,
 )
 from lup.core.testing import (
     Accepted,
     Acting,
+    Answered,
     Answering,
+    Delivered,
+    Hello,
+    Mark,
+    Marked,
+    Opened,
+    Quote,
     RealGit,
     Refused,
     Repository,
     Scripted,
+    Send,
     Testing,
+    Unanswered,
+    Watch,
 )
 
 if TYPE_CHECKING:
@@ -479,10 +490,12 @@ async def machine(
     at: Places,
     step: Acting | None = None,
     podman: Podman | None = None,
+    home: str = "harness",
 ) -> Started:
-    """Start the machine's parts, git run for real, podman stood in for (`Podman`), with the project at `at` registered, the integration branch's tip approved, as the operator answers at its first run, and the project open, as it is while its agents land: its `remote`, which landing reaches the remote through, holding the project's git directory, ssh stood in for, never run; the gate's step `step`, or `Checked`, and podman as `podman` says, or a room's gate passing."""
+    """Start the machine's parts, git run for real, podman stood in for (`Podman`), with the project at `at` registered, the integration branch's tip approved, as the operator answers at its first run, and the project open, as it is while its agents land: its `remote`, which landing reaches the remote through, holding the project's git directory, ssh stood in for, never run; the gate's step `step`, or `Checked`, and podman as `podman` says, or a room's gate passing; the home repository `home`, whose dashboard the harness serves: the project itself, as lup's own repository is lup's home, where it's `PROJECT`."""
     started = await by.started(
         Repository(declaration=HOME),
+        repository=home,
         programs={
             "git": RealGit(),
             "ssh": Scripted(),
@@ -545,6 +558,21 @@ async def approved(started: Started) -> str | None:
     assert isinstance(found, Accepted)
     assert isinstance(found.output, Model)
     return Approved.model_validate(found.output.model_dump()).commit
+
+
+class Called(Model):
+    """A command run, by its module and its name."""
+
+    module: str
+    command: str
+
+
+async def done(started: Started, item: int) -> Called:
+    """Type `lup done` on the landing's item `item`, as the operator does in the project's worktree, and return the command it ran, which it must have."""
+    typed = await started.typed(["done", f"@{item}", "-r", PROJECT], Operator())
+    assert typed.status == 0, typed.error
+    assert typed.call is not None
+    return Called.model_validate(typed.call.model_dump())
 
 
 def offered(shown: Blocks, branch: str) -> list[str]:
@@ -1110,6 +1138,102 @@ class LandingPromises(Part):
         assert isinstance(queued, Accepted)
         assert isinstance(queued.output, Model)
         assert Waits.model_validate(queued.output.model_dump()).ahead == []
+        assert after == "feature"
+
+    @lup.scenario
+    async def a_landing_is_put_on_trial_then_accepted_from_the_command_line(
+        self, by: Testing
+    ) -> None:
+        """`lup done` on a landing's item puts it on trial, and on it again accepts it, which puts it on the integration branch: the item offers what can be done with it next, and `lup show` on it says how it stands."""
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            item = item_of(await landed(started, "feature", Agent.of("landing")))
+            first = await done(started, item)
+            runs = await approved(started)
+            running = None if runs is None else at.file_at(runs, "feature.txt")
+            on_trial = at.remote_file("dev", "feature.txt")
+            second = await done(started, item)
+            looks = 0
+            while at.remote_file("dev", "feature.txt") is None and looks < 60:
+                await asyncio.sleep(60)
+                looks += 1
+            after = at.remote_file("dev", "feature.txt")
+            shown = await started.typed(["show", f"@{item}", "-r", PROJECT], Operator())
+        assert first == Called(module="landing", command="yes")
+        assert running == "feature"
+        assert on_trial is None
+        assert second == Called(module="landing", command="accept")
+        assert after == "feature"
+        assert shown.status == 0, shown.error
+        assert "accepted" in shown.output
+
+    @lup.scenario
+    async def a_landing_is_accepted_from_whats_on_trial_under_lups_own_document(
+        self, by: Testing
+    ) -> None:
+        """What runs and what's on trial shows under lup's own document on the project's dashboard, read for the project whose dashboard it is: a landing said yes to shows there offering its accept under `done`, and that mark, sent, puts it on the integration branch."""
+        with places() as at:
+            started = await machine(by, at, home=PROJECT)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "feature", Agent.of("landing")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            page = await started.dashboard()
+            await page.say(Hello(token=page.token))
+            opened = await page.told()
+            assert isinstance(opened, Opened)
+            [own] = [
+                each.kind for each in opened.looks.layouts if each.kind.name == "lup"
+            ]
+            [trial] = [
+                pane.shows
+                for column in own.columns
+                for pane in column.panes
+                if isinstance(pane, Viewed)
+                and pane.shows is not None
+                and pane.shows.view == "trial"
+            ]
+            assert trial is not None
+            await page.say(Watch(watch=1, viewing=trial))
+            answered = await page.told()
+            while not isinstance(answered, Answered):
+                assert answered is not None, "the page was told nothing more"
+                assert not isinstance(answered, Unanswered), answered.reason
+                answered = await page.told()
+            [fold] = [
+                each
+                for each in answered.blocks.blocks
+                if isinstance(each, Fold) and each.id == "landing-feature"
+            ]
+            [accept] = [each for each in fold.offers if each.verb == "done"]
+            await page.say(
+                Mark(
+                    marked=Marked(
+                        id="accept",
+                        on=Quote(viewing=trial, block=fold.id),
+                        offer=accept,
+                    )
+                )
+            )
+            await page.say(Send())
+            went = await page.told()
+            while not isinstance(went, Delivered):
+                assert went is not None, "the page was told nothing more"
+                went = await page.told()
+            looks = 0
+            while at.remote_file("dev", "feature.txt") is None and looks < 60:
+                await asyncio.sleep(60)
+                looks += 1
+            after = at.remote_file("dev", "feature.txt")
+            await page.leave()
+        assert accept.command == "accept"
+        assert went.went == ["accept"]
         assert after == "feature"
 
     @lup.scenario
