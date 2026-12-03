@@ -573,14 +573,16 @@ class Inboxes(Part):
     async def convert(self, converting: Converting, by: Operator) -> Converted:
         """Bring frictions and concerns over from the second lup.
 
-        From its ledger, once: each a friction or a concern by the tool its
-        first words were filed with, with its title, bodies, place, holder,
-        done mark and the words filed in it; the agents who held or wrote them
-        read as ended, so what they held waits in `no-agent`, saying who left
-        it, until they start here.
+        From its ledger, each once: each a friction or a concern by the tool
+        its first words were filed with, with its title, bodies, place,
+        holder, done mark and the words filed in it; the agents who held or
+        wrote them read as ended, so what they held waits in `no-agent`,
+        saying who left it, until they start here. Run again, it brings what
+        came since: each thread not brought yet, and the words, bodies and
+        done marks one brought before gained, in its concern here.
         """
         del by
-        # lup: defer(issue=13, why="the second lup's ledger is read once, at the switch, and the command goes with the second lup")
+        # lup: defer(issue=13, why="the second lup's ledger is read for as long as it runs beside this lup, and the command goes with the second lup")
         inbox = self.inbox(converting.repository)
         with refusing():
             ledger = conversion.read(converting.ledger, converting.named)

@@ -719,6 +719,10 @@ class Inbox(Model, arbitrary_types_allowed=True):
         """Say, for `by`, that `concern` is done: what's done, what isn't, and what to try, for the operator to clear."""
         self.edge(Done, concern, by, by, said=said, newest=self.newest(concern))
 
+    def said_done(self, concern: Concern) -> list[str]:
+        """Return what each saying `concern` is done said, oldest first."""
+        return [each.said for each in self.database.drawn_to(concern.key, Done)]
+
     def cleared(self, node: Node) -> None:
         """Clear `node`, for the operator: an item, a concern, or a party's buffer whole, until something new happens in it."""
         match node:

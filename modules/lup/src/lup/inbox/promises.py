@@ -263,14 +263,28 @@ class SecondEdge(Model):
     record: JsonObject = {}
 
 
-def second_ledger(path: Path) -> None:
-    """Write a ledger of the second lup's at `path`: a planning session and the session it spawned, with a subagent of its own, writing three threads of the repository, a note among their words, and a thread of another repository.
+class Brought(Model):
+    """What a conversion says it brought, of which the promises read how many concerns, frictions, words and bodies."""
+
+    concerns: int = 0
+    frictions: int = 0
+    words: int = 0
+    bodies: int = 0
+
+
+def second_ledger(path: Path, *, grown: bool = False) -> None:
+    """Write a ledger of the second lup's at `path`: a planning session and the session it spawned, with a subagent of its own, writing three threads of the repository, a note among their words, and a thread of another repository; `grown`, as it stands once they've gone on after a conversion.
 
     - `the-port`, held by the planner, its body rewritten once, a note filed in it;
     - `the-gate`, under `the-port`, then held by the builder, with their words,
       a copy of them told to the planner, their subagent's words, and a done mark;
     - `keys-lag`, under `the-gate`, its words filed with `friction`;
     - `elsewhere`, of another repository.
+
+    Grown, it holds besides, after all of that, a thread `the-docs` under
+    `the-port` with the builder's words, the planner's later words in
+    `the-gate`, their words in `the-port` said alike its first, and a body of
+    `the-port` rewritten again: every number and edge it held before the same.
     """
 
     def party(session: str, agent: str | None = None) -> JsonObject:
@@ -367,12 +381,33 @@ def second_ledger(path: Path) -> None:
             record={"by": build, "at": at(9), "to_try": "Try the gate"},
         ),
     ]
+    if grown:
+        versions = [
+            *versions,
+            thread(11, "the-docs", "The docs", 10, parent=1),
+            item(12, build, "concern", "The docs next", 10),
+            item(13, plan, "concern", "The gate, later", 11),
+            item(14, plan, "concern", "Porting it", 12),
+        ]
+        edges = [
+            *edges,
+            *(
+                SecondEdge(kind="ledger:in", source=source, target=target)
+                for source, target in [(12, 11), (13, 3), (14, 1)]
+            ),
+            SecondEdge(
+                kind="ledger:body",
+                target=1,
+                record={"by": plan, "at": at(13), "text": "The port's later body"},
+            ),
+        ]
     conversations: list[JsonObject] = [
         {"conversation": plan, "since": at(0), "parent": None, "name": None},
         {"conversation": build, "since": at(1), "parent": plan, "name": None},
         {"conversation": probe, "since": at(2), "parent": None, "name": "probe"},
     ]
     latest = {each.number: version for version, each in enumerate(versions, 1)}
+    path.unlink(missing_ok=True)
     engine = create_engine(URL.create("sqlite", database=str(path)))
     with engine.begin() as connection:
         SECOND.create_all(connection)
@@ -1510,7 +1545,7 @@ class InboxPromises(Part):
 
     @lup.scenario
     async def the_second_lups_concerns_come_over_once(self, by: Testing) -> None:
-        """A repository's threads in the second lup's ledger come over once, each a friction or a concern by the tool its first words were filed with, with its body, place, holder and done mark, and the words filed in it; the notes sent into one, another repository's threads, and a second run don't."""
+        """A repository's threads in the second lup's ledger come over once, each a friction or a concern by the tool its first words were filed with, with its body, place, holder and done mark, and the words filed in it; the notes sent into one, another repository's threads, and a second run of the same ledger bring nothing."""
         started = await by.started(project())
         with TemporaryDirectory() as directory:
             ledger = Path(directory) / "ledger.sqlite3"
@@ -1521,7 +1556,8 @@ class InboxPromises(Part):
             converted = await started.run("inbox", "convert", converting, Operator())
             assert isinstance(converted, Accepted), converted
             again = await started.run("inbox", "convert", converting, Operator())
-            assert isinstance(again, Refused)
+            assert isinstance(again, Accepted), again
+            assert Brought.model_validate_json(again.answer()) == Brought()
             missing = converting.model_copy(update={"ledger": Path(directory) / "no"})
             assert isinstance(
                 await started.run("inbox", "convert", missing, Operator()), Refused
@@ -1553,6 +1589,46 @@ class InboxPromises(Part):
             "inbox", "party", PartyOf(repository="harness", name="probe"), Operator()
         )
         assert isinstance(probe, Accepted), probe
+
+    @lup.scenario
+    async def a_later_conversion_brings_what_came_since(self, by: Testing) -> None:
+        """Run again once the second lup has gone on, a conversion brings what came since and nothing twice: each thread not brought yet, under the concern it's under, and, in a concern brought before, the words filed, bodies written and marks said since, words said alike an earlier one among them, none of it news; a run after brings nothing."""
+        started = await by.started(project())
+        with TemporaryDirectory() as directory:
+            ledger = Path(directory) / "ledger.sqlite3"
+            second_ledger(ledger)
+            converting = Converting(
+                ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
+            )
+            first = await started.run("inbox", "convert", converting, Operator())
+            assert isinstance(first, Accepted), first
+            before = await inboxed(started)
+            second_ledger(ledger, grown=True)
+            later = await started.run("inbox", "convert", converting, Operator())
+            assert isinstance(later, Accepted), later
+            after = await inboxed(started)
+            last = await started.run("inbox", "convert", converting, Operator())
+            assert isinstance(last, Accepted), last
+            assert await inboxed(started) == after
+        assert Brought.model_validate_json(later.answer()) == Brought(
+            concerns=1, words=3, bodies=1
+        )
+        assert Brought.model_validate_json(last.answer()) == Brought()
+        assert [each.title for each in after.concerns] == [
+            *(each.title for each in before.concerns),
+            "The docs",
+        ]
+        for title, more in [("How the port goes", 1), ("#10: the gate", 1)]:
+            assert placed(after, title).said == placed(before, title).said + more
+        assert placed(after, "The docs").said == 1
+        assert not after.new
+        port = placed(after, "How the port goes")
+        body = await viewed(started, "concern_view", ConcernOf(number=port.number))
+        assert any(
+            isinstance(each, Markdown) and each.text == "The port's later body"
+            for each in body.blocks
+        )
+        assert placed(after, "The docs").left_by == port.left_by == "agent s-plan"
 
     @lup.scenario
     async def a_concerns_words_mark_it_rather_than_the_news(self, by: Testing) -> None:
