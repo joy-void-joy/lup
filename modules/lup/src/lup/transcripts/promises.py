@@ -11,13 +11,14 @@ import json
 import sqlite3
 import tempfile
 from pathlib import Path
+from typing import Literal
 
 lazy from pydantic import JsonValue
 
 import lup
 from lup import Blocks, Modules, Operator, Part, Project
-from lup.core.testing import Accepted, Started, Testing
-from lup.transcripts import Searching, Showing
+from lup.core.testing import Accepted, Refused, Started, Testing
+from lup.transcripts import Exchanging, Numbered, Searching, Showing, Threading
 
 SESSION = "5f0b9a1e-3c2d-4e8f-9a7b-1c2d3e4f5a6b"
 """A session's id, as Claude Code names one."""
@@ -185,6 +186,125 @@ class TranscriptsPromises(Part):
             assert "readers per runtime, said through the inbox" in found
 
     @lup.scenario
+    async def an_item_of_the_second_lups_reads_whole_by_its_number(
+        self, by: Testing
+    ) -> None:
+        """An item of the second lup's reads whole by its number there, for the operator and for an agent alike, typed `lup transcripts ledger-item <number>`: its words with each decision's lean, the thread it's in, which opens that thread, the item that answered it, and the operator's words on it once though their review reached several conversations; a number the ledger holds no item of is refused."""
+        reader = by.any(lup.Agent) if by.any(bool) else Operator()
+        with tempfile.TemporaryDirectory() as made:
+            ledger = ledgered(Path(made) / "ledger.sqlite3", copies=1 + by.any(bool))
+            started = await by.started(
+                machine=True, declared=project(Path(made) / "homes", ledger=ledger)
+            )
+            read = await started.view(
+                "transcripts", "ledger_item", Numbered(number=1), reader
+            )
+            missing = await started.view(
+                "transcripts", "ledger_item", Numbered(number=999), reader
+            )
+            typed = await started.typed(["transcripts", "ledger-item", "1"], reader)
+        assert isinstance(read, Accepted), read
+        assert isinstance(read.output, Blocks)
+        assert isinstance(missing, Refused)
+        text = read.output.text()
+        assert typed.status == 0, typed.error
+        assert "the passage quoted, and more" in typed.output
+        assert "the passage quoted, and more" in text
+        assert "one per runtime" in text
+        assert text.count("from the ledger, my answer") == 1
+        referred = [
+            span.refers
+            for block in read.output.blocks
+            for span in spans(block)
+            if span.refers is not None
+        ]
+        assert any(
+            each.view == "ledger_thread"
+            and Threading.model_validate(each.given).thread == "the-readers"
+            for each in referred
+        )
+        assert any(
+            each.view == "ledger_item"
+            and Numbered.model_validate(each.given).number == 2
+            for each in referred
+        )
+
+    @lup.scenario
+    async def a_thread_of_the_second_lups_reads_whole(self, by: Testing) -> None:
+        """A thread of the second lup's reads the same by its name, `@` before it or not, and by its number: its body, the threads under it, each opening, and its items whole; a name no thread has is refused."""
+        named = by.any(Naming).thread
+        with tempfile.TemporaryDirectory() as made:
+            ledger = ledgered(Path(made) / "ledger.sqlite3", copies=1)
+            started = await by.started(
+                machine=True, declared=project(Path(made) / "homes", ledger=ledger)
+            )
+            read = await started.view(
+                "transcripts", "ledger_thread", Threading(thread=named), Operator()
+            )
+            byname = await started.view(
+                "transcripts",
+                "ledger_thread",
+                Threading(thread="the-readers"),
+                Operator(),
+            )
+            missing = await started.view(
+                "transcripts",
+                "ledger_thread",
+                Threading(thread="nothing-here"),
+                Operator(),
+            )
+        assert isinstance(read, Accepted), read
+        assert isinstance(byname, Accepted)
+        assert isinstance(missing, Refused)
+        assert read.output == byname.output
+        assert isinstance(read.output, Blocks)
+        text = read.output.text()
+        assert "what the thread is for" in text
+        assert "the passage quoted, and more" in text
+        assert any(
+            span.refers is not None
+            and span.refers.view == "ledger_thread"
+            and Threading.model_validate(span.refers.given).thread == "the-codex-reader"
+            for block in read.output.blocks
+            for span in spans(block)
+        )
+
+    @lup.scenario
+    async def a_conversations_exchange_through_the_second_lup_reads_oldest_first(
+        self, by: Testing
+    ) -> None:
+        """A conversation's exchange through the second lup reads by the start of its session's id (`SESSION`'s): what they said and the operator's words to them, each whole, oldest first, the latest up to its limit, and how many earlier ones there are; a conversation the ledger holds nothing of is refused."""
+        limit = by.any(Limiting).limit
+        with tempfile.TemporaryDirectory() as made:
+            ledger = ledgered(Path(made) / "ledger.sqlite3", copies=1)
+            started = await by.started(
+                machine=True, declared=project(Path(made) / "homes", ledger=ledger)
+            )
+            read = await started.view(
+                "transcripts",
+                "ledger_exchange",
+                Exchanging(conversation="5f0b9a1e", limit=limit),
+                by.any(lup.Agent),
+            )
+            missing = await started.view(
+                "transcripts",
+                "ledger_exchange",
+                Exchanging(conversation="nobody-said-anything"),
+                Operator(),
+            )
+        assert isinstance(read, Accepted), read
+        assert isinstance(missing, Refused)
+        assert isinstance(read.output, Blocks)
+        text = read.output.text()
+        answer = text.find("from the ledger, my answer")
+        assert answer >= 0
+        question = text.find("the passage quoted, and more")
+        assert (question >= 0) == (limit == 2)
+        assert question < answer
+        ids = [block.id for block in read.output.blocks]
+        assert ("earlier" in ids) == (limit == 1)
+
+    @lup.scenario
     async def the_index_is_lent_what_it_reads_and_never_a_login(
         self, by: Testing
     ) -> None:
@@ -233,6 +353,18 @@ class TranscriptsPromises(Part):
             assert "the passage quoted" in found
 
 
+class Naming(lup.Model):
+    """How a promise names the fixture ledger's thread: by its name, cited or not, or its number."""
+
+    thread: Literal["the-readers", "@the-readers", "100"]
+
+
+class Limiting(lup.Model):
+    """How many of a conversation's items a promise reads at most."""
+
+    limit: Literal[1, 2]
+
+
 class Reading(lup.Model):
     """What a promise sets transcripts to read: the operator's own records or not, and the second lup's copies and ledger or not."""
 
@@ -254,8 +386,26 @@ def spans(block: lup.Model) -> list[lup.Span]:
             return []
 
 
+class Kept(lup.Model):
+    """A node of a ledger a promise writes: its number, kind and name, and its record as JSON."""
+
+    number: int
+    kind: str
+    name: str | None = None
+    record: str
+
+
+class Linked(lup.Model):
+    """An edge of a ledger a promise writes: its kind, the nodes it's drawn from and to, and its record as JSON."""
+
+    kind: str
+    source: int | None = None
+    target: int
+    record: str
+
+
 def ledgered(path: Path, copies: int) -> Path:
-    """Write a ledger of the second lup's at `path`: an agent's question, and the operator's review commenting on it, kept once for each of `copies` conversations it reached."""
+    """Write a ledger of the second lup's at `path`, as version 2 of its tables keeps it: an agent's question, in thread @100 with @101 under it, and the operator's review commenting on it, which answers it, kept once for each of `copies` conversations it reached."""
     agent: JsonValue = {
         "party": "conversation",
         "repository": "/work",
@@ -273,47 +423,124 @@ def ledgered(path: Path, copies: int) -> Path:
         "reason": {
             "reason": "question",
             "text": "the passage quoted, and more",
-            "decisions": [],
+            "decisions": [{"text": "which reader", "lean": "one per runtime"}],
         },
     }
-    reviews: list[JsonValue] = [
-        {
-            "kind": "inbox:item",
-            "number": 2 + each,
-            "repository": "/work",
-            "by": {"party": "operator"},
-            "recipient": agent,
-            "made": "2026-10-20T11:00:00Z",
-            "reason": {
-                "reason": "review",
-                "comments": [
-                    {
-                        "item": 1,
-                        "text": "from the ledger, my answer",
-                        "quote": {"text": "the passage quoted"},
-                    }
-                ],
-                "letters": [],
-                "remarks": [],
-            },
-        }
+    reviews = [
+        Kept(
+            number=2 + each,
+            kind="inbox:item",
+            record=json.dumps(
+                {
+                    "kind": "inbox:item",
+                    "number": 2 + each,
+                    "repository": "/work",
+                    "by": {"party": "operator"},
+                    "recipient": agent,
+                    "made": "2026-10-20T11:00:00Z",
+                    "reason": {
+                        "reason": "review",
+                        "comments": [
+                            {
+                                "item": 1,
+                                "text": "from the ledger, my answer",
+                                "quote": {"text": "the passage quoted"},
+                            }
+                        ],
+                        "letters": [],
+                        "remarks": [],
+                    },
+                }
+            ),
+        )
         for each in range(copies)
+    ]
+    threads = [
+        Kept(
+            number=number,
+            kind="ledger:thread",
+            name=name,
+            record=json.dumps(
+                {
+                    "kind": "ledger:thread",
+                    "number": number,
+                    "name": name,
+                    "title": title,
+                    "parent": parent,
+                    "holder": agent,
+                }
+            ),
+        )
+        for number, name, title, parent in [
+            (100, "the-readers", "The readers, one per runtime", None),
+            (101, "the-codex-reader", "The Codex reader", 100),
+        ]
+    ]
+    edges = [
+        Linked(
+            kind="ledger:in",
+            source=1,
+            target=100,
+            record=json.dumps(
+                {"at": "2026-10-20T10:00:00Z", "source": 1, "target": 100}
+            ),
+        ),
+        Linked(
+            kind="ledger:body",
+            target=100,
+            record=json.dumps(
+                {
+                    "at": "2026-10-20T09:00:00Z",
+                    "by": agent,
+                    "target": 100,
+                    "text": "what the thread is for",
+                }
+            ),
+        ),
+        Linked(
+            kind="inbox:answered",
+            source=2,
+            target=1,
+            record=json.dumps(
+                {
+                    "at": "2026-10-20T11:00:00Z",
+                    "source": 2,
+                    "target": 1,
+                    "state": {"answer": 2},
+                }
+            ),
+        ),
+    ]
+    nodes = [
+        Kept(number=1, kind="inbox:item", record=json.dumps(question)),
+        *reviews,
+        *threads,
     ]
     with sqlite3.connect(path) as database:
         database.execute(
-            "CREATE TABLE nodes (number INTEGER PRIMARY KEY, version INTEGER, kind TEXT)"
+            "CREATE TABLE nodes (number INTEGER PRIMARY KEY, version INTEGER, "
+            "kind TEXT, repository TEXT, name TEXT)"
         )
         database.execute(
-            "CREATE TABLE versions (version INTEGER PRIMARY KEY, record TEXT)"
+            "CREATE TABLE versions (version INTEGER PRIMARY KEY, number INTEGER, "
+            "kind TEXT, record TEXT)"
         )
         database.execute(
-            "CREATE TABLE edges (drawn INTEGER PRIMARY KEY, kind TEXT, target INTEGER, record TEXT)"
+            "CREATE TABLE edges (drawn INTEGER PRIMARY KEY, kind TEXT, "
+            "source INTEGER, target INTEGER, record TEXT)"
         )
-        for number, record in enumerate([question, *reviews], start=1):
+        for version, each in enumerate(nodes, start=1):
             database.execute(
-                "INSERT INTO versions VALUES (?, ?)", (number, json.dumps(record))
+                "INSERT INTO versions VALUES (?, ?, ?, ?)",
+                (version, each.number, each.kind, each.record),
             )
             database.execute(
-                "INSERT INTO nodes VALUES (?, ?, ?)", (number, number, "inbox:item")
+                "INSERT INTO nodes VALUES (?, ?, ?, ?, ?)",
+                (each.number, version, each.kind, "/work", each.name),
+            )
+        for each in edges:
+            database.execute(
+                "INSERT INTO edges (kind, source, target, record) VALUES (?, ?, ?, ?)",
+                (each.kind, each.source, each.target, each.record),
             )
     return path

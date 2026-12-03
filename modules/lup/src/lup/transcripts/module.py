@@ -23,12 +23,31 @@ from lup.core.shell.blocks import Blocks
 from lup.core.shell.kinds import Folds
 from lup.inbox.part import Inboxes
 from lup.inbox.said import Since
-from lup.transcripts.index import Home, Index, Listing, Searching, Showing
+from lup.transcripts.index import (
+    Exchanging,
+    Home,
+    Index,
+    Listing,
+    Searching,
+    Showing,
+)
+from lup.transcripts.items import (
+    Numbered,
+    Threading,
+    Whole,
+    item_whole,
+    thread_whole,
+    threads_named,
+)
 from lup.transcripts.layout import ARCHIVE, HOMES, INDEX, KEPT, LEDGER, LEDGER_COPY
+from lup.transcripts.ledger import Party
 from lup.transcripts.promises import TranscriptsPromises
 from lup.transcripts.views import (
     FOLDS,
     Opens,
+    exchange_blocks,
+    ledger_item_blocks,
+    ledger_thread_blocks,
     listed_blocks,
     searched_blocks,
     shown_blocks,
@@ -149,7 +168,36 @@ class Transcribing(Part, shared=True, calls=[Inboxes]):
 
     def opens(self) -> Opens:
         """Return the views a block opens."""
-        return Opens(show=Transcribing.show)
+        return Opens(
+            show=Transcribing.show,
+            item=Transcribing.ledger_item,
+            thread=Transcribing.ledger_thread,
+        )
+
+    def ledger_copy(self) -> Path:
+        """Return the copy of the second lup's ledger the index read last, as catching up keeps it.
+
+        Raise `RefusedError` where transcripts reads no ledger of the second
+        lup's, or none was there to copy.
+        """
+        ledger = self.module.ledger
+        if ledger is None:
+            message = "transcripts reads no ledger of the second lup's here"
+            raise RefusedError(message)
+        copy = self.data.path / LEDGER_COPY / ledger.name
+        if not copy.is_file():
+            message = f"the second lup's ledger wasn't there to read: {ledger}"
+            raise RefusedError(message)
+        return copy
+
+    def titles(self, parties: list[Party | None]) -> dict[str, str]:
+        """Return the name the index knows each session of `parties` by, by the runtime's id for it."""
+        sessions = [
+            each.session
+            for each in parties
+            if each is not None and each.session is not None
+        ]
+        return self.opened().titles(list(dict.fromkeys(sessions)))
 
     @lup.view
     async def sessions(self, listing: Listing) -> Blocks:
@@ -197,6 +245,104 @@ class Transcribing(Part, shared=True, calls=[Inboxes]):
         found = self.opened().searched(searching)
         return searched_blocks(found, self.opens(), whole=searching.whole)
 
+    @lup.view
+    async def ledger_item(self, numbered: Numbered) -> Blocks:
+        """Show an item of the second lup's inbox, by its number.
+
+        Show an item of the second lup's inbox whole, by its number there, never
+        this lup's inbox's: who sent it to whom and when, the thread it's in,
+        where it stands, its words, and your words on it.
+        """
+        await self.caught_up()
+        whole = item_whole(self.ledger_copy(), numbered.number)
+        if whole is None:
+            message = f"the second lup's ledger holds no item @{numbered.number}"
+            raise RefusedError(message)
+        said = self.opened().said_on([numbered.number])[numbered.number]
+        return ledger_item_blocks(
+            whole, said, self.titles(parties([whole])), self.opens()
+        )
+
+    @lup.view
+    async def ledger_thread(self, threading: Threading) -> Blocks:
+        """Show a thread of the second lup's inbox whole.
+
+        Show a thread of the second lup's inbox whole, by its name or its number
+        there: where it stands, its body, the threads under it, then its latest
+        items, each whole, with your words on each.
+        """
+        await self.caught_up()
+        copy = self.ledger_copy()
+        match threads_named(copy, threading.thread):
+            case [thread]:
+                threaded = thread_whole(copy, thread, threading.limit)
+            case []:
+                message = (
+                    f"the second lup's ledger holds no thread `{threading.thread}`"
+                )
+                raise RefusedError(message)
+            case several:
+                numbers = ", ".join(f"@{each.number}" for each in several)
+                message = (
+                    f"`{threading.thread}` names several threads, one per "
+                    f"repository: {numbers}; name one by its number"
+                )
+                raise RefusedError(message)
+        numbers = [each.item.number for each in threaded.items]
+        said = self.opened().said_on(numbers)
+        named = [threaded.thread.holder, *parties(threaded.items)]
+        return ledger_thread_blocks(threaded, said, self.titles(named), self.opens())
+
+    @lup.view
+    async def ledger_exchange(self, exchanging: Exchanging) -> Blocks:
+        """Show a conversation's exchange in the second lup's inbox.
+
+        Show what a conversation said through the second lup's inbox, and what
+        you told them there, each whole, oldest first, the latest up to
+        `--limit`: by the session's name, or the start of its id, a subagent's
+        with `--subagent`.
+        """
+        await self.caught_up()
+        index = self.opened()
+        named = index.ledger_sessions(exchanging.conversation, exchanging.subagent)
+        match named:
+            case [conversation]:
+                return exchange_blocks(index.exchanged(conversation, exchanging))
+            case []:
+                message = (
+                    "the second lup's ledger holds nothing said by or to "
+                    f"`{exchanging.conversation}`"
+                )
+                raise RefusedError(message)
+            case _:
+                listed = ", ".join(
+                    f"{each.runtime} {each.session}"
+                    + (f" subagent {each.subagent}" if each.subagent else "")
+                    + f" ({each.title or 'untitled'})"
+                    for each in named
+                )
+                message = (
+                    f"`{exchanging.conversation}` names several conversations: {listed}"
+                )
+                raise RefusedError(message)
+
+
+def parties(wholes: list[Whole]) -> list[Party | None]:
+    """Return every party the items `wholes` name: who sent each, to whom, who moved it on, and whom a review wrote to."""
+    return [
+        party
+        for each in wholes
+        for party in [
+            each.item.by,
+            each.item.recipient,
+            each.item.reason.to,
+            *(stood.by for stood in each.stood),
+            *(letter.to for letter in each.item.reason.letters),
+            *(remark.to for remark in each.item.reason.remarks),
+            None if each.thread is None else each.thread.holder,
+        ]
+    ]
+
 
 class Telling(Part):
     """What a session is told of past sessions: that they're searchable, and how."""
@@ -215,6 +361,11 @@ Every session on this machine is kept and searchable, every project's, on both r
 - `lup transcripts search <words>`: each time the operator said all of them, a word matching any word it starts, each under what it answered, the latest first. `--by agent` searches agents' proposals and last words of each turn instead, `--by tools` calls and what they returned, `--by any` everything; `--under <path>`, `--since`, `--until` and `--limit` narrow it, and `--whole` shows all of what each hit answered.
 - `lup transcripts show <session>`: the operator's words in one session, each after the agent's last words before them; `--at <step>` what was said around a hit, `--whole` every step.
 - `lup transcripts sessions`: every session kept, the latest first.
+
+The second lup's inbox reads whole too, its numbers its own, never this lup's inbox's: `@12404` there and here are two items.
+- `lup transcripts ledger-item <number>`: one of its items, who sent it and when, the thread it's in, where it stands, and the operator's words on it.
+- `lup transcripts ledger-thread <name or number>`: one of its threads, its body, the threads under it, then its latest items, each whole.
+- `lup transcripts ledger-exchange <session>`: what one conversation said and was told through it, each whole, oldest first; `--subagent`, `--since`, `--until` and `--limit` narrow it.
 
 What you read there is what was said then, not a decision for now: where the operator's view matters, ask them.
 """
