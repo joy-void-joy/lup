@@ -426,6 +426,48 @@ def item_of(answered: Accepted | Refused) -> int:
     return number
 
 
+class AgentNamed(Model):
+    """An agent of the project named, as their session says its name."""
+
+    repository: str = PROJECT
+    agent: Agent
+    name: str
+
+
+class Questioned(Model):
+    """A commit of the project whose approval the operator asks for in its inbox."""
+
+    project: str = PROJECT
+    common: Path
+    tip: str
+
+
+class Asked(Model):
+    """The item an approval asked for waits in."""
+
+    item: int
+
+
+class Shown(Model):
+    """What waits on the operator in the project, or its parties."""
+
+    repository: str = PROJECT
+
+
+class Buffer(Model):
+    """A party of the project whose buffer to show, by its name."""
+
+    repository: str = PROJECT
+    name: str
+
+
+class Cited(Model):
+    """An item of the project cited, as `lup show` cites it."""
+
+    repository: str = PROJECT
+    cite: str
+
+
 class Approved(Model):
     """The commit of a project approved to run last; none before."""
 
@@ -763,6 +805,55 @@ class LandingPromises(Part):
         assert second in again
         assert second not in after
         assert heard
+
+    @lup.scenario
+    async def what_waits_draws_with_a_landing_and_an_approval_in_it(
+        self, by: Testing
+    ) -> None:
+        """What waits on the operator, the buffers of the agent who landed a branch and of lup, and each item cited draw with a landing and an approval waiting in them, each in a fold of its own module's kind, every view checked against what the project's modules declare as the dashboard checks it."""
+        agent = Agent.of("landing")
+        with places() as at:
+            started = await machine(by, at)
+            named = await started.serve(
+                "agent_named", AgentNamed(agent=agent, name="lander"), Machine()
+            )
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            landing = item_of(await landed(started, "feature", agent))
+            asked = await started.run(
+                "machine",
+                "ask",
+                Questioned(
+                    common=at.project / ".git", tip=at.git("rev-parse", "feature")
+                ),
+                Operator(),
+            )
+            assert isinstance(asked, Accepted), asked
+            assert isinstance(asked.output, Model)
+            approval = Asked.model_validate(asked.output.model_dump()).item
+            drawn = [
+                await started.view("inbox", view, given, Operator())
+                for view, given in [
+                    ("waiting", Shown()),
+                    ("party", Buffer(name="lander")),
+                    ("party", Buffer(name="lup")),
+                    ("cited", Cited(cite=f"@{landing}")),
+                    ("cited", Cited(cite=f"@{approval}")),
+                ]
+            ]
+        assert isinstance(named, Accepted), named
+        blocks = [each.output for each in drawn if isinstance(each, Accepted)]
+        assert len(blocks) == len(drawn), drawn
+        kinds = [
+            fold.kind
+            for each in blocks
+            if isinstance(each, Blocks)
+            for fold in each.every()
+            if isinstance(fold, Fold)
+        ]
+        assert "landing" in kinds
+        assert "approval" in kinds
 
     @lup.scenario
     async def a_landing_says_the_work_left_undone_it_lands(self, by: Testing) -> None:

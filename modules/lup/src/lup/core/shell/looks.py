@@ -12,7 +12,15 @@ from typing import TYPE_CHECKING, Literal
 
 from lup.core.declaration.errors import ProjectError
 from lup.core.declaration.grammar import Named, listed
-from lup.core.shell.blocks import BlockError, Blocks, Code, Diff, Fold, Line
+from lup.core.shell.blocks import (
+    BlockError,
+    Blocks,
+    Code,
+    Diff,
+    Fold,
+    Line,
+    Viewing,
+)
 from lup.core.shell.kinds import (
     FoldKind,
     Folds,
@@ -40,10 +48,14 @@ class Owned[K](Model):
 
 
 class Used(Model):
-    """A kind a view's blocks name: what it is, and its name."""
+    """A kind a view's blocks name: what it is, its name, and, for a fold opening another module's view, that module."""
 
     what: Literal["tone", "fold kind", "mark kind"]
     name: str
+    opens: str | None = None
+    """The module whose view the fold reads as it opens, which may name its
+    kind as that module's own view would: an item of a module's own kind, laid
+    out under the inbox's view in a fold of the module's kind."""
 
 
 class Looks(Model):
@@ -161,7 +173,7 @@ class Looks(Model):
         return [each.kind.name for each in owned if each.module in [Core.name, module]]
 
     def checked(self, blocks: Blocks, module: str) -> None:
-        """Raise `BlockError` where `blocks`, answered by a view of the module named `module`, name a tone, a fold kind or a mark kind neither the core nor that module declares."""
+        """Raise `BlockError` where `blocks`, answered by a view of the module named `module`, name a tone, a fold kind or a mark kind neither the core nor that module declares; but for a fold opening another module's view, which may be of that module's kind, as a landing's item under the inbox's view is."""
         every = blocks.every()
         spans = [
             *blocks.summary,
@@ -181,7 +193,13 @@ class Looks(Model):
         used = [
             *(Used(what="tone", name=span.tone) for span in spans),
             *(
-                Used(what="fold kind", name=block.kind)
+                Used(
+                    what="fold kind",
+                    name=block.kind,
+                    opens=block.content.module
+                    if isinstance(block.content, Viewing)
+                    else None,
+                )
                 for block in every
                 if isinstance(block, Fold)
             ),
@@ -201,6 +219,10 @@ class Looks(Model):
             f"the {each.what} `{each.name}`"
             for each in dict.fromkeys(used)
             if each.name not in allowed[each.what]
+            and (
+                each.opens is None
+                or each.name not in self.named(self.folds, each.opens)
+            )
         ]
         if unknown:
             message = (

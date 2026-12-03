@@ -23,6 +23,8 @@ from lup import (
     Codebase,
     Commented,
     Fold,
+    FoldKind,
+    Folds,
     JsonObject,
     Line,
     Machine,
@@ -123,7 +125,7 @@ class ChangeAccepted(lup.Done):
 
 
 class ChangeWaits(Item):
-    """A change waiting on the operator's review: the reviewing module's own kind of item, laid out as a fold opening on its view, offering its command."""
+    """A change waiting on the operator's review: the reviewing module's own kind of item, laid out as a fold of the module's own kind opening on its view, offering its command."""
 
     kind: str = "reviewing:waits"
     change: str
@@ -133,10 +135,10 @@ class ChangeWaits(Item):
         return True
 
     def laid(self) -> Laid:
-        """Lay it out as a fold opening on the change's review, offering to accept it."""
+        """Lay it out as a fold of a change opening on its review, offering to accept it."""
         given = Change(change=self.change)
         return Laid(
-            fold="body",
+            fold="change",
             summary=f"the change {self.change}",
             opens=Viewing.of(Reviews.review, given, module=Reviewing.name),
             offers=[Offer.of(Reviews.accept, given, module=Reviewing.name)],
@@ -195,6 +197,8 @@ class Reviewing(Module):
     """
 
     name = "reviewing"
+    folds: Folds = Folds.of(FoldKind(name="change", letter="j", called="change"))
+    """A change under the inbox's item saying it waits, as a landing's is."""
     parts: Parts = Parts.of(Reviews)
     kinds: Recorded = Recorded.of(ChangeWaits)
 
@@ -1456,7 +1460,7 @@ class InboxPromises(Part):
     async def a_modules_own_item_waits_until_the_module_settles_it(
         self, by: Testing
     ) -> None:
-        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, until the module settles it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
+        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, in a fold of its own module's kind under the inbox's view, until the module settles it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
         started = await by.started(reviewing())
         agent = by.any(Agent)
         kind = by.any(Declaring).kind
