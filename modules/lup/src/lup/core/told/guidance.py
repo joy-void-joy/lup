@@ -29,6 +29,10 @@ class Section(Model):
     `RunnerGuide.running`."""
     text: str
     """What it said, in Markdown, with no blank lines around it."""
+    tools: list[str] = []
+    """The tools it names, each by its name, once, in the order it names them:
+    each a tool's method its template holds (`{Speaking.ask}`), which its
+    session is offered."""
 
     def size(self) -> int:
         """Return its size in bytes, as a runtime counts it.
