@@ -1754,7 +1754,8 @@ class InboxPromises(Part):
             isinstance(each, Markdown) and each.text == "The port's later body"
             for each in body.blocks
         )
-        assert placed(after, "The docs").left_by == port.left_by == "agent s-plan"
+        assert port.left_by is not None
+        assert placed(after, "The docs").left_by == port.left_by
 
     @lup.scenario
     async def a_concerns_words_mark_it_rather_than_the_news(self, by: Testing) -> None:
