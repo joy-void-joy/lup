@@ -387,7 +387,7 @@ class ReviewPromises(Part):
         package = file.says.index("Reading a story aloud.")
         assert file.says.index("The voices it is read in.") == package + 1
 
-    @lup.promise
+    @lup.scenario
     async def a_landing_shows_only_what_isnt_marked_at_the_version_it_lands(
         self, by: Testing
     ) -> None:
