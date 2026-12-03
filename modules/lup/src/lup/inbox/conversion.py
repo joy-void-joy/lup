@@ -458,9 +458,9 @@ class Held(Model):
 
     threads: dict[int, Concern] = {}
     """Each thread, by its number, with its concern as it stands here."""
-    words: set[int] = set()
+    words: list[int] = []
     """Each word filed, by its item's number."""
-    drawn: set[int] = set()
+    drawn: list[int] = []
     """Each body and done mark, by its edge's id."""
 
 
@@ -504,13 +504,13 @@ def held(inbox: Inbox, ledger: Ledger) -> Held:
 
     return Held(
         threads=threads,
-        words={each.number for each in matched(words, said)},
-        drawn={
+        words=[each.number for each in matched(words, said)],
+        drawn=[
             each.drawn
             for brought in ledger.threads
             if (concern := threads.get(brought.thread.number)) is not None
             for each in acts(brought, concern)
-        },
+        ],
     )
 
 
@@ -525,7 +525,7 @@ def matched[A: Filed | Bodied | Marked](acts: list[A], kept: list[str]) -> list[
 
 
 class Over(Model):
-    """One thread brought over: the concern it is here, whether it was opened now, what of it came now, and the items those made."""
+    """One thread brought over by a conversion: the concern it is here, whether this conversion opened it, what of it this conversion brought, and the items those made."""
 
     brought: Brought
     concern: Concern
@@ -535,7 +535,7 @@ class Over(Model):
     bodies: int = 0
     marks: int = 0
     items: list[Item] = []
-    """The items its words made now."""
+    """The items this conversion's words made in it."""
 
 
 def converted(inbox: Inbox, ledger: Ledger) -> Converted:
