@@ -19,8 +19,9 @@ code's checks out, a playground's, drops it. Its decisions:
   environment: the project's own containers run the commit the operator
   approved, never the branch.
 - **A pass is recorded by the files it passed on:** the tree git would commit
-  the worktree as, every file it doesn't ignore, and the declaration's layers
-  from outside it, which change what runs. It's kept in the repository's git
+  the worktree as, every file it doesn't ignore, and the repository's own
+  layer of the declaration, from outside it, which changes what runs; never
+  the machine's layer, which no container is lent (`checking.keyed`). It's kept in the repository's git
   directory, which every worktree and room shares, so the same files checked
   again anywhere, or landed, run nothing; `--again` runs them anyway.
 - **Only the whole tree keys a pass,** never the files a step says it reads: a

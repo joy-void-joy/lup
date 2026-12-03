@@ -123,9 +123,10 @@ class Unattended(Model):
     """The files its project keeps secrets in, hidden as a session's room hides
     them."""
     read: list[Path] = []
-    """Files of the machine's it reads, each mounted read-only at its own path:
-    the declaration's layers outside the repository, which a gate's pass is
-    keyed on."""
+    """Files of the machine's it reads, each mounted read-only at its own path,
+    where it's there: the repository's own layer of the declaration, which a
+    gate's pass is keyed on; never the machine's layer, which no container is
+    lent."""
     env: dict[str, str] = {}
     """Its variables beyond a room's own."""
 
