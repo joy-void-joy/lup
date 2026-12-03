@@ -373,12 +373,12 @@ class Inboxes(Part):
 
     @lup.service
     async def agent_named(self, given: Naming, by: Machine) -> None:
-        """Name an agent, as their session says its name, under the agent who spawned them where one did."""
+        """Name an agent, as their session says its name, under the agent who spawned them where one did, in the room their session runs in where it's said."""
         del by
         inbox = self.inbox(given.repository)
         spawner = None if given.spawner is None else inbox.agent(given.spawner)
         with refusing():
-            inbox.agent(given.agent, given.name, spawner)
+            inbox.agent(given.agent, given.name, spawner, room=given.room)
 
     @lup.service
     async def agent_ended(self, given: Finishing, by: Machine) -> None:
@@ -405,7 +405,7 @@ class Inboxes(Part):
 
     @lup.service
     async def post(self, given: Posting, by: Machine | Codebase) -> Posted:
-        """Keep an item of a module's own kind, said by an agent to the operator in the concern the agent works in, and return its number: it waits on the operator as its kind says, laid out as its kind says, until the module settles it or the operator comments on it.
+        """Keep an item of a module's own kind, said to the operator by an agent, in the concern the agent works in, or by lup itself, and return its number: it waits on the operator as its kind says, laid out as its kind says, until the module settles it or the operator comments on it.
 
         Its kind is read as the class declaring it, else, as a project's own,
         which the inbox has no class for, the nearest it derives from, and
@@ -450,7 +450,8 @@ class Inboxes(Part):
             else given.laid.model_dump(mode="json"),
         }
         with refusing():
-            kept = inbox.posted(inbox.agent(given.by), kind, given.text, posted)
+            saying = inbox.lup() if given.by is None else inbox.agent(given.by)
+            kept = inbox.posted(saying, kind, given.text, posted)
         return Posted(number=kept.number or 0)
 
     @lup.service
@@ -634,7 +635,7 @@ class Inboxes(Part):
             among: list[PartyRecord] | None = (
                 None if of.agents is None else [inbox.known(each) for each in of.agents]
             )
-        return views.parties(inbox, self.shows(), among)
+        return views.parties(inbox, self.shows(), among, of.side)
 
     @lup.view
     async def party(self, of: PartyOf) -> Blocks:
@@ -684,7 +685,7 @@ class Inboxes(Part):
             among: list[PartyRecord] | None = (
                 None if of.agents is None else [inbox.known(each) for each in of.agents]
             )
-        return views.waiting(inbox, self.shows(), among)
+        return views.waiting(inbox, self.shows(), among, of.side)
 
     def reached(self, party: Agent | Pile) -> PartyRecord:
         """Return the record of the party a block's comment reaches: the pile at its path in its repository, or the agent lup knows by its id, in whichever repository they're of; raise `InboxError` where none is."""

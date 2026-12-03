@@ -54,4 +54,9 @@ decisions:
 - **Profiles are the core's settings** (`Core.profiles`, `Core.profile`), so a
   profile is declared where any setting is, and one in the machine's layer
   applies to every repository on it.
+- **A project has two sides,** the dev side working on its code and the
+  project side using it, and a module says which it serves (`Module.side`).
+  Every project has the rooms `dev` and `project`, each holding its side's
+  modules, which reach its sessions alone: `Project.rooms` adds rooms or
+  changes what one holds by name (`rooms.py`), the core in every room.
 """

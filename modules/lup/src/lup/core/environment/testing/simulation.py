@@ -48,19 +48,23 @@ class Simulation(asyncio.AbstractEventLoop):
 
     Before each slice it runs, it calls `watch` with the handle about to run,
     and after it, what `watch` returned: how the harness checks every invariant over
-    every slice of a call.
+    every slice of a call. Whenever nothing is ready to run, before its clock
+    moves to the next timer and as the run ends, it calls `rest`: how the
+    harness checks every invariant over lup at rest.
     """
 
     def __init__(
         self,
         choose: Callable[[int], int],
         watch: Callable[[asyncio.Handle], Callable[[], None] | None],
+        rest: Callable[[], None] = lambda: None,
         *,
         ceiling: int = 100_000,
     ) -> None:
-        """Run what's ready in the order `choose` picks among as many choices as it's given, watching each slice with `watch`, for `ceiling` slices at most."""
+        """Run what's ready in the order `choose` picks among as many choices as it's given, watching each slice with `watch` and each time nothing's ready with `rest`, for `ceiling` slices at most."""
         self.choose = choose
         self.watch = watch
+        self.rest = rest
         self.ceiling = ceiling
         self.ready: list[asyncio.Handle] = []
         self.timers: list[asyncio.TimerHandle] = []
@@ -203,6 +207,8 @@ class Simulation(asyncio.AbstractEventLoop):
                     raise StuckError(message)
                 self.slice()
                 slices += 1
+            if not self.ready:
+                self.rest()
         finally:
             self.drained()
             # lup: ignore("SLF001", why="asyncio names the loop that's running with this, which it exports for a loop of another kind to call, as this one is")
@@ -218,6 +224,8 @@ class Simulation(asyncio.AbstractEventLoop):
         """
         self.timers = [each for each in self.timers if not each.cancelled()]
         heapq.heapify(self.timers)
+        if not self.ready:
+            self.rest()
         choices = len(self.ready) + (1 if self.timers else 0)
         if choices == 0:
             message = (

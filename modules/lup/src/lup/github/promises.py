@@ -194,7 +194,7 @@ class Said(Model):
 class GitHubPromises(Part):
     """What the operator can count on of what agents do on GitHub under their name."""
 
-    @lup.promise
+    @lup.scenario
     async def a_post_goes_to_the_projects_own_repository(self, by: Testing) -> None:
         """An issue filed goes to the project's own repository on GitHub, as its remote names it, whatever repository the call might mean."""
         with cloned() as common:
@@ -206,7 +206,7 @@ class GitHubPromises(Part):
             [created] = asked(started, "issue", "create")
             assert f"--repo={OWN}" in created
 
-    @lup.promise
+    @lup.scenario
     async def a_post_refused_at_publishing_isnt_posted(self, by: Testing) -> None:
         """What a post would publish is told at `Publishing` first, and where a part hearing it refuses, nothing is posted."""
         said = by.any(Said).word
@@ -220,7 +220,7 @@ class GitHubPromises(Part):
             assert isinstance(filed, Refused) == (said == "hush")
             assert bool(asked(started, "issue", "create")) == (said == "fine")
 
-    @lup.promise
+    @lup.scenario
     async def an_action_the_declaration_drops_is_refused(self, by: Testing) -> None:
         """An action the project's declaration drops is refused before `gh` runs."""
         with cloned() as common:
@@ -231,7 +231,7 @@ class GitHubPromises(Part):
             assert isinstance(filed, Refused)
             assert not asked(started, "issue", "create")
 
-    @lup.promise
+    @lup.scenario
     async def a_repository_named_otherwise_than_owner_name_is_refused(
         self, by: Testing
     ) -> None:
@@ -245,7 +245,7 @@ class GitHubPromises(Part):
             assert isinstance(read, Refused)
             assert not asked(started, "issue", "view")
 
-    @lup.promise
+    @lup.scenario
     async def closing_a_pull_request_is_refused_before_anything_is_posted(
         self, by: Testing
     ) -> None:
@@ -261,7 +261,7 @@ class GitHubPromises(Part):
             assert isinstance(closed, Refused) == pulls
             assert bool(asked(started, "issue", "comment")) != pulls
 
-    @lup.promise
+    @lup.scenario
     async def an_issues_state_is_said_as_github_has_it(self, by: Testing) -> None:
         """Whether an issue is open or closed, as the gate asks of what a `defer` waits on, is GitHub's word."""
         state = by.any(State).state

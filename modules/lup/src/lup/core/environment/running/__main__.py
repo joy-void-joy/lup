@@ -28,8 +28,8 @@ def main() -> None:
     match asked:
         case Planning(root=root, declaration=declaration):
             sys.stdout.write(planned(root, declaration).model_dump_json() + "\n")
-        case Rendering(root=root, declaration=declaration, agent=agent):
-            guidance = asyncio.run(rendered_at(root, declaration, agent))
+        case Rendering(root=root, declaration=declaration, agent=agent, room=room):
+            guidance = asyncio.run(rendered_at(root, declaration, agent, room))
             sys.stdout.write(guidance.model_dump_json() + "\n")
         case Start():
             asyncio.run(served(asked))

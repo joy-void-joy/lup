@@ -23,7 +23,7 @@ import { hiddenOn } from "./markdown";
 import { formulas } from "./maths";
 import { colours } from "./palette";
 import { beside, cursorFolds, type Beside } from "./margin";
-import { Dashboard, Laid, type Tab } from "./layout";
+import { Dashboard, Laid, tabsOf, type Tab } from "./layout";
 import { Shell, type ShellState, type Tabbing } from "./shell";
 import { ticked } from "./ticking";
 
@@ -670,6 +670,36 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
         await press(opened, ["z", "f", "n"]);
         expect(opened.state().text.startsWith(`${summary}\n`)).toBe(true);
         expect(opened.state().text.length).toBeGreaterThan(summary.length);
+    } finally {
+        opened.destroy();
+    }
+});
+
+scenario("A fold reads its view only while it's open and shows: closing it, or a fold over it, stops the reading, and it reads afresh as it shows again", async (by) => {
+    const reads: Viewing = { module: "notes", view: "note", given: { number: 1 } };
+    const said = by.any(fc.constantFrom("what it reads", "a note"));
+    const reading: Fold = { ...foldOf("n", []), content: reads };
+    const memory = single(answer([foldOf("outer", [lineOf("first", "first"), reading])]));
+    memory.set(reads, answer([lineOf("said", said)]));
+    const opened = new Shell(document.createElement("div"), root, looks, memory);
+    const at = (key: string): void => {
+        opened.go(offsetOf(opened.document.node(key) ?? opened.document.root));
+    };
+    try {
+        expect(memory.watching(reads)).toBe(1);
+        at("root/outer/n");
+        await press(opened, ["z", "c"]);
+        expect(memory.watching(reads)).toBe(0);
+        await press(opened, ["z", "o"]);
+        expect(memory.watching(reads)).toBe(1);
+        expect(opened.state().text).toContain(said);
+        at("root/outer");
+        await press(opened, ["z", "c"]);
+        expect(memory.watching(reads)).toBe(0);
+        await press(opened, ["z", "o"]);
+        expect(memory.watching(reads)).toBe(1);
+        memory.set(root, answer([lineOf("first", "first")]));
+        expect(memory.watching(reads)).toBe(0);
     } finally {
         opened.destroy();
     }
@@ -1542,6 +1572,7 @@ function paperOf(run: number): Viewing {
 /** A layout as a project's dashboard declares one: the runs, the paper of the run the cursor is in beside them, and that paper's outline. */
 const papers: Layout = {
     name: "papers",
+    side: "project",
     columns: [
         { width: 2, characters: null, panes: [{ pane: "viewed", name: "runs", shows: root, height: 1 }] },
         { width: 3, characters: null, panes: [{ pane: "following", name: "paper", follows: "runs", height: 1 }] },
@@ -1639,13 +1670,13 @@ scenario("gt and gT go between the dashboard's tabs, each layout kept as it was,
     const memory = runsIn([1, 2]);
     const parent = document.createElement("div");
     document.body.append(parent);
-    const core: Layout = { name: "lup", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
+    const core: Layout = { name: "lup", side: "dev", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
     const tabs: Tab[] = [
-        { owned: { module: "core", kind: core }, address: "/" },
-        { owned: { module: "papers", kind: papers }, address: "/lup-next/papers" },
+        { repository: null, owned: { module: "core", kind: core }, address: "/" },
+        { repository: null, owned: { module: "papers", kind: papers }, address: "/lup-next/papers" },
     ];
     const going = by.any(fc.constantFrom(["g", "t"], ["g", "T"]));
-    const dashboard = new Dashboard(parent, tabs, "/", (into, layout, tabbing) => new Laid(into, layout, looks, memory, root, { extensions: [], outlining: [], tabs: tabbing }));
+    const dashboard = new Dashboard(parent, tabs, "/", (into, tab, tabbing) => new Laid(into, tab.owned.kind, looks, memory, root, { extensions: [], outlining: [], tabs: tabbing }));
     try {
         const first = dashboard.shown();
         const shell = first?.shells()[0];
@@ -1655,7 +1686,7 @@ scenario("gt and gT go between the dashboard's tabs, each layout kept as it was,
         await press(shell, going);
         expect(dashboard.shown()?.layout.name).toBe("papers");
         expect(location.pathname).toBe("/lup-next/papers");
-        expect(first.element.hidden).toBe(true);
+        expect(first.element.parentElement?.hidden).toBe(true);
         const second = dashboard.shown()?.shells()[0];
         if (second === undefined) {
             throw new Error("the second tab shows no layout");
@@ -1667,4 +1698,22 @@ scenario("gt and gT go between the dashboard's tabs, each layout kept as it was,
         dashboard.destroy();
         parent.remove();
     }
+});
+
+scenario("The dashboard's tabs are every project's layouts: the home repository's first, lup's own at /, then each other project's, each at its repository's address", async (by) => {
+    const core: Layout = { name: "lup", side: "dev", columns: [{ width: 1, characters: null, panes: [{ pane: "viewed", name: "document", shows: null, height: 1 }] }] };
+    const others = by.any(fc.uniqueArray(fc.constantFrom("thesis", "harmon", "notes"), { maxLength: 3 }));
+    const tabs = tabsOf(
+        { ...looks, layouts: [{ module: "papers", kind: papers }, { module: "core", kind: core }] },
+        "lup-next",
+        others.map((repository) => ({ repository, layouts: [{ module: "core", kind: core }, { module: "papers", kind: papers }] })),
+    );
+    expect(tabs.map((each) => [each.repository, each.owned.kind.name, each.address])).toEqual([
+        [null, "lup", "/"],
+        [null, "papers", "/lup-next/papers"],
+        ...others.flatMap((repository) => [
+            [repository, "lup", `/${repository}/lup`],
+            [repository, "papers", `/${repository}/papers`],
+        ]),
+    ]);
 });

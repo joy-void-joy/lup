@@ -59,7 +59,7 @@ async def placed(started: Started, paths: list[str]) -> dict[str, str]:
 class RolesPromises(Part):
     """What a module reading files can count on of what each path is."""
 
-    @lup.promise
+    @lup.scenario
     async def a_path_is_what_the_last_pattern_matching_it_says(
         self, by: Testing
     ) -> None:
@@ -81,7 +81,7 @@ class RolesPromises(Part):
             "elsewhere/reader.py": "production",
         }
 
-    @lup.promise
+    @lup.scenario
     async def a_file_with_a_secrets_name_is_protected(self, by: Testing) -> None:
         """A file with a secret's name is protected, whatever role a module's pattern gives the paths around it."""
         started = await by.started(storied())
@@ -89,7 +89,7 @@ class RolesPromises(Part):
         roles = await placed(started, paths)
         assert roles == dict.fromkeys(paths, "protected")
 
-    @lup.promise
+    @lup.scenario
     async def every_projects_own_files_are_what_they_are(self, by: Testing) -> None:
         """With lup's defaults alone, a project's code is production, its promises and tests are tests, its Markdown is docs, a lockfile and installed packages are generated, `tmp/` is scratch, a manifest, a tool's settings and CI are protected, and `DESIGN.md` and `AGENTS.md` are the operator's."""
         started = await by.started(Project(modules=Modules.default()))
@@ -113,7 +113,7 @@ class RolesPromises(Part):
         roles = await placed(started, list(expected))
         assert roles == expected
 
-    @lup.promise
+    @lup.scenario
     async def roles_are_listed_in_the_order_they_are_read(self, by: Testing) -> None:
         """`lup roles` lists every pattern the project's modules declare, the core's first, each module's after the modules before it, and the files with a secret's name last, each protected."""
         started = await by.started(storied())

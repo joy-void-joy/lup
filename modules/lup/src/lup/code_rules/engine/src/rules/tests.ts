@@ -43,7 +43,7 @@ export const tests = {
                         class MergingPromises(Part):
                             """What merging is counted on for."""
 
-                            @lup.promise
+                            @lup.scenario
                             async def main_is_never_merged_into(self, by: Testing) -> None:
                                 """A merge into \`main\` is refused."""
                                 started = await by.started(Project())
@@ -60,7 +60,7 @@ export const tests = {
                         class MergingPromises(Part):
                             """What merging is counted on for."""
 
-                            @lup.promise
+                            @lup.scenario
                             async def main_is_never_merged_into(self, by: Testing) -> None:
                                 """A merge into \`main\` is refused."""
                                 started = await by.started(Project())
@@ -80,7 +80,7 @@ export const tests = {
                     class InboxPromises(Part):
                         """What the inbox is counted on for."""
 
-                        @lup.promise
+                        @lup.scenario
                         async def a_question_is_shown_as_asked(self, by: Testing) -> None:
                             """A question an agent asks is shown to the operator as it was asked, saying who asked."""
                             started = await by.started(Project())
@@ -129,7 +129,7 @@ export const tests = {
                         class ApprovalPromises(Part):
                             """What approving a commit is counted on for."""
 
-                            @lup.promise
+                            @lup.scenario
                             async def nothing_is_approved_at_first(self, by: Testing) -> None:
                                 """Before any approval, a project has no commit approved."""
                                 started = await by.started(Project())
@@ -148,7 +148,7 @@ export const tests = {
                         class ApprovalPromises(Part):
                             """What approving a commit is counted on for."""
 
-                            @lup.promise
+                            @lup.scenario
                             async def nothing_is_approved_at_first(self, by: Testing) -> None:
                                 """Before any approval, a project has no commit approved."""
                                 started = await by.started(Project())
@@ -170,7 +170,7 @@ export const tests = {
                     class OpeningPromises(Part):
                         """What opening a project is counted on for."""
 
-                        @lup.promise
+                        @lup.scenario
                         async def nothing_opens_what_was_never_run(self, by: Testing) -> None:
                             """As the machine starts with nothing run before, it opens nothing, and says what it holds of each project asked."""
                             started = await by.started(Project())
@@ -216,7 +216,7 @@ export const tests = {
                         class SetupPromises(Part):
                             """What setting up a project is counted on for."""
 
-                            @lup.promise
+                            @lup.scenario
                             async def a_project_is_made_a_repository(self, by: Testing) -> None:
                                 """Setting up a project makes it a git repository."""
                                 started = await by.started(Project())
@@ -232,7 +232,7 @@ export const tests = {
                         class SetupPromises(Part):
                             """What setting up a project is counted on for."""
 
-                            @lup.promise
+                            @lup.scenario
                             async def a_project_is_made_a_repository(self, by: Testing) -> None:
                                 """Setting up a project makes it a git repository."""
                                 started = await by.started(Project())
@@ -251,7 +251,7 @@ export const tests = {
                     class BuildingPromises(Part):
                         """What building an image is counted on for."""
 
-                        @lup.promise
+                        @lup.scenario
                         async def an_image_is_built_from_what_is_there(self, by: Testing) -> None:
                             """An image is built from what the machine holds, pulling nothing; an agent asking builds nothing."""
                             started = await by.started(Project())

@@ -142,8 +142,10 @@ runtime-evaluated-decorators = [
     "lup.core.doors.tool.tool",
     "lup.core.doors.action.action",
     "lup.core.doors.command.command",
-    "lup.promise",
-    "lup.core.testing.promise.promise",
+    "lup.invariant",
+    "lup.core.testing.promise.invariant",
+    "lup.scenario",
+    "lup.core.testing.promise.scenario",
     "lup.view",
     "lup.core.shell.view.view",
     "lup.service",
@@ -164,7 +166,12 @@ runtime-evaluated-decorators = [
 [tool.ruff.lint.pydocstyle]
 # A promise's docstring is what it promises, a statement rather than a command
 # (`D401`); its door holds it to having one.
-ignore-decorators = ["lup.promise", "lup.core.testing.promise.promise"]
+ignore-decorators = [
+    "lup.invariant",
+    "lup.core.testing.promise.invariant",
+    "lup.scenario",
+    "lup.core.testing.promise.scenario",
+]
 
 [tool.pyright]
 typeCheckingMode = "strict"

@@ -1,9 +1,9 @@
 """`Review`: the module recording what agents change while they work, for the operator to follow, among lup's default modules."""
 
-from typing import override
+from typing import ClassVar, override
 
 from lup.core.declaration.grammar import Named
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.roles import Role
 from lup.core.shell.kinds import FoldKind, Folds, MarkKind, Marks
@@ -31,6 +31,8 @@ class Review(Module):
     """
 
     name = "review"
+    side: ClassVar[Side] = "dev"
+    """What agents write on a project's code is reviewed where they work on it."""
     folded: Shown = Shown.of("test", "data", "generated")
     """The roles whose files fold whole under their header, which the operator
     has little use for the lines of, and opens where they want to."""

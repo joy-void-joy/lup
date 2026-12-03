@@ -5,9 +5,13 @@ from typing import ClassVar
 
 from lup.core import roles as path_roles
 from lup.core.command_line.promises import CommandLinePromises
-from lup.core.declaration.module import Module
+from lup.core.declaration.module import Module, Side
 from lup.core.declaration.profiles import DEFAULT, DirectoryName, Profile, Profiles
-from lup.core.declaration.promises import DeclarationPromises, ProfilesPromises
+from lup.core.declaration.promises import (
+    DeclarationPromises,
+    ProfilesPromises,
+    SidesPromises,
+)
 from lup.core.docs.part import Reading
 from lup.core.docs.promises import DocsPromises
 from lup.core.doors.parts import Parts
@@ -33,6 +37,7 @@ from lup.core.runtimes.known import known
 from lup.core.runtimes.promises import RecordsPromises
 from lup.core.runtimes.runtime import Runtimes
 from lup.core.setup.part import Setup
+from lup.core.setup.presets import DEFAULTS, LEAN, Presets
 from lup.core.setup.promises import SetupPromises
 from lup.core.setup.templates import EMPTY, Templates
 from lup.core.shell.blocks import Viewing
@@ -62,9 +67,12 @@ class Core(Module):
     """
 
     name = CORE
+    side: ClassVar[Side] = "both"
+    """Every session, on either side, is one of the core's."""
     parts: Parts = Parts.of(
         DeclarationPromises,
         ProfilesPromises,
+        SidesPromises,
         DoorsPromises,
         PartsPromises,
         RoomsPromises,
@@ -106,6 +114,7 @@ class Core(Module):
     layouts: Layouts = Layouts.of(
         Layout(
             name="lup",
+            side="dev",
             columns=[
                 Column(
                     characters=34,
@@ -147,6 +156,11 @@ class Core(Module):
     """The templates `lup new` and `lup init` offer, in the order offered:
     `empty`, a module of the project's own named after it, first, the one `lup
     new` starts from unless another is named (`lup.core.setup.templates`)."""
+    presets: Presets = Presets.of(LEAN, DEFAULTS)
+    """The sets of lup's modules `lup new` and `lup init` offer a project's
+    declaration to select, in the order offered, `custom` after them:
+    `default`, lup's defaults as they change, the one selected unless another
+    is picked (`lup.core.setup.presets`)."""
     home: Path | None = None
     """The home repository, by its git directory (a clone's `.git`, or a bare
     repository's own), whose approved commit's machine parts run on this

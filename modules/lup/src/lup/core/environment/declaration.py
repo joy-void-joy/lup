@@ -10,7 +10,8 @@ reads.
 Resolving applies every layer over lup's default modules, in order, then checks
 what a selection must hold: a module named `core`, and every module a selected
 one requires, with no cycle among them. lup never adds or drops a module behind
-the declaration's back.
+the declaration's back. Then it resolves the project's rooms, each holding the
+modules its sessions get (`lup.core.declaration.rooms`).
 """
 
 import importlib.util
@@ -24,11 +25,13 @@ from lup.core.declaration.errors import ProjectError
 from lup.core.declaration.grammar import applied, listed, set_fields
 from lup.core.declaration.module import Module, Modules
 from lup.core.declaration.project import Project
+from lup.core.declaration.rooms import furnished
 from lup.core.doors.command import CommandDoor
 from lup.core.environment.doors import Doors
 from lup.core.errors import LupError
 from lup.core.module import Core
-from lup.core.running.plan import typed
+from lup.core.running.caches import Cache, Caches
+from lup.core.running.plan import RoomPlan, typed
 from lup.core.shell.kinds import Offerings
 from lup.core.shell.looks import Looks
 from lup.core.store.records import Edge, Kinds, Node, Recorded
@@ -58,6 +61,12 @@ class Resolved(Model):
     views may name."""
     kinds: Kinds
     """The kinds of record the modules keep in the store, which it reads its records as."""
+    rooms: list[RoomPlan]
+    caches: list[Cache]
+    """The caches the modules declare, each once, which every room of the
+    project shares."""
+    """The project's rooms, each with the modules its sessions get: `dev` and
+    `project` first, unless the declaration places them otherwise."""
 
 
 def default() -> list[Module]:
@@ -163,15 +172,16 @@ def read(repository: RepositoryLayout, machine: MachineLayout) -> Declared:
 
 
 def resolve(project: Project) -> Resolved:
-    """Return the modules `project` is made of, every layer applied, in order, and what they serve.
+    """Return the modules `project` is made of, every layer applied, in order, what they serve, and its rooms.
 
     Raise `ProjectError` where a name its verbs give isn't there, where it holds
     no module named `core`, where a module it holds requires one it doesn't,
     where modules require each other in a cycle, where what they serve can't
     be served (`Doors.of`), where a module is named as the core's tools,
     commands and views are typed (`unshadowed`), where what they declare for
-    their views clashes (`Looks.of`), or where a command's verb is wrong
-    (`verbed`).
+    their views clashes (`Looks.of`), where a command's verb is wrong
+    (`verbed`), where its rooms don't resolve (`furnished`), or where two
+    modules declare one cache differently (`cached`).
     """
     selected = project.modules.over(Modules.default())
     placed = selected.resolve(default(), shipped())
@@ -216,6 +226,8 @@ def resolve(project: Project) -> Resolved:
         doors=doors,
         looks=looks,
         kinds=kept(modules),
+        rooms=furnished(project.rooms, modules),
+        caches=cached(modules),
     )
 
 
@@ -320,6 +332,39 @@ def cycle(module: type[Module], trail: list[type[Module]]) -> list[str] | None:
         ),
         None,
     )
+
+
+def cached(modules: list[Module]) -> list[Cache]:
+    """Return the caches `modules` declare, each once, in their order; raise `ProjectError` where modules declare one name differently, naming them.
+
+    Modules naming one cache alike share it, as two needing Lean would share
+    its toolchains.
+    """
+    declared = {module.name: module.held(Caches) for module in modules}
+    shapes = {
+        cache.name: list(
+            dict.fromkeys(
+                each
+                for caches in declared.values()
+                for each in caches
+                if each.name == cache.name
+            )
+        )
+        for caches in declared.values()
+        for cache in caches
+    }
+    clashing = [name for name, found in shapes.items() if len(found) > 1]
+    if clashing:
+        said = "; ".join(
+            f"{listed([module for module, caches in declared.items() if any(each.name == name for each in caches)])} declare `{name}`"
+            for name in clashing
+        )
+        message = (
+            f"{said} differently: a cache is one directory, which every module "
+            "naming it shares, so they declare it alike"
+        )
+        raise ProjectError(message, about=clashing)
+    return [found[0] for found in shapes.values()]
 
 
 def kept(modules: list[Module]) -> Kinds:
