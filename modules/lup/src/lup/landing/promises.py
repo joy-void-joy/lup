@@ -59,6 +59,8 @@ if TYPE_CHECKING:
 
 PROJECT = "harmon"
 """The project the promises land on, as it's registered with lup."""
+
+
 def declared(configuration: Path) -> str:
     """Return the home repository's declaration, as lup's own declares it, lup's default modules and the machine's parts, the operator's configuration read in `configuration`, never where theirs is; the queue trying a branch twice rather than fifteen times, so a run of a promise where it can't stays small, `Private` dropped so its own step doesn't run, its gate one step, `checked`, which tells what it prints, as a step listing what's due does, and whose program the promises stand in for passing, saying `TOLD`: the gate as an agent runs it, on the files the promise committed."""
     return f"""
