@@ -27,7 +27,9 @@ from lup import (
     Modules,
     Operator,
     Part,
+    Parts,
     Project,
+    Review,
 )
 from lup.code_rules import (
     Examples,
@@ -312,7 +314,7 @@ def ran(runs: list[ProgramRun], program: str, word: str) -> list[ProgramRun]:
 
 
 def project(dropped: list[Named] | None = None) -> Project:
-    """Return a project of lup's default modules and the code rules, the rules of `dropped` left out where it's given; the review dropped, whose part hearing each call asks git what the promises' stand-in for it doesn't answer."""
+    """Return a project of lup's default modules and the code rules, the rules of `dropped` left out where it's given; the review's part hearing each call dropped, since it asks git what the promises' stand-in for it doesn't answer."""
     selected = (
         CodeRules()
         if dropped is None
@@ -320,9 +322,14 @@ def project(dropped: list[Named] | None = None) -> Project:
     )
     return Project(
         modules=Modules.default()
-        .drop(
-            "review",
-            why="its part snapshots the worktree at each call, through a git the promises stand in for as the code rules ask it alone",
+        .edit(
+            Review(
+                parts=Parts().drop(
+                    "Recorder",
+                    why="it snapshots the worktree at each call, through a git the promises stand in for as the code rules ask it alone",
+                )
+            ),
+            why="the code rules' promises stand in for git as they ask it",
         )
         .add(selected)
     )

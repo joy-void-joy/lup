@@ -11,6 +11,7 @@ from lup.gate.module import Gate
 from lup.landing.landers import Landers
 from lup.landing.landings import Landings, WaitsOnReview
 from lup.landing.promises import LandingPromises
+from lup.review.module import Review
 
 
 class Landing(Module):
@@ -23,7 +24,7 @@ class Landing(Module):
     """
 
     name = "landing"
-    requires: ClassVar[list[type[Module]]] = [Gate]
+    requires: ClassVar[list[type[Module]]] = [Gate, Review]
     integration: str = "dev"
     """The branch work starts from and accepted work lands on, which only the
     operator's accept moves."""

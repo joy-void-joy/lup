@@ -5,7 +5,7 @@ from typing import ClassVar
 
 import lup
 from lup.core.doors.done import Done
-from lup.core.doors.parties import Agent, Operator
+from lup.core.doors.parties import Agent, Machine, Operator
 from lup.core.doors.parts import Declared, GitDirectory, Part, Program
 from lup.core.programs.git import Git, GitError, Store
 from lup.core.roles import Roles
@@ -22,7 +22,7 @@ from lup.core.shell.blocks import (
 )
 from lup.core.store import door as store
 from lup.core.types import Model, MutableModel
-from lup.review import Marking, WritesOf
+from lup.review import LandingFiles, Marking, WritesOf
 from lup.review.reading import docstring, flagged, package_of
 from lup.review.records import FileWrite, Mark, Writes
 lazy from lup.landing.module import Landing
@@ -93,6 +93,13 @@ class Docstrings(MutableModel):
                 blob: docstring(text.text) if isinstance(text, FileText) else None,
             }
         return self.read.get(blob)
+
+
+class Files(Model):
+    """A branch's files at the two versions a review compares, each by its path, as its blob: the one it's read from, and the one it stands at."""
+
+    then: dict[str, str]
+    now: dict[str, str]
 
 
 class MarkedReviewed(Done):
@@ -221,6 +228,27 @@ class Following(Part):
             )
         return MarkedReviewed(count=len(marking))
 
+    @lup.service
+    async def landing_files(self, landing: LandingFiles, by: Machine) -> Blocks:
+        """Return the files a landing changes, as the review shows them.
+
+        Each file differing between the trees the landing is read against and
+        lands, read from the version the operator marked on its branch where
+        they did, with what it's flagged for and what it's for; then those
+        standing as marked, settled, folded under one line: what a landing's
+        review shows, so the operator reads at landing only what they haven't
+        marked.
+        """
+        del by
+        git = self.store()
+        roles = Roles.declared(self.declared)
+        files = Files(
+            then=await self.listed(git, landing.before, roles),
+            now=await self.listed(git, landing.after, roles),
+        )
+        marks = Marks(each=await store.nodes(Mark, repository=landing.repository))
+        return Blocks.of(*await self.compared(git, landing.branch, files, marks, roles))
+
     async def text(self, blob: str) -> str | None:
         """Return the text of `blob`, read from the store and checked against its id; none where it isn't text."""
         [content] = await self.store().verified("blob", [blob])
@@ -253,55 +281,25 @@ class Following(Part):
             case _:
                 return tip
 
+    async def listed(self, git: Store, tree: str, roles: Roles) -> dict[str, str]:
+        """Return each file of `tree` the review shows, by its path, as its blob: all but those whose role it hides."""
+        hidden = list(self.module.hidden.given())
+        return {
+            str(each.path): each.object
+            for each in await git.files(tree)
+            if roles.of(each.path) not in hidden
+        }
+
     async def place(
         self, place: Writes, marks: Marks, roles: Roles
     ) -> list[Diff | Fold | Line]:
         """Return a worktree's part of the review: a line saying which it is, each file to review, then those settled, folded."""
         git = self.store()
-        hidden = list(self.module.hidden.given())
         base = await self.base(git, place.head)
-        now = {
-            str(each.path): each.object
-            for each in await git.files(place.tree)
-            if roles.of(each.path) not in hidden
-        }
         then = (
-            {}
-            if base is None
-            else {
-                str(each.path): each.object
-                for each in await git.held(base)
-                if roles.of(each.path) not in hidden
-            }
+            {} if base is None else await self.listed(git, await git.tree(base), roles)
         )
-        paths = sorted(now.keys() | then.keys())
-        docstrings = Docstrings(git=git)
-
-        def seen(path: str) -> str | None:
-            mark = marks.of(place.branch, path)
-            return then.get(path) if mark is None else mark.blob
-
-        to_review = [
-            await self.file(
-                git,
-                place,
-                path,
-                marks.of(place.branch, path),
-                Change(before=seen(path), after=now.get(path)),
-                roles,
-                await self.purpose(path, now, docstrings),
-            )
-            for path in paths
-            if seen(path) != now.get(path)
-        ]
-        settled = [
-            Line(
-                id=f"settled:{place.branch}:{path}",
-                spans=[Span(text=path), Span(text="  reviewed", tone="muted")],
-            )
-            for path in paths
-            if seen(path) == now.get(path) and marks.of(place.branch, path) is not None
-        ]
+        now = await self.listed(git, place.tree, roles)
         return [
             Line(
                 id=f"place:{place.worktree}",
@@ -310,11 +308,54 @@ class Following(Part):
                     Span(text=f"  in {place.worktree}", tone="muted"),
                 ],
             ),
+            *await self.compared(
+                git, place.branch, Files(then=then, now=now), marks, roles
+            ),
+        ]
+
+    async def compared(
+        self,
+        git: Store,
+        branch: str | None,
+        files: Files,
+        marks: Marks,
+        roles: Roles,
+    ) -> list[Diff | Fold]:
+        """Return each file differing between `files`' two versions, each read from the version the operator marked on `branch` where they did, then those standing as marked, settled, folded under one line."""
+        paths = sorted(files.then.keys() | files.now.keys())
+        docstrings = Docstrings(git=git)
+
+        def seen(path: str) -> str | None:
+            mark = marks.of(branch, path)
+            return files.then.get(path) if mark is None else mark.blob
+
+        to_review = [
+            await self.file(
+                git,
+                branch,
+                path,
+                marks.of(branch, path),
+                Change(before=seen(path), after=files.now.get(path)),
+                roles,
+                await self.purpose(path, files.now, docstrings),
+            )
+            for path in paths
+            if seen(path) != files.now.get(path)
+        ]
+        settled = [
+            Line(
+                id=f"settled:{branch}:{path}",
+                spans=[Span(text=path), Span(text="  reviewed", tone="muted")],
+            )
+            for path in paths
+            if seen(path) == files.now.get(path) and marks.of(branch, path) is not None
+        ]
+        return [
             *to_review,
             *(
                 [
                     Fold(
-                        id=f"settled:{place.worktree}",
+                        id=f"settled:{branch}",
                         kind="reviewed",
                         summary=[Span(text=f"{len(settled)} reviewed", tone="muted")],
                         content=list(settled),
@@ -344,7 +385,7 @@ class Following(Part):
     async def file(
         self,
         git: Store,
-        place: Writes,
+        branch: str | None,
         path: str,
         mark: Mark | None,
         change: Change,
@@ -369,7 +410,7 @@ class Following(Part):
         after = await side(change.after)
         read = flagged(path, before, after)
         return Diff(
-            id=f"file:{place.branch}:{path}",
+            id=f"file:{branch}:{path}",
             path=path,
             before=before,
             after=after,
@@ -379,11 +420,11 @@ class Following(Part):
             version=change.after or "removed",
             offers=(
                 []
-                if place.branch is None
+                if branch is None
                 else [
                     Offer.of(
                         Following.reviewed,
-                        Marking(branch=place.branch, path=path, blob=change.after),
+                        Marking(branch=branch, path=path, blob=change.after),
                     )
                 ]
             ),
