@@ -127,8 +127,9 @@ from lup.core.shell.blocks import (
     Offer,
     Referred,
     Span,
-    Ticking,
     Viewing,
+    When,
+    counted,
 )
 from lup.core.shell.draft import Commented, Commenting
 from lup.core.shell.kinds import (
@@ -277,7 +278,6 @@ __all__ = [
     "Stopping",
     "Template",
     "Templates",
-    "Ticking",
     "Tone",
     "Tones",
     "Transcripts",
@@ -289,9 +289,11 @@ __all__ = [
     "Verbs",
     "Viewed",
     "Viewing",
+    "When",
     "Words",
     "chosen",
     "command",
+    "counted",
     "guidance",
     "heeded",
     "invariant",

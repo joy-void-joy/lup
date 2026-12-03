@@ -65,7 +65,7 @@ export class Memory implements Source {
             sighted: null, standing: null,
             aside: [],
             home: null, beside: null,
-            spans: [{ text: `${part.held ? "[ ]" : "[x]"} ${part.text}`, tone: "strong", ticking: null, gauge: null, refers: null }],
+            spans: [{ text: `${part.held ? "[ ]" : "[x]"} ${part.text}`, tone: "strong", when: null, apart: false, gauge: null, refers: null }],
         });
         const place = (id: string, summary: string, placed: readonly Part[]): Block => ({
             block: "fold",
@@ -77,7 +77,7 @@ export class Memory implements Source {
             aside: [],
             home: null, beside: null,
             kind: "sent-to",
-            summary: [{ text: summary, tone: "strong", ticking: null, gauge: null, refers: null }],
+            summary: [{ text: summary, tone: "strong", when: null, apart: false, gauge: null, refers: null }],
             open: null,
             content: placed.map(line),
         });
@@ -87,7 +87,7 @@ export class Memory implements Source {
         );
         return {
             blocks: places,
-            summary: parts.length > 0 ? [{ text: `draft · ${sending.length} of ${parts.length} to send`, tone: "strong", ticking: null, gauge: null, refers: null }] : [],
+            summary: parts.length > 0 ? [{ text: `draft · ${sending.length} of ${parts.length} to send`, tone: "strong", when: null, apart: false, gauge: null, refers: null }] : [],
             offers: [],
         };
     }

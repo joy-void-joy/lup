@@ -5,7 +5,7 @@
     "type": "module",
     "scripts": {
         "types": "pnpm run --silent described && pnpm run --silent generated",
-        "described": "mkdir -p src/generated && uv run --quiet python described.py schema > schema.json && uv run --quiet python described.py looks > src/generated/core-looks.json",
+        "described": "mkdir -p src/generated && uv run --quiet python described.py schema > schema.json && uv run --quiet python described.py looks > src/generated/core-looks.json && uv run --quiet python described.py times > src/generated/times.json",
         "generated": "mkdir -p src/generated && json2ts --input schema.json --output src/generated/read.ts --additionalProperties false --unreachableDefinitions",
         "check": "tsc --noEmit",
         "test": "vitest run",

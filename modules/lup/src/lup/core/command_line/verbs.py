@@ -323,7 +323,11 @@ def counted(text: Markdown) -> list[Line]:
             spans=[
                 Span(text=f"{at + 1:>{width}}  ", tone="muted"),
                 Span(text=line, tone=text.tone),
-                *([Span(text=f"  · {cited[at]}", tone="muted")] if at in cited else []),
+                *(
+                    [Span(text=cited[at], tone="muted", apart=True)]
+                    if at in cited
+                    else []
+                ),
             ],
         )
         for at, line in enumerate(lines)

@@ -24,8 +24,9 @@ from lup.core.shell.blocks import (
     Offer,
     Referred,
     Span,
-    Ticking,
     Viewing,
+    When,
+    counted,
 )
 from lup.core.shell.kinds import Offering
 from lup.core.store.records import Node
@@ -200,7 +201,7 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
     new = len(inbox.new_involving(party))
     done = sum(1 for each in held if inbox.standing(each).waits())
     counts = [
-        f"{len(held)} {'concern' if len(held) == 1 else 'concerns'}" if held else "",
+        counted(len(held), "concern") if held else "",
         f"{new} new" if new else "",
         f"{done} done, to clear" if done else "",
     ]
@@ -217,9 +218,9 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
             *(
                 []
                 if state is None
-                else [Span(text=f"  {stood(state)}", tone=f"agent-{state}")]
+                else [Span(text=stood(state), tone=f"agent-{state}", apart=True)]
             ),
-            Span(text=f"  {said}" if said else "", tone="muted"),
+            Span(text=said, tone="muted", apart=True),
         ],
         content=Viewing.of(
             shows.party,
@@ -362,10 +363,8 @@ def item_blocks(
     )
     first = next(iter(item.words().strip().splitlines()), "") if nested else ""
     # How long it's waited on the operator, where it waits; else how long ago it came.
-    ticking = (
-        Ticking(since=item.at, before="waiting ")
-        if waits
-        else Ticking(since=item.at, after=" ago")
+    when = (
+        When(at=item.at, before="waiting ") if waits else When(at=item.at, after=" ago")
     )
     return [
         Fold(
@@ -375,17 +374,10 @@ def item_blocks(
             summary=(
                 [
                     Span(text=inbox.writer(item), tone="strong"),
-                    Span(text=f"  {first}" if first else "", tone="operator"),
+                    Span(text=first, tone="operator", apart=True),
                 ]
                 if nested
-                else [
-                    Span(text=said, tone="strong" if at == 0 else "plain")
-                    for at, said in enumerate(
-                        inbox.heading(
-                            item, writing=among is None or item.by != among.key
-                        )
-                    )
-                ]
+                else inbox.heading(item, writing=among is None or item.by != among.key)
             ),
             aside=[
                 *(
@@ -397,11 +389,7 @@ def item_blocks(
                     else []
                 ),
                 *([] if named is None else [Span(text=f"on @{named}", tone="muted")]),
-                Span(
-                    text=ticking.saying(inbox.now()),
-                    tone="muted",
-                    ticking=ticking,
-                ),
+                Span.at(when, inbox.now(), "muted"),
             ],
             standing="waiting" if waits else "new" if new else None,
             offers=offers,

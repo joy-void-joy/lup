@@ -26,7 +26,8 @@ import { beside, cursorFolds, type Beside } from "./margin";
 import { Dashboard, Laid, tabsOf, type Tab } from "./layout";
 import { Shell, type ShellState, type Tabbing } from "./shell";
 import { holding } from "./stack";
-import { ticked } from "./ticking";
+import { passed, said } from "./when";
+import times from "../generated/times.json";
 
 bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))]);
 
@@ -341,7 +342,7 @@ scenario("A view answering again keeps what an open fold read under it, the fold
         aside: [],
         home: null, beside: null,
         kind: "note",
-        summary: [{ text: "note", tone: "plain", ticking: null, gauge: null, refers: null }],
+        summary: [{ text: "note", tone: "plain", when: null, apart: false, gauge: null, refers: null }],
         open: true,
         content: reads,
     };
@@ -535,11 +536,11 @@ scenario("Space s on a comment sends it to the party chosen in the window among 
         aside: [],
         home: null, beside: null,
         kind: "party",
-        summary: [{ text: name, tone: "strong", ticking: null, gauge: null, refers: null }],
+        summary: [{ text: name, tone: "strong", when: null, apart: false, gauge: null, refers: null }],
         open: null,
-        content: [{ block: "line", id: "said", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, spans: [{ text: "said", tone: "plain", ticking: null, gauge: null, refers: null }] }],
+        content: [{ block: "line", id: "said", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, spans: [{ text: "said", tone: "plain", when: null, apart: false, gauge: null, refers: null }] }],
     };
-    const other: Fold = { ...party, id: "other", reaches: { party: "pile", repository: "harness", path: "other" }, summary: [{ text: "other", tone: "strong", ticking: null, gauge: null, refers: null }] };
+    const other: Fold = { ...party, id: "other", reaches: { party: "pile", repository: "harness", path: "other" }, summary: [{ text: "other", tone: "strong", when: null, apart: false, gauge: null, refers: null }] };
     const { shell: opened, memory, parent } = shellOn([other, party]);
     try {
         await press(opened, ["G", "o", "t", "o", "<Esc>", "<Space>", "s"]);
@@ -561,13 +562,19 @@ scenario("Space s on a comment sends it to the party chosen in the window among 
     }
 });
 
-scenario("A span that ticks says, when it's drawn, the time since its moment in whole seconds, minutes, hours or days, or its first minute's words where it has them", (by) => {
-    const since = Date.parse("2026-12-01T09:00:00Z");
+scenario("A span naming a moment says, when it's drawn, the time since it in whole seconds, minutes, hours or days, or its first minute's words where it has them", (by) => {
+    const at = Date.parse("2026-12-01T09:00:00Z");
     const seconds = by.any(fc.integer({ min: 0, max: 30 * 86400 }));
     const first = by.any(fc.constantFrom(null, "just in"));
     const [size, unit] = ([[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]] as const).find(([each]) => seconds >= each) ?? [1, "s"];
-    const said = ticked({ since: new Date(since).toISOString(), before: "waiting ", after: "", first }, since + seconds * 1000);
-    expect(said).toBe(seconds < 60 && first !== null ? first : `waiting ${Math.floor(seconds / size)}${unit}`);
+    const told = said({ at: new Date(at).toISOString(), says: "since", before: "waiting ", after: "", first }, at + seconds * 1000);
+    expect(told).toBe(seconds < 60 && first !== null ? first : `waiting ${Math.floor(seconds / size)}${unit}`);
+});
+
+test("The page says a time since a moment as Python's text form says it, for each time the core says", () => {
+    for (const each of times) {
+        expect(passed(each.seconds)).toBe(each.said);
+    }
 });
 
 scenario("The stack pins, over any line, each fold around it whose summary is on a line before it, outermost first, and no other", (by) => {
@@ -669,7 +676,7 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
         aside: [],
         home: null, beside: null,
         kind: "note",
-        summary: [{ text: summary, tone: "plain", ticking: null, gauge: null, refers: null }],
+        summary: [{ text: summary, tone: "plain", when: null, apart: false, gauge: null, refers: null }],
         open: null,
         content: reads,
     };
@@ -961,7 +968,7 @@ function offersOf(id: string, verbs: readonly string[]): Offer[] {
 
 /** A line saying `text`, of id `id`. */
 function lineOf(id: string, text: string): Line {
-    return { block: "line", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, spans: [{ text, tone: "plain", ticking: null, gauge: null, refers: null }] };
+    return { block: "line", id, version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, spans: [{ text, tone: "plain", when: null, apart: false, gauge: null, refers: null }] };
 }
 
 /** Markdown saying `text`, of id `id`. */
@@ -982,7 +989,7 @@ function foldOf(id: string, content: Block[]): Fold {
         aside: [],
         home: null, beside: null,
         kind: "note",
-        summary: [{ text: `the fold ${id}`, tone: "plain", ticking: null, gauge: null, refers: null }],
+        summary: [{ text: `the fold ${id}`, tone: "plain", when: null, apart: false, gauge: null, refers: null }],
         open: true,
         content,
     };

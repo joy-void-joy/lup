@@ -18,7 +18,7 @@ export function line(id: string): fc.Arbitrary<Line> {
         sighted: null, standing: null,
         aside: [],
         home: null, beside: null,
-        spans: [{ text, tone: "plain", ticking: null, gauge: null, refers: null }],
+        spans: [{ text, tone: "plain", when: null, apart: false, gauge: null, refers: null }],
     }));
 }
 
@@ -106,7 +106,7 @@ export function fold(id: string, depth: number, kinds: readonly string[] = ["not
         aside: [],
         home: null, beside: null,
         kind,
-        summary: [{ text: summary, tone: "plain", ticking: null, gauge: null, refers: null }],
+        summary: [{ text: summary, tone: "plain", when: null, apart: false, gauge: null, refers: null }],
         open: null,
         content,
     }));

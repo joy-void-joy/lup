@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import Field, TypeAdapter, ValidationError
 
-from lup.core.shell.blocks import lines
+from lup.core.shell.blocks import Span, lines, parted
 from lup.core.store.database import Database
 from lup.core.store.errors import StoreError
 from lup.core.store.records import Edge, Node, named
@@ -988,8 +988,8 @@ class Inbox(Model, arbitrary_types_allowed=True):
             else Quoted(part=self.part(on, part).part.place)
         )
         heading = said.lines in (
-            ["".join(self.heading(on, writing=True))],
-            ["".join(self.heading(on, writing=False))],
+            ["".join(each.text for each in parted(self.heading(on, writing=True)))],
+            ["".join(each.text for each in parted(self.heading(on, writing=False)))],
         )
         if heading and (part is not None or on_parts is None):
             said = Commenting(words=said.words, version=said.version)
@@ -1018,19 +1018,19 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
         return comment
 
-    def heading(self, item: Item, *, writing: bool) -> list[str]:
-        """Return what heads `item` in the operator's views, as the second lup headed an item: its number, its kind, and who wrote it where `writing` says to, in a buffer that isn't theirs.
+    def heading(self, item: Item, *, writing: bool) -> list[Span]:
+        """Return what heads `item` in the operator's views, as the second lup headed an item: its number, its kind, and, a part of its own, who wrote it where `writing` says to, in a buffer that isn't theirs.
 
         >>> from lup.inbox.records import KINDS
         >>> inbox = Inbox(database=Database.opened(":memory:", KINDS), repository="r")
         >>> felt = inbox.felt(inbox.agent(Agent.of("s1"), "port"), "fine")
-        >>> inbox.heading(felt, writing=True)
-        ['@1', ' how-it-felt', ' · @port']
+        >>> "".join(each.text for each in parted(inbox.heading(felt, writing=True)))
+        '@1 how-it-felt · @port'
         """
         return [
-            f"@{item.number}",
-            f" {item.kind.removeprefix('inbox:')}",
-            *([f" · {self.writer(item)}"] if writing else []),
+            Span(text=f"@{item.number}", tone="strong"),
+            Span(text=f" {item.kind.removeprefix('inbox:')}"),
+            *([Span(text=self.writer(item), apart=True)] if writing else []),
         ]
 
     def told_party(self, party: PartyRecord, said: Commenting) -> Comment:

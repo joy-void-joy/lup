@@ -38,8 +38,8 @@ from lup.core.shell.blocks import (
     Markdown,
     Offer,
     Span,
-    Ticking,
     Viewing,
+    When,
 )
 from lup.core.types import Model
 from lup.gate.checking import Run, digested, keyed, last, layers, passed
@@ -1841,23 +1841,26 @@ def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
     """Return a landing's fold in a project's trial: its branch, how it stands, who landed it and since when, who wants it accepted, and its review under it, offering what can be done with it (`offered`); a comment on it reaches who landed it."""
     naming = Naming(repository=project, branch=landed.branch)
     wanted = [
-        Span(text=f"  wanted by {each.agent.id}: {each.why}", tone="muted")
+        Span(text=f"wanted by {each.agent.id}: {each.why}", tone="muted", apart=True)
         for each in landed.wanted
     ]
     refused = (
         []
         if landed.refused is None
-        else [Span(text=f"  not accepted: {landed.refused}", tone="muted")]
+        else [Span(text=f"not accepted: {landed.refused}", tone="muted", apart=True)]
     )
     return Fold(
         id=f"landing-{landed.branch}",
         kind="landing",
         summary=[
             Span(text=landed.branch, tone="strong"),
-            Span(text=f"  {standing(landed, left_out=left_out)}  "),
-            Span(text=landed.agent.id, tone="muted"),
-            Span(
-                text="  ", ticking=Ticking(since=landed.at, before="  ", after=" ago")
+            Span(text=standing(landed, left_out=left_out), apart=True),
+            Span(text=landed.agent.id, tone="muted", apart=True),
+            Span.at(
+                When(at=landed.at, after=" ago"),
+                datetime.now(UTC),
+                "muted",
+                apart=True,
             ),
             *wanted,
             *refused,

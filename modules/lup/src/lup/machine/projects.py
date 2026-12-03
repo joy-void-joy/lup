@@ -812,7 +812,7 @@ class Projects(
                         text=" running" if running else " ended",
                         tone="up" if running else "down",
                     ),
-                    Span(text=f"  {self.output(name)}", tone="muted"),
+                    Span(text=str(self.output(name)), tone="muted", apart=True),
                 ],
             )
 
