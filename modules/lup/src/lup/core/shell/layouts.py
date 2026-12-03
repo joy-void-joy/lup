@@ -7,7 +7,10 @@ another pane shows beside it (`Following`), a run's paper beside the run; or
 another pane's outline (`Outlining`). lup's own dashboard is the core's layout,
 the outline beside the document, and a project's own dashboard is one its
 modules declare (`README.md` here, *Layouts*), so the page draws whatever
-layout it's given and keeps none of its own.
+layout it's given and keeps none of its own. A module also places a pane in a
+layout another module declares (`Placing`), under one of its columns' panes,
+as landing places what's on trial under lup's own document: so what a module
+shows sits where the operator already looks, with no layout drawn twice.
 
     layouts: Layouts = Layouts.of(
         Layout(
@@ -95,6 +98,25 @@ class Layout(Model):
         """Return its panes, column by column, each column's from the top."""
         return [pane for column in self.columns for pane in column.panes]
 
+    def placed(self, column: int, pane: Pane) -> Layout:
+        """Return it with `pane` stacked under the panes of its column `column`, counted from 0, joined again (`joined`).
+
+        Raise `ValueError` where it has no such column, or the pane doesn't join it.
+        """
+        if column >= len(self.columns):
+            message = f"the layout `{self.name}` has {len(self.columns)} columns: none is column {column}"
+            raise ValueError(message)
+        return Layout(
+            name=self.name,
+            side=self.side,
+            columns=[
+                each.model_copy(update={"panes": [*each.panes, pane]})
+                if at == column
+                else each
+                for at, each in enumerate(self.columns)
+            ],
+        )
+
     @model_validator(mode="after")
     def joined(self) -> Self:
         """Refuse two panes of one name, and a pane following or outlining one that isn't its layout's or shows no view: the page draws each pane by its name, and only what shows a view has a cursor to follow or folds to outline."""
@@ -122,3 +144,32 @@ class Layouts(Named[Layout]):
     @override
     def named(self, entry: Layout) -> str:
         return entry.name
+
+
+LUP = "lup"
+"""The name of lup's own layout, the core's: the outline beside the document."""
+
+
+class Placing(Model):
+    """A pane a module places in a layout another module declares, stacked under the panes of one of its columns.
+
+    The layout's own panes stay as they are, so the core's layout keeps no
+    list of what modules place in it, and a module left out takes its pane
+    with it. Resolving a declaration refuses one placed in a layout no module
+    declares, under a column the layout hasn't, or named as a pane the layout
+    has (`lup.core.shell.looks.Looks.of`).
+    """
+
+    layout: str
+    """The layout it goes in, by its name: `LUP` for lup's own."""
+    column: int = Field(ge=0)
+    """The column it goes under, counted from 0, the leftmost."""
+    pane: Pane
+
+
+class Placings(Named[Placing]):
+    """The panes a module places in layouts other modules declare, each by its layout and its name."""
+
+    @override
+    def named(self, entry: Placing) -> str:
+        return f"{entry.layout}:{entry.pane.name}"

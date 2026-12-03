@@ -297,6 +297,10 @@ def item_blocks(
 ) -> list[Block]:
     """Return `item` as a fold of the `item` kind, as the second lup headed one: its summary its number and kind, then who wrote it where it isn't `among`, the party whose buffer it's in; aside what it's on; standing new or waiting; under it its words, then, for a module's own kind of item, the fold its kind lays out, opening on the module's view; then each of `replies`, the operator's comments on it, `nested`.
 
+    A module's own kind of item is laid out as the last of what came of it
+    says, where one says how from then on (`Inbox.laid`), so what it offers
+    follows what can be done with it.
+
     Nested in the item it's on, an item shows closed, its summary who wrote it
     and its first line, aside its kind and number, and says what it quoted
     before its words.
@@ -311,7 +315,7 @@ def item_blocks(
     new = inbox.unseen(item)
     waits = item in inbox.waits_on_operator()
     number = item.number or 0
-    laid = item.laid()
+    laid = inbox.laid(item)
     kind = [] if laid is None else laid.offers
     # Replying to an item clears it, unless the operator unticks that in the review.
     clearing = Offer.of(

@@ -77,7 +77,7 @@ scenario("A view answered again with the same blocks changes the text of those t
 });
 
 scenario("What a fold reads as it opens stays under it while its view answers again with the fold reading the same view", (by) => {
-    const reads = { module: null, view: "note", given: { number: 1 } };
+    const reads = { module: null, view: "note", given: { number: 1 }, filled: [] };
     const opening: Fold = {
         block: "fold",
         id: "n1",

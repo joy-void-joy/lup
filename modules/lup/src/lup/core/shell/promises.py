@@ -39,6 +39,8 @@ from lup import (
     Outlining,
     Part,
     Parts,
+    Placing,
+    Placings,
     Project,
     ProjectError,
     Span,
@@ -372,6 +374,64 @@ class Shadow(Module):
     )
 
 
+OWN = "lup"
+"""The name of lup's own layout, the core's: the outline beside the document."""
+
+
+class Shown(Model):
+    """The project a pane placed in lup's own layout shows, filled where it's shown."""
+
+    repository: lup.Repository
+
+
+class CornerPart(Part, project=True):
+    """What a pane placed in lup's own layout shows: the repository it's shown for."""
+
+    @lup.view
+    async def where(self, of: Shown) -> Blocks:
+        """Show the repository the pane is shown for."""
+        return Blocks.of(Line(id="where", spans=[Span(text=of.repository)]))
+
+
+CORNER = Viewed(name="where", shows=Viewing.shown(CornerPart.where))
+"""The corner's pane: the repository it's shown for, its view naming no module,
+so the corner's."""
+
+
+class Corner(Module):
+    """A pane under lup's own document, saying its repository.
+
+    It shows the repository of the project whose dashboard it's on.
+    """
+
+    name = "corner"
+    panes: Placings = Placings.of(Placing(layout=OWN, column=1, pane=CORNER))
+    parts: Parts = Parts.of(CornerPart)
+
+
+class Astray(Module):
+    """A pane placed in a layout no module declares."""
+
+    name = "astray"
+    panes: Placings = Placings.of(Placing(layout="nowhere", column=0, pane=CORNER))
+
+
+class Beyond(Module):
+    """A pane placed under a column lup's own layout hasn't."""
+
+    name = "beyond"
+    panes: Placings = Placings.of(Placing(layout=OWN, column=7, pane=CORNER))
+
+
+class Twin(Module):
+    """A pane placed in lup's own layout, named as its document."""
+
+    name = "twin"
+    panes: Placings = Placings.of(
+        Placing(layout=OWN, column=0, pane=Viewed(name="document"))
+    )
+
+
 def noted(notes: int, *, holding: bool = False, titled: str = "note") -> Project:
     """Return a project of lup's default modules and a pile of `notes` notes titled `titled` and their number, the dashboard's document its pile, holding the comments it takes until released where `holding`.
 
@@ -520,6 +580,40 @@ class ShellPromises(Part):
         assert named[0] == ("core", "lup")
         assert ("notes", "notes") in named
         await page.leave()
+
+    @lup.scenario
+    async def a_pane_placed_in_anothers_layout_shows_there_for_its_project(
+        self, by: Testing
+    ) -> None:
+        """A pane a module places in another module's layout is drawn under the column it names, after the layout's own, its view the placing module's where it names none, and read given the repository of the project whose dashboard shows it; one placed in a layout no module declares, under a column the layout hasn't, or named as a pane it has, fails the declaration as it starts, naming its module."""
+        started = await by.started(Project(modules=Modules.default().add(Corner())))
+        page = await started.dashboard()
+        await page.say(Hello(token=page.token))
+        told = await heard(page)
+        assert isinstance(told, Opened)
+        [own] = [each.kind for each in told.looks.layouts if each.kind.name == OWN]
+        placed = own.columns[1].panes[-1]
+        assert isinstance(placed, Viewed)
+        assert placed.name == CORNER.name
+        assert placed.shows is not None
+        assert placed.shows.module == Corner.name
+        assert own.columns[1].panes[0].name == "document"
+        assert isinstance(await heard(page), Drafted)
+        await page.say(Watch(watch=1, viewing=placed.shows))
+        answered = await heard(page)
+        assert isinstance(answered, Answered), answered
+        [where] = answered.blocks.blocks
+        assert isinstance(where, Line)
+        assert [each.text for each in where.spans] == [told.repository]
+        await page.leave()
+        for astray, named in [
+            (Astray(), "astray"),
+            (Beyond(), "beyond"),
+            (Twin(), "twin"),
+        ]:
+            with raises(ProjectError) as wrong:
+                await by.started(Project(modules=Modules.default().add(astray)))
+            assert named in wrong.raised().about
 
     @lup.scenario
     async def a_block_offers_only_a_command_with_a_key(self, by: Testing) -> None:

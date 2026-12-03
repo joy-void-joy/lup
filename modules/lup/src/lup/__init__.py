@@ -22,7 +22,8 @@ view door (`lup.view`), the blocks a
 view answers, and the kinds a module declares for them (`Tones`, `Folds`,
 `Marks`, and `Verbs`, what its commands are offered under), and the layouts
 of the dashboard's page it declares (`Layouts` of `Layout`s, columns of panes,
-each `Viewed`, `Following` another or `Outlining` one); and the records a module keeps in the store (`Node`, `Edge`, listed
+each `Viewed`, `Following` another or `Outlining` one) and the panes it places
+in another module's (`Placings` of `Placing`s); and the records a module keeps in the store (`Node`, `Edge`, listed
 in its `Recorded`); the guidance door (`lup.guidance`), a module's section of
 what a session is told at its start; and the steps a module declares the gate
 runs (`Step`, listed in its `Steps`), with the gate itself, `Gate`, landing
@@ -135,7 +136,16 @@ from lup.core.shell.kinds import (
     Verb,
     Verbs,
 )
-from lup.core.shell.layouts import Column, Following, Layout, Layouts, Outlining, Viewed
+from lup.core.shell.layouts import (
+    Column,
+    Following,
+    Layout,
+    Layouts,
+    Outlining,
+    Placing,
+    Placings,
+    Viewed,
+)
 from lup.core.shell.view import view
 from lup.core.store.records import Edge, Node, Recorded
 from lup.core.testing.promise import invariant, scenario
@@ -223,6 +233,8 @@ __all__ = [
     "Party",
     "PathRole",
     "PathRoles",
+    "Placing",
+    "Placings",
     "Profile",
     "Profiles",
     "Program",

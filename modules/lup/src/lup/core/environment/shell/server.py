@@ -638,11 +638,12 @@ class Dashboard(Model, arbitrary_types_allowed=True):
     async def answer(
         self, watch: int, viewing: Viewing, served: Served | None = None
     ) -> Answered | Unanswered:
-        """Answer `viewing`, watched under `watch`, as the operator reads it, of the project `served`, the home repository's where none is given."""
+        """Answer `viewing`, watched under `watch`, as the operator reads it, of the project `served`, the home repository's where none is given: given that project's repository in each field it leaves to be filled where it's shown (`Viewing.filled`), as a pane's view a module declares for every project."""
         project = served or self.home()
         if viewing.module is None:
             return Unanswered(watch=watch, reason=f"`{viewing.view}` names no module")
-        call = ViewCalled(module=viewing.module, view=viewing.view, given=viewing.given)
+        given = viewing.where(project.repository).given
+        call = ViewCalled(module=viewing.module, view=viewing.view, given=given)
         try:
             reply = await project.answerer.answered(call)
         except RefusedError as lost:

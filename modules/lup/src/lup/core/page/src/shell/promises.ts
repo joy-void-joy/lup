@@ -30,7 +30,7 @@ import { ticked } from "./ticking";
 
 bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))]);
 
-const root: Viewing = { module: "notes", view: "pile", given: { pile: "p" } };
+const root: Viewing = { module: "notes", view: "pile", given: { pile: "p" }, filled: [] };
 
 /** What can happen to the shell: the operator's keys, each as vim names it, or a view answering again. */
 type Event =
@@ -330,7 +330,7 @@ law(shell, "A view answering again leaves what each comment it still shows says 
 });
 
 scenario("A view answering again keeps what an open fold read under it, the fold naming no module but its view's", async (by) => {
-    const reads: Viewing = { module: null, view: "note", given: { number: 1 } };
+    const reads: Viewing = { module: null, view: "note", given: { number: 1 }, filled: [] };
     const loading: Fold = {
         block: "fold",
         id: "n",
@@ -657,7 +657,7 @@ scenario("za on a selection holding folds one inside another closes each of them
 });
 
 scenario("A fold read as it opens reads its view once opened, and shows its answer under its summary", async (by) => {
-    const reads: Viewing = { module: "notes", view: "note", given: { number: 1 } };
+    const reads: Viewing = { module: "notes", view: "note", given: { number: 1 }, filled: [] };
     const summary = by.any(fc.string({ maxLength: 8 }));
     const loading: Fold = {
         block: "fold",
@@ -688,7 +688,7 @@ scenario("A fold read as it opens reads its view once opened, and shows its answ
 });
 
 scenario("A fold reads its view only while it's open and shows: closing it, or a fold over it, stops the reading, and it reads afresh as it shows again", async (by) => {
-    const reads: Viewing = { module: "notes", view: "note", given: { number: 1 } };
+    const reads: Viewing = { module: "notes", view: "note", given: { number: 1 }, filled: [] };
     const said = by.any(fc.constantFrom("what it reads", "a note"));
     const reading: Fold = { ...foldOf("n", []), content: reads };
     const memory = single(answer([foldOf("outer", [lineOf("first", "first"), reading])]));
@@ -1524,10 +1524,10 @@ scenario("gd on what a text cites goes to its block where the document shows it,
     const text: Markdown = {
         ...markdownOf("said", `see ${cite} for it`),
         refers: [
-            { said: cite, viewing: { module: "inbox", view: "cited", given: { cite } }, block: "item-12" },
-            { said: "@99", viewing: { module: "inbox", view: "cited", given: { cite: "@99" } }, block: "item-99" },
+            { said: cite, viewing: { module: "inbox", view: "cited", given: { cite }, filled: [] }, block: "item-12" },
+            { said: "@99", viewing: { module: "inbox", view: "cited", given: { cite: "@99" }, filled: [] }, block: "item-99" },
         ],
-        home: { said: "", viewing: { module: "inbox", view: "concern_view", given: { number: 3 } }, block: "concern-3" },
+        home: { said: "", viewing: { module: "inbox", view: "concern_view", given: { number: 3 }, filled: [] }, block: "concern-3" },
     };
     const { shell: opened, memory, parent } = shellOn([text, holder]);
     try {
@@ -1578,7 +1578,7 @@ scenario("A verb's key marks nothing a closed fold hides, where the cursor rests
 
 /** The view of a run's paper, as a pane following the runs shows it. */
 function paperOf(run: number): Viewing {
-    return { module: "papers", view: "paper", given: { run } };
+    return { module: "papers", view: "paper", given: { run }, filled: [] };
 }
 
 /** A layout as a project's dashboard declares one: the runs, the paper of the run the cursor is in beside them, and that paper's outline. */

@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from lup.core.doors.door import Method
 
+lazy from lup.core.command_line.filled import marked
 lazy from lup.core.shell.draft import Commenting
 lazy from lup.core.shell.view import ViewDoor
 
@@ -107,6 +108,53 @@ class Viewing(Model):
     """The view's name: its method's."""
     given: dict[str, JsonValue] = {}
     """What the view takes, as JSON."""
+    filled: list[str] = []
+    """The fields of what the view takes that `given` leaves out, each typed
+    `lup.Repository`, which the dashboard gives the repository of the project
+    it shows the view for, as the command line fills one from where it's
+    typed: a pane's view a module declares once for every project (`shown`)."""
+
+    @classmethod
+    def shown(cls, view: Method, *, module: str | None = None) -> Viewing:
+        """Return `view`, a view read through its class, given nothing but the repository of the project whose dashboard shows it, in each field typed `lup.Repository`: what a pane a module declares for every project shows.
+
+        Raise `BlockError` where `view` isn't a view, or takes a field with no
+        default that isn't a repository, which nothing would give it there.
+        """
+        if not isinstance(view.door, ViewDoor):
+            message = f"a block reads `{view.taken.name}`, which isn't a view"
+            raise BlockError(message, about=[view.taken.qualified])
+        taken = view.taken.given().annotation
+        filled = marked(taken, "repository") if is_model(taken) else []
+        unfilled = [
+            name
+            for name, field in (taken.model_fields if is_model(taken) else {}).items()
+            if field.is_required() and name not in filled
+        ]
+        if unfilled:
+            message = (
+                f"a pane shows `{view.taken.name}` given only the repository it's "
+                f"shown for, and it takes {', '.join(f'`{each}`' for each in unfilled)}"
+            )
+            raise BlockError(message, about=[view.taken.qualified])
+        return cls(module=module, view=view.taken.name, filled=filled)
+
+    def where(self, repository: str | None) -> Viewing:
+        """Return it given `repository`, the project's whose dashboard shows it, in each field it leaves to be filled there (`filled`); as it is where there's none.
+
+        >>> Viewing(view="trial", filled=["repository"]).where("harmon").given
+        {'repository': 'harmon'}
+        """
+        if repository is None or not self.filled:
+            return self
+        return self.model_copy(
+            update={
+                "given": {
+                    **dict.fromkeys(self.filled, repository),
+                    **self.given,
+                }
+            }
+        )
 
     @classmethod
     def of(

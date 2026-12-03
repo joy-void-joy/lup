@@ -49,7 +49,7 @@ from lup.core.shell.kinds import (
     Tones,
     Verbs,
 )
-from lup.core.shell.layouts import Column, Layout, Layouts, Outlining, Viewed
+from lup.core.shell.layouts import LUP, Column, Layout, Layouts, Outlining, Viewed
 from lup.core.shell.pages import Dashboarding, Pages
 from lup.core.shell.promises import PagesPromises, ShellPromises
 from lup.core.store.part import Store
@@ -115,18 +115,20 @@ class Core(Module):
     the home repository's declaration with the machine's layer over it."""
     layouts: Layouts = Layouts.of(
         Layout(
-            name="lup",
+            name=LUP,
             side="dev",
             columns=[
                 Column(
                     characters=34,
                     panes=[Outlining(name="outline", outlines="document")],
                 ),
-                Column(panes=[Viewed(name="document")]),
+                Column(panes=[Viewed(name="document", height=3)]),
             ],
         )
     )
-    """lup's own dashboard: the document, its outline beside it."""
+    """lup's own dashboard: the document, its outline beside it, and under the
+    document what modules place there (`Placing`, column 1), as landing's
+    what's on trial, the document keeping three shares of its column."""
     document: Viewing | None = None
     """The view the dashboard's document is, its root: a view listing the
     parties, each a fold of the `party` kind whose content reads what's shown of
