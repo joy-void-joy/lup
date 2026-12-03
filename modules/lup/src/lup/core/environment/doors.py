@@ -708,7 +708,10 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     async def carried(self, method: Method, value: BaseModel) -> Answer | JsonValue:
         """Carry a service's call made in this project's code to the class serving it, here, as the project's code.
 
-        Raise `RefusedError` where it's refused.
+        A class that would be made here, but isn't for an optional program it
+        lacks (`unrun`), refuses here, saying why, rather than the call being
+        carried beyond, where nothing serves it, as for one of the machine's
+        own parts calling another. Raise `RefusedError` where it's refused.
         """
         name = method.taken.qualified
         project = WITHIN.get()
@@ -732,7 +735,8 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
         if found is None:
             message = f"`{name}` isn't served by any module of this project"
             raise RefusedError(message, about=[name])
-        if elsewhere and self.beyond is not None:
+        unrun = any(each.part == found.serves.named() for each in self.unrun)
+        if elsewhere and not unrun and self.beyond is not None:
             return await self.beyond.carried(method, value)
         answered = await self.answered(
             found, value.model_dump(mode="json"), CALLER.get() or self.caller
