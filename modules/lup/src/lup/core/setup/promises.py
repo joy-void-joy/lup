@@ -433,7 +433,9 @@ class SetupPromises(Part):
                 *(["Which ones?"] if custom else []),
             ]
             _, template, modules, *picked = asked
-            assert list(template.choices) == ["empty", "grove"]
+            offered = list(template.choices)
+            assert offered[0] == "empty"
+            assert "grove" in offered
             assert list(modules.choices) == ["lean", "default", "custom"]
             for ones in picked:
                 assert "core" not in ones.choices
@@ -555,14 +557,9 @@ class SetupPromises(Part):
 
     @lup.scenario
     async def the_maths_papers_template_makes_a_project(self, by: Testing) -> None:
-        """`lup new` from the maths-papers template lup ships makes a project holding its example paper, whose declaration loads and selects `papers`, a member of its workspace."""
-        template = Template(
-            name="maths-papers",
-            description="agents writing maths papers you review",
-            copied=Path("maths-papers"),
-        )
+        """`lup new` from the maths-papers template, which the core offers, makes a project holding its example paper, whose declaration loads and selects `papers`, a member of its workspace."""
         with tempfile.TemporaryDirectory() as made:
-            started = await by.started(offering(template), programs=standing())
+            started = await by.started(Project(), programs=standing())
             given = {"name": "thesis", "directory": made, "template": "maths-papers"}
             answered = await started.run("core", "new", given, Operator())
             assert isinstance(answered, Accepted)

@@ -7,7 +7,18 @@ from typing import Annotated
 from annotated_types import Interval
 
 import lup
-from lup import Agent, Blocks, Fold, Model, Modules, Operator, Part, Project, Viewing
+from lup import (
+    Agent,
+    Blocks,
+    Fold,
+    Model,
+    Modules,
+    Operator,
+    Part,
+    Project,
+    TurnStarted,
+    Viewing,
+)
 from lup.core.testing import Accepted, Answering, Refused, Scripted, Testing
 from papers.paper import Paper
 from papers.shown import shown
@@ -117,3 +128,19 @@ class PapersPromises(Part):
             )
         assert isinstance(answered, Refused)
         assert "Editor.upload" not in answered.rejection.about
+
+    @lup.scenario
+    async def a_run_is_kept_as_its_first_turn_starts(self, by: Testing) -> None:
+        """A session of the project's own is kept as a run as its first turn starts, before any version, and its later turns keep no other."""
+        session = by.any(str)
+        turns = by.any(Before).remarks + 1
+        started = await by.started(Project(modules=Modules.default().add(Papers())))
+        for _ in range(turns):
+            await started.happened(
+                TurnStarted(agent=Agent.of(session), prompt=by.any(str))
+            )
+        listed = await started.view("papers", "runs", {}, Operator())
+        assert isinstance(listed, Accepted)
+        [run] = Blocks.model_validate(listed.output).blocks
+        assert isinstance(run, Fold)
+        assert run.reaches == Agent.of(session)

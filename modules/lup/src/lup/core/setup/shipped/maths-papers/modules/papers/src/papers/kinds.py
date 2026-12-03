@@ -10,12 +10,12 @@ class Run(Node):
     kind: str = "papers:run"
     session: str
     """lup's id for the session, every conversation of which is the run's."""
-    slug: str
-    """The paper's directory under `papers/`: as `run` named it, or as its first
-    submission did, for a run started otherwise."""
+    slug: str = ""
+    """The paper's directory under `papers/`, as its first version named it;
+    empty until then."""
     topic: str = ""
-    """What the paper is to be about, as `run` was given it; empty for a run
-    started otherwise."""
+    """What the paper is to be about: the run's first words, as `papers <topic>`
+    started it; empty where its first turn wasn't heard."""
 
 
 class Submission(Node):

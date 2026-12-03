@@ -39,7 +39,7 @@ from lup.core.runtimes.runtime import Runtimes
 from lup.core.setup.part import Setup
 from lup.core.setup.presets import DEFAULTS, LEAN, Presets
 from lup.core.setup.promises import SetupPromises
-from lup.core.setup.templates import EMPTY, Templates
+from lup.core.setup.templates import EMPTY, MATHS_PAPERS, Templates
 from lup.core.shell.blocks import Viewing
 from lup.core.shell.kinds import (
     SHELL_FOLDS,
@@ -152,7 +152,7 @@ class Core(Module):
     """What each path of a project is, by the patterns every project's paths
     start from, which a module's own roles say more than, declared after them
     (`lup.core.roles`)."""
-    templates: Templates = Templates.of(EMPTY)
+    templates: Templates = Templates.of(EMPTY, MATHS_PAPERS)
     """The templates `lup new` and `lup init` offer, in the order offered:
     `empty`, a module of the project's own named after it, first, the one `lup
     new` starts from unless another is named (`lup.core.setup.templates`)."""
