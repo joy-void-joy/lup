@@ -294,7 +294,10 @@ async def hosted_parts(
 async def hosted(host: Host, runs: Runs | None, *, limit: int = 16 * 2**20) -> None:
     """Host the machine's own parts, and carry every call coming in on a socket of theirs until stopped: the operator's, and each container's as `Carrying` makes its directory, a message past `limit` bytes refused.
 
-    The dashboard is served beside the operator's socket, before it listens
+    A part that doesn't run for an optional program it lacks, as the desktop's
+    notices without `notify-send` (`Running.unrun`), is said once in its log
+    as the parts start, with why, which the loader relays as it starts the
+    machine. The dashboard is served beside the operator's socket, before it listens
     (`lup.core.environment.shell.hosted`). Each project the machine's parts ran
     before they last stopped is opened again, every container they left stopped first, since nothing routes
     calls to it any more. Stopped (`SIGTERM`, as `lup stop` sends it), it
@@ -308,6 +311,8 @@ async def hosted(host: Host, runs: Runs | None, *, limit: int = 16 * 2**20) -> N
     contained = shutil.which("podman") is not None
     Moving(state=host.state).moved()
     running = await hosted_parts(host, runs, inward, contained=contained)
+    for unrun in running.unrun:
+        log.warning("lup's %s doesn't run: %s", unrun.part, unrun.why)
     carrying = next(
         (each.made for each in running.made if isinstance(each.made, Carrying)), None
     )

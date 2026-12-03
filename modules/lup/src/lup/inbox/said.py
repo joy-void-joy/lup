@@ -374,6 +374,10 @@ class Posting(Model):
     """How the operator's views lay it out beyond its words, as its kind says
     (`Item.laid`): it opens its own module's view, and offers its own module's
     commands, alone."""
+    their_own: bool = False
+    """Whether the operator's own act posts it, as `lup` asking for an approval
+    at their terminal does: they know of it already, so no desktop notice tells
+    them of it (`Item.their_own`)."""
 
     @classmethod
     def of(
@@ -384,8 +388,9 @@ class Posting(Model):
         by: Agent | None = None,
         repository: str,
         text: str,
+        their_own: bool = False,
     ) -> Posting:
-        """Return an item of `kind`, its own fields `said`'s, said by `by`, lup itself where it's none, in `repository`'s inbox in `text`: whether it waits and how it's laid out as its kind says of it, which the inbox keeps with it, holding no class of a project's own kind.
+        """Return an item of `kind`, its own fields `said`'s, said by `by`, lup itself where it's none, in `repository`'s inbox in `text`, posted by the operator's own act where `their_own` says so: whether it waits and how it's laid out as its kind says of it, which the inbox keeps with it, holding no class of a project's own kind.
 
         Raise `ValidationError` where `said` doesn't make an item of `kind`.
         """
@@ -404,6 +409,7 @@ class Posting(Model):
             fields=fields,
             waits=item.waits(),
             laid=item.laid(),
+            their_own=their_own,
         )
 
 
@@ -572,6 +578,40 @@ class Everywhere(Model):
     """Every repository's inbox the store holds, as data."""
 
     inboxes: list[Inboxed] = []
+
+
+type Asks = Literal["question", "problem", "disagreement", "block", "done", "posted"]
+"""What something waiting on the operator asks of them: a question's answer,
+asked or sent as a message; a problem's or a disagreement's, each a message's
+tone; a block's; a concern's clearing, its agent saying it's done; or what a
+module's own kind of item waits for."""
+
+
+class Waiting(Model):
+    """One thing waiting on the operator, as a desktop notice tells of it: where it is, what makes it the one it is, who it's from, what it asks, and its first line."""
+
+    repository: str
+    number: Cited
+    """Its number, `@12`: an item's, or a concern's."""
+    since: Annotated[int, Ge(0), Lt(2**63)]
+    """The store's key it came to wait at, which with its number makes it the
+    one it is: an item's own; for a concern, its newest item's as its agent
+    said it's done, so a concern said done again with nothing new in it is the
+    same wait, and one said done after something new is another."""
+    by: str
+    """Who it's from, as `@` cites them, or `lup`: an item's writer, or the
+    agent saying a concern is done."""
+    asks: Asks
+    line: str
+    """Its first line: an item's words', a concern's title."""
+    their_own: bool = False
+    """Whether the operator's own act brought it (`Item.their_own`)."""
+
+
+class WaitingNow(Model):
+    """What waits on the operator, in every repository the store holds, as it stands: each repository's in turn, oldest first."""
+
+    waiting: list[Waiting] = []
 
 
 class Since(Model):
