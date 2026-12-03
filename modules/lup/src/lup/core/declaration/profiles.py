@@ -102,7 +102,8 @@ class Profile(Layer, extra="forbid"):
     lent: Lending = Lending()
     """The directories lent to every session on it, each at its path on the
     machine: the project's plan carries those of the profile its sessions run
-    on (`Plan.lent`), and each session's room mounts them."""
+    on (`Plan.lent`), as its declaration and the repository's own layer say,
+    never the machine's layer, and each session's room mounts them."""
     defaults: dict[str, RuntimeDefaults] = {}
     """Per runtime, by its name, the defaults its sessions start with: the model
     and effort."""

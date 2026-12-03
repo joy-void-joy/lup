@@ -147,7 +147,7 @@ class Hosting(Module):
     history and each account's logins: lup's data (`~/.local/share/lup`),
     shared with the second lup, where none is set."""
     configuration: Path | None = None
-    """The operator's configuration directory, where each project's layers
-    are read from as it's planned (`lup.core.declaration.layout.MachineLayout`):
+    """The operator's configuration directory, where each repository's own
+    layer is read from as its project is planned (`MachineLayout.local`):
     `$XDG_CONFIG_HOME` as the machine's environment names it, else
     `~/.config`, where none is set."""

@@ -2,8 +2,8 @@
 
 A project runs the commit the operator approved last (`Approvals`), written
 out from git's objects (`Trees`), and nothing before their first approval.
-Opening it plans its declaration in a container, the operator's layers over
-it, which prints the plan, then starts its containers from the plan, in place
+Opening it plans its declaration in a container, the repository's own layer
+over it, which prints the plan, then starts its containers from the plan, in place
 of those it ran before: one for every part holding nothing, and one for each
 part holding something that isn't the whole machine's, given only the secrets
 it holds. Each container's directory of sockets comes from `Carrying`, which is
@@ -1065,7 +1065,7 @@ class Projects(
         self.retiring = {**self.retiring, name: asyncio.ensure_future(retired())}
 
     async def planned(self, source: Source) -> Plan:
-        """Plan the project's declaration in a container, its layers over it (`layers`), and read the plan it prints.
+        """Plan the project's declaration in a container, the repository's own layer over it (`layers`), and read the plan it prints.
 
         Raise `RefusedError` where it doesn't plan, a layer that's there and
         doesn't load among it.
@@ -1113,24 +1113,22 @@ class Projects(
         return plan
 
     def layers(self, opening: Opening) -> list[Path]:
-        """Return the layers `opening`'s declaration is read with, each that's there, in order: the machine's, then the repository's own (`MachineLayout`).
+        """Return the layers `opening`'s declaration is planned with: the repository's own (`MachineLayout.local`), where it's there; never the machine's.
 
-        Each is the operator's own file, outside every room's mounts, so no
-        room writes what the project is planned with; it's mounted read-only
-        in the container planning it, at its own path, from wherever it
-        resolves to, as a layer kept with the operator's dotfiles is a link.
+        The repository's own is the operator's file for it alone, the other
+        repositories they relate to it among it, outside every room's mounts,
+        so no room writes what the project is planned with; it's mounted
+        read-only in the container planning it, at its own path, from
+        wherever it resolves to, as a layer kept with the operator's dotfiles
+        is a link. The machine's layer holds what's never lent to a container
+        (`lup.private`'s values), so what it sets, a profile among it, reaches
+        `lup` at the operator's terminal and not what a project runs.
         """
         machine = MachineLayout(
             configuration=self.module.configuration or Configured().xdg_config_home
         )
-        return [
-            each
-            for each in [
-                machine.layer,
-                machine.local(opening.repository, opening.declaration),
-            ]
-            if each.is_file()
-        ]
+        own = machine.local(opening.repository, opening.declaration)
+        return [own] if own.is_file() else []
 
     async def lent(
         self, opening: Opening, part: PartPlan, secrets: dict[str, str]

@@ -19,6 +19,6 @@ class Configured(Settings):
     """Where the machine finds the operator's configuration, from its own environment."""
 
     xdg_config_home: Path = Field(default_factory=lambda: Path.home() / ".config")
-    """The operator's configuration directory, where each project's layers are
-    (`lup.core.declaration.layout.MachineLayout`), which a project's plan is
-    read with."""
+    """The operator's configuration directory, where each repository's own
+    layer is (`lup.core.declaration.layout.MachineLayout`), which its project
+    is planned with."""

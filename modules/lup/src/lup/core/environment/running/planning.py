@@ -2,8 +2,9 @@
 
 The plan is each module with its one sentence, each part of each module with
 what it holds and the doors it serves, each with what it takes, the tools a
-session is told of, and the files loading the declaration imported, relative
-to the project's root (`lup/core/running/README.md`, *The plan*).
+session is told of, the directories the profile its sessions run on lends
+their rooms, and the files loading the declaration imported, relative to the
+project's root (`lup/core/running/README.md`, *The plan*).
 """
 
 import inspect
@@ -40,11 +41,10 @@ if TYPE_CHECKING:
 def planned(root: Path, declaration: Path, layers: list[Path]) -> Plan:
     """Load the declaration at `declaration`, relative to `root`, with each of `layers` over it in turn, resolve it, and return its plan.
 
-    The layers are the repository's outside its tree, as lup reads a
-    repository's anywhere (`lup.core.declaration.layout`): what the operator
-    sets for every repository or for this one alone, the profile its sessions
-    run on among it, changes what runs. Raise `ProjectError` where a file
-    doesn't load, or the project doesn't resolve.
+    The layers are the repository's outside its tree, as the machine mounts
+    them (`lup.machine.projects`): what the operator sets for this repository
+    alone, the profile its sessions run on among it, changes what runs. Raise
+    `ProjectError` where a file doesn't load, or the project doesn't resolve.
     """
     resolved = resolve(layered(root / declaration, layers))
     loaded = dict.fromkeys([str(declaration), *files(root)])

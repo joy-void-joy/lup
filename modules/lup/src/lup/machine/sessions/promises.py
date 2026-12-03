@@ -1325,22 +1325,14 @@ class SessionsPromises(Part):
             assert worktrees == []
 
     @lup.scenario
-    async def a_project_is_planned_with_the_operators_layers(self, by: Testing) -> None:
-        """A project is planned with the layers the operator keeps outside its tree, as lup reads a repository's anywhere: the machine's, then the repository's own, each that's there, mounted read-only at its own path in the container planning it and named in what it's asked, so what they set, a directory its sessions' profile lends among it, reaches what runs."""
+    async def a_project_is_planned_with_its_own_layer_alone(self, by: Testing) -> None:
+        """A project is planned with the repository's own layer, where the operator keeps one, mounted read-only at its own path in the container planning it and named in what it's asked, so what it sets, a directory its sessions' profile lends among it, reaches what runs; the machine's layer, which holds what's never lent to a container, is neither mounted there nor named, whether it's there or not."""
         machine_layer, own = by.any(bool), by.any(bool)
+        everyone = "lup/lup_project.local.py"
+        alone = f"lup/repositories/{REPOSITORY}/lup_project.local.py"
         files = {
-            **(
-                {"lup/lup_project.local.py": "project = None\n"}
-                if machine_layer
-                else {}
-            ),
-            **(
-                {
-                    f"lup/repositories/{REPOSITORY}/lup_project.local.py": "project = None\n"
-                }
-                if own
-                else {}
-            ),
+            **({everyone: "project = None\n"} if machine_layer else {}),
+            **({alone: "project = None\n"} if own else {}),
         }
         async with machined(by, layers=files) as machine:
             [planning] = [
@@ -1351,11 +1343,12 @@ class SessionsPromises(Part):
             ]
             configuration = machine.common.parent / "configuration"
         asked = json.loads(planning.given or b"{}")
-        expected = [configuration / each for each in files]
+        expected = [configuration / alone] if own else []
         assert [Path(each) for each in asked["layers"]] == expected
         for each in expected:
             [layer] = mounted(planning.arguments, each)
             assert "ro=true" in layer
+        assert mounted(planning.arguments, configuration / everyone) == []
 
     @lup.scenario
     async def a_subagents_call_to_lups_tools_is_stamped(self, by: Testing) -> None:
