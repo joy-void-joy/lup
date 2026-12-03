@@ -2,12 +2,12 @@
 
 A project runs the commit the operator approved last (`Approvals`), written
 out from git's objects (`Trees`), and nothing before their first approval.
-Opening it plans its declaration in a container, which prints the plan, then
-starts its containers from the plan, in place of those it ran before: one for
-every part holding nothing, and one for each part holding something that isn't
-the whole machine's, given only the secrets it holds. Each container's
-directory of sockets comes from `Carrying`, which is told where each part runs
-(`README.md` here, *Projects*).
+Opening it plans its declaration in a container, the operator's layers over
+it, which prints the plan, then starts its containers from the plan, in place
+of those it ran before: one for every part holding nothing, and one for each
+part holding something that isn't the whole machine's, given only the secrets
+it holds. Each container's directory of sockets comes from `Carrying`, which is
+told where each part runs (`README.md` here, *Projects*).
 
 A project's Python environment is made in its container, as rooms make theirs:
 the machine's own uv-managed interpreters mounted read-only, nothing fetched,
@@ -32,6 +32,7 @@ from tenacity import (
 
 import lup
 from lup.core.command_line.filled import Common, Declaration, Repository
+from lup.core.declaration.layout import MachineLayout
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
 from lup.core.doors.events import Stopping
@@ -58,8 +59,9 @@ from lup.machine.containers import (
 )
 from lup.machine.logins import Borrowing, Logins
 from lup.machine.secrets import Holding, Secrets
-from lup.machine.settings import Lending
+from lup.machine.settings import Configured, Lending
 from lup.machine.trees import Commit, Exporting, Trees
+lazy from lup.machine.module import Hosting
 
 PLANS = TypeAdapter[Plan](Plan)
 
@@ -267,6 +269,7 @@ class Projects(
 ):
     """The machine's part running each project: planning its declaration in a container, and starting the containers its plan says."""
 
+    module: Hosting
     places: Data
     """Each container's Python environment, uv cache and parts' data, a
     directory each, by the container's name."""
@@ -1062,17 +1065,23 @@ class Projects(
         self.retiring = {**self.retiring, name: asyncio.ensure_future(retired())}
 
     async def planned(self, source: Source) -> Plan:
-        """Plan the project's declaration in a container, and read the plan it prints.
+        """Plan the project's declaration in a container, its layers over it (`layers`), and read the plan it prints.
 
-        Raise `RefusedError` where it doesn't plan.
+        Raise `RefusedError` where it doesn't plan, a layer that's there and
+        doesn't load among it.
         """
         opening = source.opening
         await lup.saying(f"planning {opening.repository}'s declaration")
-        asked = Planning(root=source.root, declaration=opening.declaration)
+        layers = self.layers(opening)
+        asked = Planning(
+            root=source.root, declaration=opening.declaration, layers=layers
+        )
         name = f"lup-plan-{opening.repository}"
+        spec = self.spec(source, name, name, None)
+        layered = [Bind(source=each.resolve(), target=each) for each in layers]
         finished = await Containers.ran(
             Once(
-                spec=self.spec(source, name, name, None),
+                spec=spec.model_copy(update={"binds": [*spec.binds, *layered]}),
                 given=asked.model_dump_json(),
             )
         )
@@ -1102,6 +1111,26 @@ class Projects(
             )
             raise RefusedError(message)
         return plan
+
+    def layers(self, opening: Opening) -> list[Path]:
+        """Return the layers `opening`'s declaration is read with, each that's there, in order: the machine's, then the repository's own (`MachineLayout`).
+
+        Each is the operator's own file, outside every room's mounts, so no
+        room writes what the project is planned with; it's mounted read-only
+        in the container planning it, at its own path, from wherever it
+        resolves to, as a layer kept with the operator's dotfiles is a link.
+        """
+        machine = MachineLayout(
+            configuration=self.module.configuration or Configured().xdg_config_home
+        )
+        return [
+            each
+            for each in [
+                machine.layer,
+                machine.local(opening.repository, opening.declaration),
+            ]
+            if each.is_file()
+        ]
 
     async def lent(
         self, opening: Opening, part: PartPlan, secrets: dict[str, str]

@@ -131,7 +131,7 @@ class Core(Module):
     it, of the module named; none where the home repository's declaration names
     none, and the machine's dashboard shows the inbox's parties of the home
     repository (`lup.core.environment.shell.hosted`)."""
-    # lup: defer(issue=5, why="a session's start reads the profile it runs on and its account (`lup.core.declaration.profiles.chosen`), which lup's sessions bring")
+    # lup: defer(issue=5, why="a session's room is lent what `profile` lends (`Plan.lent`), but a session's start chooses no profile or account of its own (`lup.core.declaration.profiles.chosen`), which lup's sessions bring")
     profiles: Profiles = Profiles.of(Profile(name=DEFAULT))
     """The profiles the repository's sessions may run on: lup's `default`, and
     those its layers add (`lup.core.declaration.profiles`)."""

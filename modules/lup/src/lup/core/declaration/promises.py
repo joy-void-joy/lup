@@ -323,6 +323,50 @@ class Layered(Model):
         return next(iter(chosen), lup.Core().profile)
 
 
+LENDING = """
+from pathlib import Path
+
+from lup import Core, Lend, Lending, Modules, Profile, Profiles, Project
+
+project = Project(
+    modules=Modules().edit(
+        Core(
+            profiles=Profiles().edit(
+                Profile(name="{profile}", lent=Lending().add(Lend(path=Path("/lent"))))
+            )
+        )
+    )
+)
+"""
+"""A repository's own local layer lending `/lent` on the profile it names, as the
+operator relates another repository to theirs."""
+
+WORKING = """
+from pathlib import Path
+
+from lup import Core, Lend, Lending, Modules, Profile, Profiles, Project
+
+project = Project(
+    modules=Modules().edit(
+        Core(
+            profiles=Profiles().add(
+                Profile(name="work", lent=Lending.of(Lend(path=Path("/work"))))
+            )
+        )
+    )
+)
+"""
+"""A declaration adding the profile `work`, which lends `/work`, its sessions
+running on `default` still."""
+
+
+class Related(Model):
+    """Whether a repository's own local layer lends a directory, and on which of its profiles."""
+
+    lends: bool
+    on: Literal["default", "work"]
+
+
 class Accounted(Model):
     """A profile's accounts as a layer might give them: one for every runtime, and one in its place for a runtime it names."""
 
@@ -366,6 +410,15 @@ class ProfilesPromises(Part):
         assert on_it.account == (accounted.instead or accounted.account)
         given = chosen(held.profiles, accounted.runtime, profile="work", account="x")
         assert given.account == "x"
+
+    @lup.scenario
+    async def a_plan_names_what_its_sessions_profile_lends(self, by: Testing) -> None:
+        """A project's plan names the directories the profile its sessions run on lends their rooms, its layers applied: one the repository's own local layer lends on that profile is named, and one lent on another profile isn't."""
+        related = by.any(Related)
+        local = LENDING.format(profile=related.on) if related.lends else None
+        started = await by.started(Repository(declaration=WORKING, local=local))
+        lent = [str(each.path) for each in started.plan.lent]
+        assert lent == (["/lent"] if related.lends and related.on == "default" else [])
 
     @lup.scenario
     async def every_repository_has_the_default_profile(self, by: Testing) -> None:

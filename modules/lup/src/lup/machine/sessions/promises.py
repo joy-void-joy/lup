@@ -666,14 +666,23 @@ async def machined(
     real: RealGit | None = None,
     plan: JsonValue = PLAN,
     clone: bool = False,
+    layers: dict[str, str] | None = None,
 ) -> AsyncGenerator[Machined]:
-    """Start the machine's parts as the machine's own, the machine given `settings`, and open the project the operator approved a commit of, its plan `plan`, in a directory of the promise's own, removed once the parts have stopped: its repository `real` git's where it's given."""
+    """Start the machine's parts as the machine's own, the machine given `settings`, and open the project the operator approved a commit of, its plan `plan`, in a directory of the promise's own, removed once the parts have stopped: its repository `real` git's where it's given; the operator's configuration a directory of the promise's own too, holding `layers`, each file's text by its path there, never the operator's own."""
     with tempfile.TemporaryDirectory(prefix="lup-sessions-") as directory:
         place = await asyncio.to_thread(Path(directory).resolve)
         common = await asyncio.to_thread(placed, place, real, clone=clone)
+        configuration = place / "configuration"
+        for path, text in (layers or {}).items():
+            await asyncio.to_thread(written, configuration / path, text)
         podman, holder = Podman(plan=plan), Holder()
         started = await machine_started(
-            by, list(settings), place / "kept", podman, holder, real
+            by,
+            [*settings, f"configuration=Path({str(configuration)!r})"],
+            place / "kept",
+            podman,
+            holder,
+            real,
         )
         approved = await started.run(
             "machine",
@@ -692,6 +701,12 @@ async def machined(
             await started.stopped()
 
 
+def written(path: Path, text: str) -> None:
+    """Write `text` to the file at `path`, the directories holding it made first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
 def mounts(command: list[str]) -> list[list[str]]:
     """Return each mount among podman's arguments `command`, as its fields."""
     return [
@@ -704,6 +719,16 @@ def mounts(command: list[str]) -> list[list[str]]:
 def mounted(command: list[str], destination: Path) -> list[list[str]]:
     """Return each mount among podman's arguments `command` landing at `destination`, as its fields."""
     return [each for each in mounts(command) if f"destination={destination}" in each]
+
+
+def destination_of(mount: list[str]) -> Path:
+    """Return where in the container a mount's fields say it lands."""
+    [destination] = [
+        each.removeprefix("destination=")
+        for each in mount
+        if each.startswith("destination=")
+    ]
+    return Path(destination)
 
 
 def source_of(mount: list[str]) -> Path:
@@ -816,6 +841,49 @@ class Planted(Model):
             (worktree / "config" / "bot.toml").write_text("token = 'secret'\n")
             planted[worktree / "config" / "bot.toml"] = self.declared
         return planted
+
+
+type Kept = Literal["plain", "bare", "clone"]
+"""What a directory lent to a room is: a directory of files, a bare repository
+with a worktree under it, as lup's own are kept, or a clone."""
+
+
+class Lent(Model):
+    """A directory a project's profile lends its sessions' rooms, as a promise makes it: what it is, and whether the room may write it."""
+
+    kept: Kept
+    writable: bool
+
+    def plan(self, path: Path) -> JsonValue:
+        """Return the project's plan, lending the directory at `path` as its profile says."""
+        lent: JsonValue = [{"path": str(path), "writable": self.writable}]
+        return {"format": 1, "parts": [], "tools": [], "files": [], "lent": lent}
+
+    def made(self, path: Path) -> dict[Path, bool]:
+        """Make the directory at `path`: a note, a `.env.local` never committed, and, in a repository, a `.env` as committed, in its worktree; return each file made, whether the room should hide it."""
+        match self.kept:
+            case "plain":
+                root = path
+                root.mkdir()
+            case "bare":
+                GIT.made(path, bare=True)
+                root = path / "tree" / "main"
+                GIT.git("worktree", "add", "--quiet", "--orphan", str(root), cwd=path)
+            case "clone":
+                root = GIT.made(path)
+        files: dict[Path, bool] = {}
+        if self.kept != "plain":
+            GIT.committed(root, {".env": "TOKEN=\n"})
+            files[root / ".env"] = False
+        (root / "notes.md").write_text("what was measured\n")
+        (root / ".env.local").write_text("TOKEN=secret\n")
+        return {**files, root / "notes.md": False, root / ".env.local": True}
+
+
+class Unlendable(Model):
+    """What a profile lends that no room can be lent: a path that isn't there, a file, a path neither absolute nor from the operator's home, one inside the room's own repository, one holding it, and one holding what lup mounts in the room of its own, where rooms keep their history."""
+
+    lends: Literal["missing", "file", "relative", "inside", "holding", "kept"]
 
 
 class Said(Model):
@@ -1180,6 +1248,114 @@ class SessionsPromises(Part):
         for path, hidden in expected.items():
             assert covered(session, path) == hidden, path
             assert (path in said) == (hidden and path.name != ".venv"), path
+
+    @lup.scenario
+    async def a_room_is_lent_what_its_profile_lends(self, by: Testing) -> None:
+        """A session's room is lent each directory the profile its session runs on lends, at its own path, read-only unless the profile says the room may write it, so nothing in it can be written: a directory of files, a bare repository with its worktrees, or a clone. Each file in it with a secret's name is hidden as in the room's own repository, unless its repository's git objects hold its exact content, and the session's start names it; the rest stays in view. A writable repository's git `config` and `hooks/` stay read-only, as the room's own repository's do."""
+        lent = by.any(Lent)
+        with tempfile.TemporaryDirectory(prefix="lup-lent-") as directory:
+            path = await asyncio.to_thread(Path(directory).resolve) / "lent"
+            made = await asyncio.to_thread(lent.made, path)
+            async with machined(by, real=GIT, plan=lent.plan(path)) as machine:
+                name = by.any(Named).name
+                started = await machine.session(name)
+                assert isinstance(started, Accepted), started
+                command = machine.room(await machine.known(name))
+        [mount] = mounted(command, path)
+        assert source_of(mount) == path
+        assert ("ro=true" in mount) != lent.writable
+        inside = [
+            each
+            for each in mounts(command)
+            if destination_of(each).is_relative_to(path)
+        ]
+        assert lent.writable or all("ro=true" in each for each in inside)
+        said = [
+            each.path for each in Begun.model_validate_json(started.answer()).hidden
+        ]
+        for each, hidden in made.items():
+            assert covered(command, each) == hidden, each
+            assert (each in said) == hidden, each
+        if lent.writable and lent.kept != "plain":
+            common = path if lent.kept == "bare" else path / ".git"
+            for each in [common / "config", common / "hooks"]:
+                [held] = mounted(command, each)
+                assert "ro=true" in held
+
+    @lup.scenario
+    async def a_room_lent_what_it_cant_mount_is_refused(self, by: Testing) -> None:
+        """A session whose profile lends what no room can be lent is refused, and its room never starts: where the lend is mistaken (a path that isn't there, a file, a path neither absolute nor from the operator's home, one inside the room's own repository or holding it), before its worktree is made, naming the lend as the profile writes it; where it would sit over or under what lup mounts in the room of its own, as the room starts."""
+        unlendable = by.any(Unlendable).lends
+        with tempfile.TemporaryDirectory(prefix="lup-lent-") as directory:
+            scratch = await asyncio.to_thread(Path(directory).resolve)
+            await asyncio.to_thread((scratch / "file").write_text, "a file\n")
+            async with machined(by) as machine:
+                lends = {
+                    "missing": scratch / "gone",
+                    "file": scratch / "file",
+                    "relative": Path("notes"),
+                    "inside": machine.common / "tree",
+                    "holding": machine.common.parent,
+                    "kept": machine.common.parent / "kept",
+                }[unlendable]
+                if unlendable == "kept":
+                    await asyncio.to_thread(lends.mkdir, exist_ok=True)
+                machine.podman.plan = Lent(kept="plain", writable=False).plan(lends)
+                reopened = await machine.started.serve(
+                    "opened",
+                    {"repository": REPOSITORY, "common": str(machine.common)},
+                    Machine(),
+                )
+                assert isinstance(reopened, Accepted), reopened
+                name = by.any(Named).name
+                started = await machine.session(name, made=True)
+                runs = machine.started.ran("podman")
+        rooms = [
+            each
+            for each in runs
+            if "--detach" in each and f"--name=lup-{REPOSITORY}-" in "".join(each)
+        ]
+        worktrees = [
+            each for each in runs if f"--name=lup-{REPOSITORY}-worktree-{name}" in each
+        ]
+        assert isinstance(started, Refused), started
+        assert rooms == []
+        if unlendable != "kept":
+            assert str(lends) in started.rejection.about
+            assert worktrees == []
+
+    @lup.scenario
+    async def a_project_is_planned_with_the_operators_layers(self, by: Testing) -> None:
+        """A project is planned with the layers the operator keeps outside its tree, as lup reads a repository's anywhere: the machine's, then the repository's own, each that's there, mounted read-only at its own path in the container planning it and named in what it's asked, so what they set, a directory its sessions' profile lends among it, reaches what runs."""
+        machine_layer, own = by.any(bool), by.any(bool)
+        files = {
+            **(
+                {"lup/lup_project.local.py": "project = None\n"}
+                if machine_layer
+                else {}
+            ),
+            **(
+                {
+                    f"lup/repositories/{REPOSITORY}/lup_project.local.py": "project = None\n"
+                }
+                if own
+                else {}
+            ),
+        }
+        async with machined(by, layers=files) as machine:
+            [planning] = [
+                each
+                for each in machine.started.heard.runs
+                if each.program == "podman"
+                and f"--name=lup-plan-{REPOSITORY}" in each.arguments
+            ]
+            configuration = machine.common.parent / "configuration"
+        asked = json.loads(planning.given or b"{}")
+        expected = [configuration / each for each in files]
+        assert [Path(each) for each in asked["layers"]] == expected
+        for each in expected:
+            [layer] = mounted(planning.arguments, each)
+            assert "ro=true" in layer
 
     @lup.scenario
     async def a_subagents_call_to_lups_tools_is_stamped(self, by: Testing) -> None:

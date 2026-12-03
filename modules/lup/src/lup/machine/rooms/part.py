@@ -3,13 +3,16 @@
 A room is the standard machine and the packages the project's modules declare
 (`Packages`), built once per definition; the repository it works in, read-write,
 its git `config` and `hooks/` read-only, the files that hold its secrets and
-each worktree's environment hidden (`hiding.py`); the session's own files lup writes,
-read-only, and its runtime's own directory and home, on disk; the history its
-project's rooms share and its account's login, kept where the second lup keeps
-them; the newest CLI of every runtime lup holds sessions on, so a session on
-one can run the other; the machine's own lup, read-only, which the room's
-first program, hooks and tool server run from; and the room's directory of
-sockets, the machine's and its holder's (`README.md` here).
+each worktree's environment hidden (`hiding.py`); each directory the profile
+its session runs on lends, at its own path, read-only unless the profile says,
+what holds a secret in it hidden as in the repository (`lending.py`); the
+session's own files lup writes, read-only, and its runtime's own directory and
+home, on disk; the history its project's rooms share and its account's login,
+kept where the second lup keeps them; the newest CLI of every runtime lup holds
+sessions on, so a session on one can run the other; the machine's own lup,
+read-only, which the room's first program, hooks and tool server run from; and
+the room's directory of sockets, the machine's and its holder's (`README.md`
+here).
 """
 
 import asyncio
@@ -24,7 +27,7 @@ from pydantic import Field
 
 import lup
 from lup.core.command_line.filled import Repository
-from lup.core.declaration.profiles import DirectoryName
+from lup.core.declaration.profiles import DirectoryName, Lend
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.parts import Data, Finished, Part, Program
@@ -51,6 +54,7 @@ from lup.machine.rooms.environments import environment
 from lup.machine.rooms.environments import launcher as placing
 from lup.machine.rooms.hiding import Found, Search, hidden
 from lup.machine.rooms.layout import InRoom, Kept, digest
+from lup.machine.rooms.lending import Loan, apart, loaned
 from lup.machine.trees import Commit
 from lup.remote.rooms import configured, launcher
 
@@ -91,6 +95,9 @@ class RoomFor(Model):
     machine and mounted read-only at its own path: the commit the project
     runs, for a session on its project side. None runs them from the
     worktree's own code, as on the dev side."""
+    lent: list[Lend] = []
+    """The directories the profile its session runs on lends it, each mounted
+    at its path, read-only unless it says (`lending.py`)."""
     held: bool = True
     """Whether lup holds it over its input and output; a terminal's otherwise."""
 
@@ -170,7 +177,7 @@ type Why = Literal[
 
 
 class Hidden(Model):
-    """A file or directory hidden from a session's room as it started, reading as empty there, and why."""
+    """A file or directory hidden from a session's room as it started, of its repository or of a directory it's lent, reading as empty there, and why."""
 
     path: Path
     why: Why
@@ -195,14 +202,15 @@ class Hidden(Model):
 
 
 class Roomed(Model):
-    """A session's room as it started: its container, its directory of sockets on the machine, and what it hides of the repository."""
+    """A session's room as it started: its container, its directory of sockets on the machine, and what it hides of the repository and of what it's lent."""
 
     container: str
     sockets: Path
     """Its directory of sockets on the machine, mounted at `/run/lup` in it."""
     hidden: list[Hidden] = []
     """The files with a secret's name and the directories lup couldn't look in
-    that it hides, each worktree's environment left out."""
+    that it hides, of the repository and of each directory it's lent, each
+    worktree's environment left out."""
 
 
 class Base(Model):
@@ -365,11 +373,13 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers, Projec
     async def readied(self, room: RoomFor, by: Machine) -> Roomed:
         """Start a session's room, its runtime held over the room's socket or run in a terminal, and say where it is.
 
-        Raise `RefusedError` where its runtime isn't one lup holds, or its CLI
-        can't be fetched and none was before.
+        Raise `RefusedError` where its runtime isn't one lup holds, its CLI
+        can't be fetched and none was before, or a directory it's lent can't
+        be mounted (`lending.py`).
         """
         del by
         runtime = self.runtime(room.runtime)
+        loans = [loaned(each, Path.home()) for each in room.lent]
         image = Image(
             base=self.base.image,
             definition=self.base.definition(room.packages),
@@ -491,14 +501,32 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers, Projec
             Bind(source=history, read_only=False),
             *([] if room.code is None else [Bind(source=room.code)]),
         ]
+        for each in loans:
+            apart(each, binds)
+        lent = [await self.lent(each, room.secret_files) for each in loans]
         started = spec.model_copy(
             update={
                 "command": command if room.held else prepared.command,
-                "binds": binds,
+                "binds": [*binds, *(bind for each in loans for bind in each.binds())],
+                "hidden": [
+                    *spec.hidden,
+                    *(
+                        path
+                        for each in lent
+                        for path in [*each.files, *each.unlisted, *each.environments]
+                    ),
+                ],
             }
         )
         await Containers.started(started)
-        return Roomed(container=container, sockets=sockets, hidden=Hidden.found(found))
+        return Roomed(
+            container=container,
+            sockets=sockets,
+            hidden=[
+                *Hidden.found(found),
+                *(hid for each in lent for hid in Hidden.found(each)),
+            ],
+        )
 
     @lup.service
     async def worktree(self, making: WorktreeFor, by: Machine) -> Worktree:
@@ -872,6 +900,13 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers, Projec
             hidden=hiding,
             env={**told, **own},
         )
+
+    async def lent(self, loan: Loan, secret_files: list[SecretFile]) -> Found:
+        """Return what a room hides of a directory it's lent, as it hides what's in its repository (`hiding.py`): its files named as `secret_files` name them, checked against its own store where it's a repository, every one hidden where it isn't."""
+        store = (
+            None if loan.common is None else Git.pinned(loan.common, through=self.git)
+        )
+        return await hidden(Search(secret_files=secret_files), loan.path, store)
 
     async def interpreters(self) -> Path:
         """Return where the machine's uv keeps its Python interpreters, which the machine's lup and every room's environment run on, mounted read-only at their own path.

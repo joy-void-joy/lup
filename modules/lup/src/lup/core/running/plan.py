@@ -15,6 +15,7 @@ from typing import Annotated, Literal, get_args
 from pydantic import Field, StringConstraints
 
 from lup.core.declaration.grammar import listed
+from lup.core.declaration.profiles import Lend
 from lup.core.doors.parts import Holds
 from lup.core.doors.tool import ToolSpec
 from lup.core.running.caches import Cache
@@ -186,6 +187,10 @@ class Plan(Model):
     document: Viewing | None = None
     """The view its dashboard's document is (`Core.document`); none for the
     inbox's parties of its repository."""
+    lent: list[Lend] = []
+    """The directories the profile its sessions run on lends each of their
+    rooms (`Core.profile`, `Profile.lent`), its layers applied: none in a plan
+    made before plans said them."""
 
     def together(self) -> list[PartPlan]:
         """Return the parts the project's own container runs: those holding nothing but being the project's own, from approved code, never those run in each session's own room."""

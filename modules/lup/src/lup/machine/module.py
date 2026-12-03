@@ -146,3 +146,8 @@ class Hosting(Module):
     """Where rooms keep what they share across sessions, each project's
     history and each account's logins: lup's data (`~/.local/share/lup`),
     shared with the second lup, where none is set."""
+    configuration: Path | None = None
+    """The operator's configuration directory, where each project's layers
+    are read from as it's planned (`lup.core.declaration.layout.MachineLayout`):
+    `$XDG_CONFIG_HOME` as the machine's environment names it, else
+    `~/.config`, where none is set."""
