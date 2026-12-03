@@ -25,6 +25,7 @@ import { colours } from "./palette";
 import { beside, cursorFolds, type Beside } from "./margin";
 import { Dashboard, Laid, tabsOf, type Tab } from "./layout";
 import { Shell, type ShellState, type Tabbing } from "./shell";
+import { holding } from "./stack";
 import { ticked } from "./ticking";
 
 bindVim([...vimBindings, ...verbBindings(looks.verbs.map((each) => each.kind))]);
@@ -567,6 +568,17 @@ scenario("A span that ticks says, when it's drawn, the time since its moment in 
     const [size, unit] = ([[86400, "d"], [3600, "h"], [60, "m"], [1, "s"]] as const).find(([each]) => seconds >= each) ?? [1, "s"];
     const said = ticked({ since: new Date(since).toISOString(), before: "waiting ", after: "", first }, since + seconds * 1000);
     expect(said).toBe(seconds < 60 && first !== null ? first : `waiting ${Math.floor(seconds / size)}${unit}`);
+});
+
+scenario("The stack pins, over any line, each fold around it whose summary is on a line before it, outermost first, and no other", (by) => {
+    const laid = section("root", root, { blocks: by.any(blocks(3, kinds)), summary: [], offers: [] });
+    const text = textOf(laid);
+    const position = by.any(fc.integer({ min: 0, max: text.length }));
+    const around = every(laid).filter((node) => {
+        const start = offsetOf(node);
+        return foldKind(node) !== null && start + (node.head[0]?.length ?? 0) < position && position <= start + node.size;
+    });
+    expect(holding(laid, position).map((node) => node.key)).toEqual(around.sort((one, other) => offsetOf(one) - offsetOf(other) || other.size - one.size).map((node) => node.key));
 });
 
 test("Every modal the page draws is the window: no module but its own draws a panel, a dialog or an overlay", () => {

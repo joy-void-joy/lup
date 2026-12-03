@@ -6,6 +6,7 @@ import { defineClipboard } from "./shell/clipboard";
 import { bindVim, verbBindings, vimBindings } from "./shell/keymap";
 import { margin, placeholder } from "./shell/margin";
 import { painted } from "./shell/palette";
+import { stack } from "./shell/stack";
 import type { Opened } from "./generated/read";
 import { closed, remembered, Server } from "./server";
 import "./theme.css";
@@ -34,7 +35,7 @@ const server: Server = new Server(
         // The dashboard's tabs, one for each layout of each project it serves, the address saying which shows. A
         // project other than the home repository's is read through a socket of its own, opened as its first tab
         // shows, which says its kinds, its layouts and its document; each socket a project's alone.
-        const drawing = (tabs: Tabbing) => ({ extensions: [look, margin(), placeholder], outlining: [look, overview], tabs });
+        const drawing = (tabs: Tabbing) => ({ extensions: [look, margin(), placeholder, stack()], outlining: [look, overview], tabs });
         const projects = new Map<string, Promise<{ readonly server: Server; readonly opened: Opened }>>();
         const project = (repository: string) => {
             let found = projects.get(repository);
