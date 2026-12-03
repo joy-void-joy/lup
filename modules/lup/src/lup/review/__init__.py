@@ -32,6 +32,11 @@ the summary of its package's docstring and of its own. A flag points the
 operator's eye and asks nothing on its own, since every landing is reviewed
 whole; it's read from the change since their mark, so what they've marked is
 never flagged again.
+
+**A landing's review reads the same marks** (`Following.landing_files`):
+landing, which requires the review, lays out each file its tip changes as the
+review does, from the operator's mark where there's one, a file standing as
+marked settled, so they read at landing only what they haven't marked.
 """
 
 from lup.core.doors.parties import Agent
@@ -52,4 +57,13 @@ class Marking(Model):
     blob: str | None = None
 
 
-__all__ = ["Marking", "WritesOf"]
+class LandingFiles(Model):
+    """A landing's files to show: its repository, as lup names it, its branch, and the trees it's read against and lands, by their ids."""
+
+    repository: str
+    branch: str
+    before: str
+    after: str
+
+
+__all__ = ["LandingFiles", "Marking", "WritesOf"]

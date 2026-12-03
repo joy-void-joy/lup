@@ -21,6 +21,7 @@ from lup import (
     FileBytes,
     FileText,
     Line,
+    Machine,
     Modules,
     Operator,
     Part,
@@ -28,7 +29,7 @@ from lup import (
     SessionStarted,
 )
 from lup.core.testing import Accepted, RealGit, Started, Testing
-from lup.review import Marking, WritesOf
+from lup.review import LandingFiles, Marking, WritesOf
 
 GIT = RealGit()
 
@@ -385,3 +386,52 @@ class ReviewPromises(Part):
             file = (await changes(started, agent)).of("story/voices.py")
         package = file.says.index("Reading a story aloud.")
         assert file.says.index("The voices it is read in.") == package + 1
+
+    @lup.scenario
+    async def a_landing_shows_only_what_isnt_marked_at_the_version_it_lands(
+        self, by: Testing
+    ) -> None:
+        """A landing's files are shown as the review shows them: one marked at the version it lands is settled, one written since its mark is read from the version marked, and one never marked from what the landing is read against."""
+        agent = Agent.of("session")
+        with worktree() as root:
+            onto = GIT.git("rev-parse", "HEAD^{tree}", cwd=root)
+            GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
+            started = await reviewing(by, root)
+            session = Session(agent=agent, root=root)
+            await session.begun(started)
+            await session.called(
+                started, "wrote", {"settled.py": "a = 1\n", "moved.py": "b = 1\n"}
+            )
+            review = await changes(started, agent)
+            await started.run(
+                "review",
+                "reviewed",
+                [
+                    Marking(branch="work", path=path, blob=review.of(path).version)
+                    for path in ["settled.py", "moved.py"]
+                ],
+                Operator(),
+            )
+            await session.called(
+                started, "rewrote", {"moved.py": "b = 2\n", "main.py": "x = 1\n"}
+            )
+            tip = GIT.committed(root, {})
+            landing = LandingFiles(
+                repository="harness",
+                branch="work",
+                before=onto,
+                after=GIT.git("rev-parse", f"{tip}^{{tree}}", cwd=root),
+            )
+            answered = await started.serve("landing_files", landing, Machine())
+        assert isinstance(answered, Accepted), answered
+        shown = Changes(
+            files=[
+                each
+                for each in Blocks.model_validate_json(answered.answer()).blocks
+                if isinstance(each, Diff)
+            ],
+            settled=[],
+        )
+        assert sorted(shown.paths()) == ["main.py", "moved.py"]
+        assert text(shown.of("moved.py").before) == "b = 1\n"
+        assert text(shown.of("main.py").before) == "x = 0\n"

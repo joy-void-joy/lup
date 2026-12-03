@@ -33,9 +33,6 @@ from lup.core.doors.parts import Data, Part, Program
 from lup.core.programs.git import Entry, Git, Store
 from lup.core.shell.blocks import (
     Blocks,
-    Diff,
-    FileBytes,
-    FileText,
     Fold,
     Line,
     Markdown,
@@ -66,6 +63,8 @@ from lup.remote.remotes import (
     Update,
     Updates,
 )
+from lup.review import LandingFiles
+from lup.review.following import Following
 lazy from lup.landing.module import Landing
 
 LUP = "lup <lup@localhost>"
@@ -475,7 +474,7 @@ class Landings(
     Part,
     machine=True,
     shared=True,
-    calls=[Approvals, Inboxes, Projects, Remotes, Rooms],
+    calls=[Approvals, Following, Inboxes, Projects, Remotes, Rooms],
 ):
     """The machine's part keeping each project's landings and what's on trial, computing what it runs, and accepting a branch onto its integration branch."""
 
@@ -1560,9 +1559,12 @@ class Landings(
         """Show a landing's change, and how the gate went on its tip.
 
         What a step that tells said, then each file its tip changes since the
-        integration branch's commit it holds, read from each object's own bytes;
-        where it landed again on top of the tip you said yes to, only what's new
-        since, against git's own merge of that tip, a resolution among it.
+        integration branch's commit it holds, as the review shows it
+        (`lup docs review`): from the version you marked reviewed on its branch
+        where you did, a file standing as you marked it settled, folded under
+        one line, so you read at landing only what you haven't marked; where it
+        landed again on top of the tip you said yes to, only what's new since,
+        against git's own merge of that tip, a resolution among it.
         """
         del by
         trial = self.kept(naming.repository)
@@ -1573,27 +1575,18 @@ class Landings(
             GateLayout(common=opening.common),
             keyed(await git.tree(landed.tip), opening.repository, opening.declaration),
         )
-        base = (
-            await git.held(landed.onto)
-            if landed.against is None
-            else await git.files(landed.against)
+        landing = LandingFiles(
+            repository=naming.repository,
+            branch=landed.branch,
+            before=(
+                await git.tree(landed.onto)
+                if landed.against is None
+                else landed.against
+            ),
+            after=await git.tree(landed.tip),
         )
-        before = {str(each.path): each for each in base}
-        after = {str(each.path): each for each in await git.held(landed.tip)}
-        changed = sorted(
-            path
-            for path in before.keys() | after.keys()
-            if before.get(path) != after.get(path)
-        )
-
-        async def side(entry: Entry | None) -> FileText | FileBytes | None:
-            if entry is None or entry.kind != "blob":
-                return None
-            [content] = await git.verified("blob", [entry.object])
-            try:
-                return FileText(text=content.decode())
-            except UnicodeDecodeError:
-                return FileBytes(size=len(content))
+        with lup.within(naming.repository):
+            files = await Following.landing_files(landing)
 
         since = (
             []
@@ -1612,15 +1605,7 @@ class Landings(
             *gate_lines(run),
             *deferral_lines(landed.deferrals),
             *since,
-            *[
-                Diff(
-                    id=path,
-                    path=path,
-                    before=await side(before.get(path)),
-                    after=await side(after.get(path)),
-                )
-                for path in changed
-            ],
+            *files.blocks,
         )
 
 
