@@ -50,8 +50,9 @@ NODES = Table(
     Column("number", Integer, primary_key=True),
     Column("version", Integer, nullable=False),
     Column("kind", String, nullable=False),
+    Column("name", String),
 )
-"""Each node's latest version, by its number."""
+"""Each node's latest version, by its number, and a thread's name."""
 
 VERSIONS = Table(
     "versions",
@@ -66,10 +67,12 @@ EDGES = Table(
     TABLES,
     Column("drawn", Integer, primary_key=True),
     Column("kind", String, nullable=False),
+    Column("source", Integer),
     Column("target", Integer, nullable=False),
     Column("record", Text, nullable=False),
 )
-"""Each edge, in the order drawn, its record whole as JSON."""
+"""Each edge, in the order drawn, from the node it's drawn from where it's
+drawn from one, its record whole as JSON."""
 
 
 class Party(Model):
@@ -135,6 +138,13 @@ class Reason(Model):
     title: str | None = None
     why: str | None = None
     to: Party | None = None
+    summary: str = ""
+    """What the judge's item holds beyond its line: a flagged write's
+    findings, a held change's, an approval's diff in short."""
+    name: str | None = None
+    """The name of a subagent whose end it tells."""
+    said: str = ""
+    """A subagent's last words, told as they ended."""
 
 
 class Item(Model):

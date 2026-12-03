@@ -11,7 +11,9 @@ machine:
   runtime has deleted the original;
 - **the second lup's copies and its ledger,** read and never written: the
   sessions from before the rooms kept theirs, and the operator's words through
-  it;
+  it; its items, its threads and a conversation's exchange read whole too
+  (`lup transcripts ledger-item`, `ledger-thread`, `ledger-exchange`), by its
+  own numbers, never this lup's inbox's (`items.py`);
 - **this lup's inbox,** the operator's words through lup, each with what it's
   on.
 
@@ -33,6 +35,7 @@ Its decisions:
 The module itself is `lup.Transcripts`; what its views take is offered here.
 """
 
-from lup.transcripts.index import Listing, Searching, Showing
+from lup.transcripts.index import Exchanging, Listing, Searching, Showing
+from lup.transcripts.items import Numbered, Threading
 
-__all__ = ["Listing", "Searching", "Showing"]
+__all__ = ["Exchanging", "Listing", "Numbered", "Searching", "Showing", "Threading"]

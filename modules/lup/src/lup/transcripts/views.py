@@ -1,4 +1,4 @@
-"""What transcripts shows, as the shell's blocks: the conversations kept, a conversation's steps, and what a search found.
+"""What transcripts shows, as the shell's blocks: the conversations kept, a conversation's steps, what a search found, and the second lup's items, threads and exchanges, read whole.
 
 Each view is a method of the part holding the index; what it lays out is made
 here, from what the index answered, the view a block opens handed in. A block
@@ -17,6 +17,7 @@ from lup.core.shell.kinds import FoldKind
 from lup.core.types import Model
 from lup.transcripts.index import (
     Conversation,
+    Exchanged,
     Hit,
     Listed,
     Searched,
@@ -24,6 +25,8 @@ from lup.transcripts.index import (
     Shown,
     Stepping,
 )
+from lup.transcripts.items import Numbered, Stood, Thread, Threaded, Threading, Whole
+from lup.transcripts.ledger import Item, Party
 
 FOLDS = [
     FoldKind(
@@ -43,15 +46,27 @@ FOLDS = [
         outlined=True,
     ),
     FoldKind(name="calls", letter="k", called="calls", level=3),
+    FoldKind(
+        name="ledger-item",
+        letter="m",
+        called="item of the second lup's",
+        level=2,
+        starts_open=True,
+        colour="info",
+        outlined=True,
+    ),
 ]
 """The fold kinds transcripts' views name: a search's hit, open, a conversation
-listed, read as it opens, and a run of calls, closed."""
+listed, read as it opens, a run of calls, closed, and an item of the second
+lup's, open."""
 
 
 class Opens(Model, arbitrary_types_allowed=True):
-    """The views a block opens: a conversation's steps."""
+    """The views a block opens: a conversation's steps, and an item or a thread of the second lup's whole."""
 
     show: Method
+    item: Method
+    thread: Method
 
 
 def heard(by: str | None) -> str:
@@ -298,9 +313,9 @@ def named_step(step: Stepping) -> str:
     )
 
 
-def answered_blocks(step: Stepping) -> list[Block]:
-    """Return the operator's words under what they answered: the agent's last words before them, or the passage of the item they're on."""
-    name = named_step(step)
+def answered_blocks(step: Stepping, named: str | None = None) -> list[Block]:
+    """Return the operator's words under what they answered: the agent's last words before them, or the passage of the item they're on; their blocks named `named` where it's given, as where one item holds several of their words, else by the step (`named_step`)."""
+    name = named or named_step(step)
     answering = f"on @{step.on}:" if step.on is not None else "the agent:"
     answered = (
         [
@@ -380,3 +395,386 @@ def run_blocks(run: list[Stepping]) -> list[Block]:
             ],
         )
     ]
+
+
+def ledger_item_blocks(
+    whole: Whole, said: list[Stepping], titles: dict[str, str], opens: Opens
+) -> Blocks:
+    """Return an item of the second lup's whole: who sent it to whom, when, the thread it's in and where it stands, its words, then the operator's words on it, each under the passage they quote."""
+    return Blocks.of(item_fold(whole, said, titles, opens))
+
+
+def ledger_thread_blocks(
+    threaded: Threaded,
+    said: dict[int, list[Stepping]],
+    titles: dict[str, str],
+    opens: Opens,
+) -> Blocks:
+    """Return a thread of the second lup's whole: its title, who holds it, the thread it's under and where it stands, its body, the threads under it, then its items, each whole, the operator's words on each under it."""
+    thread = threaded.thread
+    holder = f", held by {party_named(thread.holder, titles)}" if thread.holder else ""
+    stood = threaded.stood
+    standing = (
+        "open"
+        if stood is None or stood.standing == "reopened"
+        else stood_said(stood, titles)
+    )
+    heading = Line(
+        id=f"thread-{thread.number}",
+        spans=[
+            Span(text=f"@{thread.name or thread.number}", tone="strong"),
+            Span(text=f" (@{thread.number}) {thread.title}{holder}: {standing}"),
+        ],
+    )
+    parent = (
+        [
+            Line(
+                id=f"thread-{thread.number}-parent",
+                spans=[
+                    Span(text="under ", tone="muted"),
+                    thread_span(threaded.parent, opens),
+                ],
+            )
+        ]
+        if threaded.parent is not None
+        else []
+    )
+    body = (
+        [
+            Line(
+                id=f"thread-{thread.number}-body-by",
+                spans=[
+                    Span(
+                        text=f"its body, by {party_named(threaded.body.by, titles)}, "
+                        f"{when(threaded.body.at.isoformat())}:",
+                        tone="muted",
+                    )
+                ],
+            ),
+            Markdown(id=f"thread-{thread.number}-body", text=threaded.body.text),
+        ]
+        if threaded.body is not None
+        else []
+    )
+    under = (
+        [
+            Line(
+                id=f"thread-{thread.number}-under",
+                spans=[Span(text="under it:", tone="muted")],
+            ),
+            *(
+                Line(
+                    id=f"thread-{each.number}-listed",
+                    spans=[
+                        Span(text="- "),
+                        thread_span(each, opens),
+                        Span(text=f" {each.title}", tone="muted"),
+                    ],
+                )
+                for each in threaded.under
+            ),
+        ]
+        if threaded.under
+        else []
+    )
+    earlier = (
+        [
+            Line(
+                id=f"thread-{thread.number}-earlier",
+                spans=[
+                    Span(
+                        text=f"{threaded.earlier} earlier items in it: a larger "
+                        "`--limit` reads them.",
+                        tone="muted",
+                    )
+                ],
+            )
+        ]
+        if threaded.earlier
+        else []
+    )
+    items = [
+        item_fold(each, said.get(each.item.number, []), titles, opens, within=thread)
+        for each in threaded.items
+    ]
+    nothing = (
+        []
+        if items
+        else [Line(id="nothing", spans=[Span(text="No item in it.", tone="muted")])]
+    )
+    return Blocks.of(heading, *parent, *body, *under, *earlier, *items, *nothing)
+
+
+def exchange_blocks(exchanged: Exchanged) -> Blocks:
+    """Return a conversation's exchange through the second lup, oldest first: who it is, then each item they sent and each word the operator told them, whole, the operator's under the passage they're on."""
+    subagent = f" subagent {exchanged.subagent}" if exchanged.subagent else ""
+    named = f"`{exchanged.title}` " if exchanged.title else ""
+    heading = Line(
+        id="exchange",
+        spans=[
+            Span(
+                text=f"The exchange of {named}({exchanged.runtime or ''} session "
+                f"{exchanged.session}{subagent}) through the second lup, oldest first.",
+                tone="strong",
+            )
+        ],
+    )
+    earlier = (
+        [
+            Line(
+                id="earlier",
+                spans=[
+                    Span(
+                        text=f"{exchanged.earlier} earlier: a larger `--limit` reads "
+                        "them, or `--since` and `--until` narrow it.",
+                        tone="muted",
+                    )
+                ],
+            )
+        ]
+        if exchanged.earlier
+        else []
+    )
+    said = [
+        block
+        for place, each in enumerate(exchanged.said)
+        for block in words_blocks(each, f"said-{place}")
+    ]
+    nothing = (
+        []
+        if said
+        else [Line(id="nothing", spans=[Span(text="Nothing said.", tone="muted")])]
+    )
+    return Blocks.of(heading, *earlier, *said, *nothing)
+
+
+def item_fold(
+    whole: Whole,
+    said: list[Stepping],
+    titles: dict[str, str],
+    opens: Opens,
+    *,
+    within: Thread | None = None,
+) -> Fold:
+    """Return an item of the second lup's as a fold: who sent it to whom and when as its summary; the thread it's in, but where it's read `within` that thread, where it stands, its words, and the operator's words on it under it."""
+    item = whole.item
+    name = f"ledger-{item.number}"
+    to = f" to {party_named(item.recipient, titles)}" if item.recipient else ""
+    part = f" (its part {whole.part})" if whole.part is not None else ""
+    thread = (
+        [
+            Line(
+                id=f"{name}-thread",
+                spans=[
+                    Span(text="in ", tone="muted"),
+                    thread_span(whole.thread, opens),
+                ],
+            )
+        ]
+        if whole.thread is not None
+        and (within is None or whole.thread.number != within.number)
+        else []
+    )
+    stood = [
+        Line(
+            id=f"{name}-stood-{place}",
+            spans=stood_spans(each, titles, opens),
+        )
+        for place, each in enumerate(whole.stood)
+    ]
+    on = [
+        block
+        for place, each in enumerate(said)
+        for block in words_blocks(each, f"{name}-said-{place}")
+    ]
+    return Fold(
+        id=name,
+        kind="ledger-item",
+        summary=[
+            Span(text=f"@{item.number}{part}", tone="strong"),
+            Span(
+                text=f"  {called(item)} from {party_named(item.by, titles)}{to}, "
+                f"{when(item.made.isoformat())}",
+                tone="muted",
+            ),
+        ],
+        content=[
+            *thread,
+            *stood,
+            Markdown(
+                id=f"{name}-text",
+                text=worded(item, titles),
+                tone="operator" if item.by.party == "operator" else "plain",
+            ),
+            *(
+                [
+                    Line(
+                        id=f"{name}-said-on",
+                        spans=[Span(text="your words on it:", tone="muted")],
+                    ),
+                    *on,
+                ]
+                if on
+                else []
+            ),
+        ],
+    )
+
+
+def words_blocks(step: Stepping, name: str) -> list[Block]:
+    """Return words said through the second lup, their blocks named `name`: the operator's under the passage they're on, where they're on one; anyone's else under who said them."""
+    if step.by == "operator" and (step.answered or step.on is not None):
+        return answered_blocks(step, name)
+    through = f" ({step.item} @{step.number})" if step.number is not None else ""
+    return [
+        Line(
+            id=f"{name}-by",
+            spans=[
+                Span(text=f"{heard(step.by)}{through}, {when(step.at)}:", tone="muted")
+            ],
+        ),
+        Markdown(
+            id=name,
+            text=step.text,
+            tone="operator" if step.by == "operator" else "plain",
+        ),
+    ]
+
+
+def thread_span(thread: Thread, opens: Opens) -> Span:
+    """Return a span naming a thread of the second lup's, which opens it whole."""
+    return Span(
+        text=f"@{thread.name or thread.number}",
+        refers=Viewing.of(
+            opens.thread, Threading(thread=thread.name or str(thread.number))
+        ),
+    )
+
+
+def item_span(number: int, opens: Opens) -> Span:
+    """Return a span naming an item of the second lup's, which opens it whole."""
+    return Span(
+        text=f"@{number}", refers=Viewing.of(opens.item, Numbered(number=number))
+    )
+
+
+def stood_spans(stood: Stood, titles: dict[str, str], opens: Opens) -> list[Span]:
+    """Return where an item stood from a moment, the item it points at opening it."""
+    pointed = (
+        [Span(text=" by ", tone="muted"), item_span(stood.item, opens)]
+        if stood.item is not None
+        else []
+    )
+    words = [Span(text=f": {stood.words}", tone="muted")] if stood.words else []
+    return [Span(text=stood_said(stood, titles), tone="muted"), *pointed, *words]
+
+
+def stood_said(stood: Stood, titles: dict[str, str]) -> str:
+    """Say where an item or a thread stood from a moment, and by whom."""
+    by = f" by {party_named(stood.by, titles)}" if stood.by is not None else ""
+    at = when(stood.at.isoformat())
+    match stood.standing:
+        case "decided" if stood.approved is not None:
+            return f"{'approved' if stood.approved else 'refused'}{by}, {at}"
+        case "answered" | "superseded":
+            return f"{stood.standing} {at}"
+        case other:
+            return f"{other}{by}, {at}"
+
+
+def called(item: Item) -> str:
+    """Say what an item of the second lup's is: its reason, a message's kind, a turn's end."""
+    reason = item.reason
+    match reason.reason:
+        case "message" if reason.ending:
+            return "a turn's end"
+        case "message":
+            return f"a {reason.kind or 'message'}"
+        case "flagged":
+            return "a flagged write"
+        case "held":
+            return "a held change"
+        case "ended":
+            return "an end"
+        case "how it felt":
+            return "how it felt"
+        case "answer" | "approval":
+            return f"an {reason.reason}"
+        case other:
+            return f"a {other}"
+
+
+def worded(item: Item, titles: dict[str, str]) -> str:
+    """Return an item of the second lup's words whole, as Markdown: a question's decisions each with its lean, a review's comments each under the passage it quotes, an answer's rulings, the judge's findings."""
+    reason = item.reason
+    match reason.reason:
+        case "question":
+            decided = [
+                f"{number}. {each.text}\n   Its lean: {each.lean}"
+                for number, each in enumerate(reason.decisions, start=1)
+            ]
+            return "\n\n".join([reason.text, *decided]) if decided else reason.text
+        case "review":
+            comments = [
+                f"On @{each.item}"
+                + (
+                    ", quoting:\n" + quoted(each.quote.text)
+                    if each.quote and each.quote.text
+                    else ":"
+                )
+                + f"\n\n{each.text}"
+                for each in reason.comments
+            ]
+            letters = [
+                f"To {party_named(each.to, titles)}:\n\n{each.text}"
+                for each in [*reason.letters, *reason.remarks]
+            ]
+            return "\n\n".join([*comments, *letters])
+        case "answer":
+            ruled = [
+                " ".join(
+                    each
+                    for each in [
+                        f"{ruling.decision}.",
+                        ruling.verdict or "",
+                        ruling.comment,
+                    ]
+                    if each
+                )
+                for ruling in reason.rulings
+            ]
+            return "\n".join([*ruled, *([reason.comment] if reason.comment else [])])
+        case "friction":
+            return "\n\n".join(
+                each for each in [reason.title or "", reason.text] if each
+            )
+        case "stop":
+            return reason.why or ""
+        case "ended":
+            return "\n\n".join(
+                each
+                for each in [f"{reason.name or 'a subagent'} ended.", reason.said]
+                if each
+            )
+        case _:
+            return "\n\n".join(each for each in [reason.text, reason.summary] if each)
+
+
+def quoted(text: str) -> str:
+    """Return `text` as a Markdown quote, each of its lines quoted."""
+    return "\n".join(f"> {line}" for line in text.splitlines())
+
+
+def party_named(party: Party | None, titles: dict[str, str]) -> str:
+    """Name a party of the second lup's: you, lup, or a conversation by its name where the index knows it, else its runtime and its session's id, its subagent's id after."""
+    if party is None:
+        return "nobody"
+    match party.party:
+        case "operator":
+            return "you"
+        case "conversation":
+            session = party.session or ""
+            named = titles.get(session) or f"{party.runtime or ''} {session}".strip()
+            return f"`{named}`" + (f"/{party.agent}" if party.agent else "")
+        case other:
+            return other
