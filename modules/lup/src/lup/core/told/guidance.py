@@ -11,7 +11,9 @@ session's start adds. lup's own modules at their defaults may take 20,000
 
 from typing import ClassVar
 
+from lup.core.doors.tool import ToolSpec
 from lup.core.errors import LupError
+from lup.core.running.plan import CORE
 from lup.core.types import Model
 
 
@@ -92,6 +94,43 @@ class Guidance(Model):
     def size(self) -> int:
         """Return its size in bytes as one document, as a runtime counts it."""
         return len(self.text().encode())
+
+    def offering(self, tools: list[ToolSpec]) -> Guidance:
+        """Return the guidance with a last section listing each of `tools` no section names, by its name and summary; itself where each is named.
+
+        A session's start adds it, given the tools the session may call, among
+        them the machine's own, which no module of the project serves: each
+        runtime defers lup's tools behind its tool search, and a session told
+        nothing of one concludes it isn't there, so every tool is named once in
+        what a session reads, by its module's section or here.
+
+        >>> ask = ToolSpec(name="ask", description="Ask the operator.", input_schema={})
+        >>> spawn = ToolSpec(name="spawn", description="Start a session.", input_schema={})
+        >>> told = Guidance(sections=[Section(module="m", method="P.s", text="`ask`", tools=["ask"])])
+        >>> print(told.offering([ask, spawn]).sections[-1].text)
+        ## lup's other tools
+        <BLANKLINE>
+        lup offers you these too, each found by your tool search by its name:
+        - `spawn`: Start a session.
+        >>> told.offering([ask]) == told
+        True
+        """
+        named = [tool for each in self.sections for tool in each.tools]
+        unnamed = [each for each in tools if each.name not in named]
+        if not unnamed:
+            return self
+        listed = "\n".join(f"- `{each.name}`: {each.summary}" for each in unnamed)
+        text = (
+            "## lup's other tools\n\nlup offers you these too, each found by your "
+            f"tool search by its name:\n{listed}"
+        )
+        listing = Section(
+            module=CORE,
+            method="Guidance.offering",
+            text=text,
+            tools=[each.name for each in unnamed],
+        )
+        return self.model_copy(update={"sections": [*self.sections, listing]})
 
     def by_module(self) -> dict[str, int]:
         """Return the size of each module's sections, in bytes, by its name, the largest first.

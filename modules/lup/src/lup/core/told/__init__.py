@@ -12,5 +12,7 @@ the gate, landing, `remote` and `github` theirs. A section names a tool by its
 method (`{Speaking.ask}`), which renders as the tool's name and is refused
 where the session's room doesn't offer it, so no section sends a session
 looking for a tool that isn't there; every tool lup's own modules offer an
-agent is named by one.
+agent is named by one. A session's start lists each other tool its agent may
+call, by its name and summary, the machine's own among them
+(`Guidance.offering`), so each is named once in what a session reads.
 """

@@ -29,7 +29,7 @@ def where() -> Template:
 
 lup is the environment you work in, and this is its guidance: the sections the project's modules say, lup's and its own. Where it differs from your runtime's own instructions, it holds; where two sections differ, the later one holds. Each line was written by an earlier session for the ones after, with its reason, so you can tell when one doesn't fit your case: when one doesn't, or something seems unclear or off, say so. How you work is yours.
 
-**lup's tools** are deferred behind your tool search: each module's section names its own, and searching for one by its name loads its description, which says what it takes.
+**lup's tools** are deferred behind your tool search: each module's section names its own, the rest are listed last, and searching for one by its name loads its description, which says what it takes.
 
 **Your room** is a container lup started for this session on the operator's machine. Its walls keep what runs here, a malicious package or an injected prompt, from harming that machine, which is why your commands run without asking: they aren't there to contain you.
 - **It holds** the repository at its own path, its git directory and every worktree, read and written as on the machine, so you can look at another worktree; the same standard machine in every room, `lup` and `uv` on its `PATH`, each worktree given an environment of its own (a worktree's `.venv` reads as empty); and a home of the session's own, its runtime's history shared with the project's other rooms. Keep what matters in the repository, and scratch work under `tmp/`.

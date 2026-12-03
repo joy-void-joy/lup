@@ -136,6 +136,9 @@ class Podman(MutableModel, Responding, arbitrary_types_allowed=True):
 
     plan: JsonValue = PLAN
     """The project's plan, as planning its declaration prints it."""
+    guidance: Guidance = GUIDANCE
+    """What a session of the project is told at its start, as its declaration
+    renders it."""
     stops: list[str] = []
     """Each container asked to stop, by its name, in order."""
     heard: asyncio.Event = Field(default_factory=asyncio.Event)
@@ -162,7 +165,7 @@ class Podman(MutableModel, Responding, arbitrary_types_allowed=True):
             case ["run", "--interactive", *_] if (
                 f"--name=lup-told-{REPOSITORY}" in arguments
             ):
-                return Answering(output=GUIDANCE.model_dump_json())
+                return Answering(output=self.guidance.model_dump_json())
             case ["run", "--interactive", *_] if any(
                 each.startswith(f"--name=lup-{REPOSITORY}-worktree-")
                 for each in arguments
@@ -367,10 +370,25 @@ class Tooled(Model):
     name: str
 
 
+class Way(Model):
+    """A method a part serves, as an offer lists it, of which the promises read its door, its name and who may call it."""
+
+    door: str
+    name: str
+    parties: list[str] = []
+
+
+class Served(Model):
+    """A part as an offer lists it, of which the promises read the methods it serves."""
+
+    doorways: list[Way] = []
+
+
 class Tooling(Model):
-    """A plan as an offer carries it, of which the promises read its tools."""
+    """A plan as an offer carries it, of which the promises read its tools and its parts."""
 
     tools: list[Tooled] = []
+    parts: list[Served] = []
 
 
 class Offered(Model):
@@ -537,6 +555,32 @@ class Machined(Model, arbitrary_types_allowed=True):
             each.name
             for each in Offered.model_validate_json(offered.answer()).plan.tools
         ]
+
+    async def callable(self, session: str) -> list[str]:
+        """Return the tools the room of the session lup knows as `session` is offered that its agent may call, by name."""
+        offered = await self.started.serve(
+            "offered", {"directory": str(self.directory(session))}, Machine()
+        )
+        assert isinstance(offered, Accepted), offered
+        plan = Offered.model_validate_json(offered.answer()).plan
+        theirs = [
+            way.name
+            for part in plan.parts
+            for way in part.doorways
+            if way.door == "tool" and Agent.__name__ in way.parties
+        ]
+        return [each.name for each in plan.tools if each.name in theirs]
+
+    async def guided(self, session: str) -> str:
+        """Return what the room of the session lup knows as `session`, on Claude Code, is told at its start, as its runtime reads it: lup's file of guidance among the session's own files."""
+        variables = [each.removeprefix("--env=") for each in self.room(session)]
+        [configuration] = [
+            each.removeprefix("GIT_CONFIG_GLOBAL=")
+            for each in variables
+            if each.startswith("GIT_CONFIG_GLOBAL=")
+        ]
+        told = Path(configuration).with_name("guidance.md")
+        return await asyncio.to_thread(told.read_text)
 
     def room(self, session: str) -> list[str]:
         """Return podman's arguments starting the room of the session lup knows as `session`, which must have started once."""
@@ -1080,6 +1124,29 @@ class SessionsPromises(Part):
         assert Path(python).is_absolute()
 
     @lup.scenario
+    async def a_session_is_told_each_tool_it_may_call_once(self, by: Testing) -> None:
+        """Across what a session reads at its start, each tool its agent may call is named once: by a section of its project's guidance where one names it, else in the list its start adds, by its name and summary, as the machine's own tools are, which no module of the project serves; so a tool its runtime defers behind its tool search is never one it doesn't know of. A tool its agent may not call isn't named."""
+        sectioned = by.any(bool)
+        async with machined(by, plan=offering()) as machine:
+            if sectioned:
+                building = Section(
+                    module="tools",
+                    method="Building.told",
+                    text="`build` builds the project.",
+                    tools=["build"],
+                )
+                machine.podman.guidance = Guidance(
+                    sections=[*GUIDANCE.sections, building]
+                )
+            session = await machine.begun(by.any(Named).name)
+            offered = await machine.callable(session)
+            told = await machine.guided(session)
+        assert "build" in offered
+        assert "audit" not in offered
+        assert all(told.count(f"`{each}`") == 1 for each in offered)
+        assert "`audit`" not in told
+
+    @lup.scenario
     async def a_room_types_lup(self, by: Testing) -> None:
         """A session's room has `lup` on its `PATH`, read-only beside its own `uv`, as the operator types it: the lup of the project the working directory is in, run through the room's own `uv`, which places its environment, so a command running where it's typed (`lup check`) runs over the worktree's code; and the machine's own, isolated, where the image's uv finds no project there."""
         async with machined(by) as machine:
@@ -1528,6 +1595,30 @@ def tool_spec(name: str) -> JsonValue:
         "name": name,
         "description": f"Do {name}.",
         "input_schema": {"type": "object", "properties": {}},
+    }
+
+
+def offering() -> JsonValue:
+    """Return a project's plan whose one module, `tools`, serves its sessions' agents two tools, `build` and `test`, and the operator a third, `audit`."""
+    ways: list[JsonValue] = [
+        {"door": "tool", "name": "build", "parties": ["Agent"]},
+        {"door": "tool", "name": "test", "parties": ["Agent"]},
+        {"door": "tool", "name": "audit", "parties": ["Operator"]},
+    ]
+    return {
+        "format": 1,
+        "modules": [{"name": "core"}, {"name": "tools"}],
+        "parts": [
+            {
+                "module": "tools",
+                "part": "Building",
+                "holds": {"room": True},
+                "doorways": ways,
+            }
+        ],
+        "tools": [tool_spec("build"), tool_spec("test"), tool_spec("audit")],
+        "files": [],
+        "rooms": [{"name": "dev", "side": "dev", "modules": ["core", "tools"]}],
     }
 
 
