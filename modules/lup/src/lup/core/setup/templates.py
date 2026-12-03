@@ -75,6 +75,15 @@ EMPTY = Template(
 """The template `lup new` starts from unless another is named: a module of the
 project's own, named after it, with nothing in it (`Skeleton`)."""
 
+MATHS_PAPERS = Template(
+    name="maths-papers",
+    description="agents writing maths papers you read and comment on",
+    copied=Path("maths-papers"),
+)
+"""A project of agents writing maths papers in LaTeX, each run a session, which
+the operator reads in the project's dashboard, statement by statement, and
+comments on (`shipped/maths-papers/`)."""
+
 
 class Laid(Model):
     """What a template lays in a project: each file, by its path from the project's root; its declaration's text; the lines its `.gitignore` adds; and its own modules, each a member of the project's workspace."""
