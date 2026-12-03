@@ -11,6 +11,7 @@ from typing import ClassVar
 from lup import Gate, Module, Modules, Package, Packages, Project, Side, Step, Steps
 from lup.code_rules import CodeRules
 from lup.machine.module import Hosting
+from lup.notices.module import Notices
 
 
 class Page(Module):
@@ -73,5 +74,5 @@ project = Project(
         ),
         why="lup's promises are many, and run on several workers",
     )
-    .add(Hosting(), Page(), CodeRules())
+    .add(Hosting(), Notices(), Page(), CodeRules())
 )
