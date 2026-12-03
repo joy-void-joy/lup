@@ -261,6 +261,7 @@ class ClaudeRecords(Records):
     """Claude Code's records: a session's and each of its subagents', in a folder per directory they ran in."""
 
     own: Path = Path("~/.claude")
+    kept_in: list[Path] = [Path("projects")]
 
     @override
     def beside(self, record: Record) -> list[Path]:

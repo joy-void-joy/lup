@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, JsonValue, TypeAdapter, ValidationError
 
 from lup.core.doors.done import Done
 from lup.core.doors.door import Accepted, Refused, Rejection
-from lup.core.doors.parties import Agent, Codebase, Machine, Operator
+from lup.core.doors.parties import Agent, Codebase, Machine, Machinewide, Operator
 from lup.core.doors.parts import SshAgent
 from lup.core.doors.saying import Said
 from lup.core.errors import LupError
@@ -29,12 +29,13 @@ from lup.core.shell.blocks import Blocks
 from lup.core.types import Model
 
 type Caller = Annotated[
-    Agent | Operator | Codebase | Machine, Field(discriminator="party")
+    Agent | Operator | Codebase | Machine | Machinewide, Field(discriminator="party")
 ]
 """Who calls, as a call across containers names them: one of the core's
 parties, which the program on the operator's machine vouches for. `Machine`
 only on a call the machine's own parts send into a container: a call coming in
-to the machine is named from the socket it came in on, whatever it says."""
+to the machine is named from the socket it came in on, whatever it says, a
+container of a part one for the whole machine's as `Machinewide`."""
 
 
 class FormatError(LupError):

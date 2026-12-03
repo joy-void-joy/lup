@@ -246,6 +246,11 @@ class Records(Model, ABC):
     own: Path
     """The operator's own directory for the runtime, where the sessions they
     run outside lup keep their records: from their home with a leading `~`."""
+    kept_in: list[Path]
+    """The directories of a home, relative to it, every record in it and every
+    file read beside one is kept in: what's lent of the operator's own
+    directory to read their records, so nothing else of it, their login among
+    it, is."""
 
     @abstractmethod
     def found(self, home: Path, under: list[Path] | None = None) -> list[Record]:

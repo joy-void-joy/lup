@@ -207,6 +207,7 @@ class CodexRecords(Records):
     """Codex's records: a rollout for each thread, a subagent's beside their session's."""
 
     own: Path = Path("~/.codex")
+    kept_in: list[Path] = [Path("sessions")]
 
     @override
     def beside(self, record: Record) -> list[Path]:

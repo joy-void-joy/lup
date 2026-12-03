@@ -78,7 +78,14 @@ from lup.core.doors.events import (
     TurnStarted,
 )
 from lup.core.doors.on import on
-from lup.core.doors.parties import Agent, Codebase, Machine, Operator, Party
+from lup.core.doors.parties import (
+    Agent,
+    Codebase,
+    Machine,
+    Machinewide,
+    Operator,
+    Party,
+)
 from lup.core.doors.parts import (
     Data,
     Declared,
@@ -201,6 +208,7 @@ __all__ = [
     "Line",
     "LupError",
     "Machine",
+    "Machinewide",
     "Mark",
     "MarkKind",
     "Markdown",

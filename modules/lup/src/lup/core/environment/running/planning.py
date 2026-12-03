@@ -21,6 +21,7 @@ from lup.core.declaration.grammar import Selection
 from lup.core.doors.command import CommandDoor
 from lup.core.doors.door import is_model
 from lup.core.doors.on import OnDoor
+from lup.core.doors.parts import Declared
 from lup.core.doors.service import ServiceDoor
 from lup.core.doors.tool import ToolDoor
 from lup.core.environment.declaration import Resolved, default, load, resolve
@@ -102,7 +103,7 @@ def source_of(part: type, root: Path | None) -> str | None:
 def part_plan(
     serves: Serves, entries: list[Entry], root: Path | None, modules: list[Module]
 ) -> PartPlan:
-    """Return one part's plan, its methods being `entries`, in a project of `modules`: what it holds, the file it's defined in, each method it serves behind a door a party calls, each event its methods run at, and the packages its programs are in."""
+    """Return one part's plan, its methods being `entries`, in a project of `modules`: what it holds, the file it's defined in, each method it serves behind a door a party calls, each event its methods run at, the packages its programs are in, and the operator's directories it's lent."""
     return PartPlan(
         module=serves.module.name,
         part=serves.part.__name__,
@@ -125,6 +126,7 @@ def part_plan(
                 if program.package is not None
             )
         ),
+        lent=serves.part.borrowed(serves.module, Declared(modules=modules)),
     )
 
 

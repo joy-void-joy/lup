@@ -10,6 +10,7 @@ in a container of its own (`README.md` here, *The plan*).
 
 import pydoc
 from collections import Counter
+from pathlib import Path
 from typing import Annotated, Literal, get_args
 
 from pydantic import Field, StringConstraints
@@ -141,6 +142,11 @@ class PartPlan(Model):
     packages: list[str] = []
     """The packages its programs are in, which the image of the container
     running it installs (`Program.package`)."""
+    lent: list[Path] = []
+    """The operator's directories it reads where they are, each from their
+    home with a leading `~`, or absolute (`Part.borrowed`): lent read-only to the
+    container of a part one for the whole machine in the home repository's
+    plan, and to no other."""
 
     def apart(self) -> bool:
         """Say whether it runs apart: in a container of its own, from approved code, or on the operator's machine."""

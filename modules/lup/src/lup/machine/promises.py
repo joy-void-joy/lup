@@ -74,6 +74,8 @@ class Planned(Model):
     """Commands of the operator's and an agent's carried to where the part
     runs, each offered under a verb of its own name, which its module
     declares."""
+    lent: list[str] = []
+    """The operator's directories it says it's lent, as its plan writes them."""
 
     def plan(self) -> JsonValue:
         """Return it as a plan says it, as JSON: promises read lup's plan only through what crosses."""
@@ -116,6 +118,7 @@ class Planned(Model):
             "doorways": doorways,
             "packages": list[JsonValue](self.packages),
             "hears": list[JsonValue](self.hears),
+            "lent": list[JsonValue](self.lent),
         }
 
 
@@ -2400,6 +2403,140 @@ class MachinewidePromises(Part):
         asked = " ".join(store)
         assert "inbox.Inboxes" in asked
         assert "core.Store" in asked
+
+    @lup.scenario
+    async def only_a_part_one_for_the_machine_is_lent_the_operators_directories(
+        self, by: Testing
+    ) -> None:
+        """A part one for the whole machine is lent each directory of the operator's the home repository's plan says it is that's there, read-only at its own path, a leading `~` read as their home, which its container's user has as theirs; one that isn't there is left out. A part one for the machine lent nothing has no home of theirs, and a project's part whose plan says it's lent one is lent nothing."""
+        tilde = by.any(bool)
+        with tempfile.TemporaryDirectory() as made:
+            home = Path(made)
+            records = home / "records"
+            records.mkdir()
+            named = "~/records" if tilde else str(records)
+            plan = plan_of(
+                Planned(
+                    module="chat",
+                    part="Desk",
+                    shared=True,
+                    lent=[named, "~/gone"],
+                ),
+                Planned(module="chat", part="Shelf", shared=True),
+            )
+            project = plan_of(
+                Planned(module="notes", part="Notes", lent=[str(records)])
+            )
+            podman = Scripted(
+                answers=[
+                    VERSIONED,
+                    Answering(when=["ps"], output="[]"),
+                    Answering(when=["image", "exists"], status=0),
+                    Answering(
+                        when=["run", "--interactive"], output=json.dumps(project)
+                    ),
+                    Answering(when=["run", "--detach"]),
+                    Answering(when=["stop"]),
+                ]
+            )
+            started = await started_approved(by, podman)
+            sharing: JsonValue = {
+                "repository": "lup",
+                "root": "/srv/lup",
+                "declaration": "lup_project.py",
+                "environment": "/srv/environment",
+                "data": str(home / "data"),
+                "home": str(home),
+                "plan": plan,
+            }
+            shared = await started.serve("machinewide", sharing, Machine())
+            opened = await started.serve("opened", Opens().given(), Machine())
+        assert isinstance(shared, Accepted)
+        assert isinstance(opened, Accepted)
+        ran = podman_ran(started, "run")
+
+        def lent(command: list[str]) -> list[str]:
+            return [
+                each
+                for each in command
+                if each.startswith("--mount=")
+                and f"destination={home}/" in each
+                and f"destination={home}/data/" not in each
+            ]
+
+        [desk] = [each for each in ran if "--name=lup-machine-chat-Desk-1" in each]
+        [shelf] = [each for each in ran if "--name=lup-machine-chat-Shelf-1" in each]
+        [notes] = [
+            each
+            for each in ran
+            if any(word.startswith("--name=lup-harmon-project-") for word in each)
+        ]
+        [mount] = lent(desk)
+        assert f"destination={records}" in mount
+        assert "ro=true" in mount
+        assert any(
+            f":{home}:" in each for each in desk if each.startswith("--passwd-entry=")
+        )
+        assert lent(shelf) == []
+        assert not [each for each in shelf if each.startswith("--passwd-entry=")]
+        assert lent(notes) == []
+        assert not [
+            each
+            for each in notes
+            if each.startswith("--mount=") and f"destination={records}" in each
+        ]
+
+    @lup.scenario
+    async def a_call_from_a_part_one_for_the_machine_is_machinewide(
+        self, by: Testing
+    ) -> None:
+        """A call coming in from the container of a part one for the whole machine is by `Machinewide`, whatever it says it's by, the machine among it, never the machine nor a project's code; once that container is placed no more, a call from it is refused."""
+        claimed = Machine() if by.any(bool) else None
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        plan = plan_of(
+            Planned(module="chat", part="Desk", shared=True, services=["shelved"]),
+        )
+        made = await started.serve(
+            "directory", {"container": "lup-machine-chat-Desk-1"}, Machine()
+        )
+        assert isinstance(made, Accepted)
+        directory: str = json.loads(made.answer())["path"]
+        placement: JsonValue = {
+            "repository": "lup",
+            "parts": ["chat.Desk"],
+            "container": "lup-machine-chat-Desk-1",
+            "directory": directory,
+        }
+        placing: JsonValue = {
+            "repository": "lup",
+            "plan": plan,
+            "placements": [placement],
+        }
+        await started.serve("sharing", placing, Machine())
+        call: JsonValue = {
+            "format": 1,
+            "kind": "service",
+            "service": "read",
+            "given": {},
+            "by": None if claimed is None else claimed.model_dump(mode="json"),
+        }
+        route = await started.serve(
+            "routed", {"directory": directory, "call": call}, Machine()
+        )
+        assert isinstance(route, Accepted)
+        carried = json.loads(route.answer())
+        assert carried["call"]["by"] == lup.Machinewide().model_dump(mode="json")
+        await started.serve(
+            "sharing", {"repository": "lup", "plan": plan, "placements": []}, Machine()
+        )
+        gone = await started.serve(
+            "routed", {"directory": directory, "call": call}, Machine()
+        )
+        assert isinstance(gone, Refused)
 
     @lup.scenario
     async def a_machinewide_container_starts_whatever_its_tree_holds(
