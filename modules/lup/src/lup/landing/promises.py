@@ -1234,9 +1234,7 @@ class LandingPromises(Part):
                 assert isinstance(
                     await landed(started, branch, Agent.of("landing")), Accepted
                 )
-                await started.run(
-                    "landing", "yes", reviewing(at, branch), Operator()
-                )
+                await started.run("landing", "yes", reviewing(at, branch), Operator())
             await told(started, asking)
             kept = await wanted(started, "kept", asking)
             dropped = await wanted(started, "dropped", asking)
