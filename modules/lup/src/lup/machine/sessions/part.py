@@ -13,19 +13,31 @@ something told for it is woken with a turn; one idle past its profile's idle
 time is ended, its room stopped; and one not running with something for it is
 started again, its whole conversation resumed, so a reply always reaches it
 (`README.md` here).
+
+A conversation lup didn't start, as one the second lup ran, goes on in a
+session of lup's where the operator takes it over (`lup spawn NAME --resume
+ID --worktree PATH`, `taken_over`): in the worktree it ran in, since a runtime
+may find a conversation's record by the directory it runs in, and under the
+runtime's id for it as lup's, so the agent a conversion of the second lup's
+inbox made of it is this session's. It goes on only from a record the
+project's rooms keep, and never while the second lup still writes it.
 """
 
 import asyncio
+import itertools
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal
 
+import platformdirs
 from pydantic import TypeAdapter, ValidationError
 
 import lup
 from lup.core.command_line.filled import Repository
+from lup.core.declaration.grammar import listed
+from lup.core.declaration.rooms import PROJECT
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
 from lup.core.doors.events import (
@@ -40,22 +52,39 @@ from lup.core.doors.events import (
     TurnEnded,
     TurnStarted,
 )
-from lup.core.doors.parties import Agent, Machine, Operator
+from lup.core.doors.parties import Agent, Codebase, Machine, Operator
 from lup.core.doors.parts import Data, Part, Runtime
-from lup.core.running.plan import Name
+from lup.core.running.plan import DEV, Name, Plan, RoomPlan
 from lup.core.runtimes.known import named
 from lup.core.runtimes.runtime import Answer, Begin, Spoken, Stamp
 from lup.core.types import Model
 from lup.inbox.part import Inboxes
 from lup.inbox.said import Ended, Ending, Finishing, Untelling
 from lup.inbox.said import Naming as Named2
-from lup.machine.carrying import Carrying, Hearing, Leaving, Naming, SessionRoom
-from lup.machine.containers import Named
+from lup.machine.carrying import (
+    Carrying,
+    Hearing,
+    Leaving,
+    Naming,
+    SessionRoom,
+    Visiting,
+)
+from lup.machine.containers import Bind, Named
 from lup.machine.projects import Locating, Projects, Telling
+from lup.machine.rooms.caches import CacheEmptied
 from lup.machine.rooms.layout import Kept
-from lup.machine.rooms.part import Hidden, RoomFor, Rooms, WorktreeFor
+from lup.machine.rooms.lending import apart, loaned
+from lup.machine.rooms.part import (
+    CacheNamed,
+    Hidden,
+    RoomFor,
+    Rooms,
+    WorktreeFor,
+    mounted,
+)
 from lup.machine.sessions.held import Holds, Order, Standing
 from lup.machine.sessions.said import Hooked
+from lup.machine.sessions.second_lup import writing
 lazy from lup.machine.module import Hosting
 
 
@@ -83,12 +112,19 @@ class Session(Model):
     """The runtime's own id for the session, once it's said."""
     worktree: Path
     name: str
+    room: str = DEV
+    """The project's room it runs in, by its name: `dev`, where it was started
+    before rooms were."""
     account: str = "default"
     model: str | None = None
     effort: str | None = None
     ended: bool = False
     """Whether it was ended, by the operator or by its own `stop`, and not
     started again since: a reply starts it again."""
+    moved_in: bool = False
+    """Whether it was taken over from a conversation lup didn't start, and
+    isn't told yet that it goes on in this lup: told once, at its first start
+    here (`Sessions.arrived`)."""
     stretches: list[Stretch] = []
     """Each stretch it ran, in order."""
 
@@ -121,7 +157,7 @@ SESSIONS = TypeAdapter(dict[str, Session])
 
 
 class NewSession(Model):
-    """A session to start: what it's called, in which project, on which runtime, where, and the first words it's told."""
+    """A session to start: what it's called, in which project and room, on which runtime, where, and the first words it's told."""
 
     name: Name
     """What it's called, as it's cited (`@tab-fix`), and its branch and
@@ -131,15 +167,65 @@ class NewSession(Model):
     prompt: str = ""
     """The first words it's told, its first turn; left out, it starts idle,
     and `lup tell @name` says the first thing as any later one."""
+    room: Name = DEV
+    """The project's room it runs in, by its name: `dev`, its dev side's,
+    unless it says another, such as `project`."""
     runtime: str = "claude"
     """The runtime, by lup's name for it: `claude` or `codex`."""
     worktree: Path | None = None
     """An existing worktree of the project to work in, that no running session
-    holds; left out, a new one, on a new branch, from `start`."""
-    start: Name = "dev"
-    """The branch a new worktree starts from."""
+    holds; left out, a new one, on a new branch: in `dev`, from `start`; in a
+    room on the project side, from the commit the project runs. With `resume`,
+    the one the conversation ran in, by its whole path."""
+    start: Name | None = None
+    """The branch a new worktree in `dev` starts from: `dev`, unless it says
+    another. A project-side session starts from the commit the project runs,
+    and is refused one."""
+    resume: uuid.UUID | None = None
+    """The runtime's id for a conversation lup didn't start, as one the second
+    lup ran, to go on with in this session rather than start one: taken over
+    in `worktree`, whose record of it the project's rooms keep, where the
+    second lup doesn't run it."""
     model: str | None = None
     effort: str | None = None
+
+
+class Spawning(Model):
+    """A session an agent or a project's code starts: what it's called, in which room of the project, its first words, and where it runs.
+
+    What it leaves out is the caller's: an agent's own room and runtime, or,
+    for a project's code, its room `project`, on Claude Code.
+    """
+
+    name: Name | None = None
+    """What it's called, as it's cited (`@run-tournaments`), and its branch
+    and worktree's; left out, its room's name and a number (`project-1`)."""
+    room: Name | None = None
+    """The project's room it runs in, by its name."""
+    prompt: str = ""
+    """Its first turn; left out, it starts idle."""
+    runtime: str | None = None
+    """The runtime it runs on, by lup's name for it: `claude` or `codex`."""
+    start: Name | None = None
+    """The branch a session in `dev` starts from: `dev`, unless it says
+    another. A project-side session starts from the commit the project runs,
+    and is refused one."""
+
+
+class Beginning(Model):
+    """A session on a project's project side, as its own command starts one: in which project and room, its first words, and, where it's named, what it's called."""
+
+    repository: Repository
+    """The project, as lup names it: one running (`lup machine open`)."""
+    prompt: str = ""
+    """Its first turn; left out, it starts idle."""
+    room: Name = PROJECT
+    """The project's room it runs in: `project`, unless it says another."""
+    name: Name | None = None
+    """What it's called; left out, its room's name and the first number no
+    session of the project is called with it (`project-1`)."""
+    runtime: str = "claude"
+    """The runtime it runs on, by lup's name for it."""
 
 
 class AgentOf(Model):
@@ -161,8 +247,32 @@ class RoomHid(Done):
 class SessionBegun(Done):
     """A session started, in a room of its own, held by lup: how many files its room hides said under its line, each named in its data."""
 
-    line: ClassVar[str] = "started {name}, a {runtime} session in {worktree}"
+    line: ClassVar[str] = (
+        "started {name} in the room {room}, a {runtime} session in {worktree}"
+    )
     name: str
+    agent: Agent
+    """Its own agent, whom a project's code keeps it by."""
+    room: str
+    runtime: str
+    worktree: Path
+    hid: RoomHid | None = None
+    """How many its room hides, where it hides any."""
+    hidden: list[Hidden] = []
+    """What its room hides of the repository, each with why (`Roomed.hidden`)."""
+
+
+class SessionTakenOver(Done):
+    """A conversation lup didn't start, going on in a session of lup's, in the worktree it ran in: how many files its room hides said under its line, each named in its data."""
+
+    line: ClassVar[str] = (
+        "took {name} over, going on in the room {room} in {worktree}: close any "
+        "terminal of the second lup's still running it"
+    )
+    name: str
+    agent: Agent
+    """Its own agent, the conversation's, whom the inbox knows by its id."""
+    room: str
     runtime: str
     worktree: Path
     hid: RoomHid | None = None
@@ -218,6 +328,17 @@ class Sessions(
     """How often the sweep looks at each session."""
     connecting: timedelta = timedelta(minutes=1)
     """How long a session's room has to connect its runtime to its holder."""
+    arrived: str = (
+        "This conversation goes on in lup-next, the third lup, in a room of its "
+        "own on the same worktree: the second lup no longer holds it. What it "
+        "gave you earlier in this conversation isn't here, `lup-dev`, its tools "
+        "and its guidance: your tools are lup-next's, as your list of tools "
+        "says, `lup --help` lists its commands, and the operator reads you and "
+        "answers through lup-next's inbox."
+    )
+    """What a session taken over from a conversation lup didn't start is told
+    once, beside its first start here: that it goes on in this lup, and that
+    what the one it left gave it isn't here."""
 
     def kept(self) -> dict[str, Session]:
         """Return every session started, by lup's id for it."""
@@ -243,20 +364,124 @@ class Sessions(
         return found
 
     @lup.command(verb="spawn", says="start a session here", alone=True)
-    async def spawn(self, starting: NewSession, by: Operator) -> SessionBegun:
-        """Start a session in this project, in a room of its own.
+    async def launch(
+        self, starting: NewSession, by: Operator
+    ) -> SessionBegun | SessionTakenOver:
+        """Start a session here, or take one over from the second lup.
 
-        It's held by lup. `lup spawn tab-fix --prompt "fix the tabs"` in a
-        worktree starts `@tab-fix` on that worktree's project, its first turn
-        those words; without `--prompt` it starts idle, for `lup tell` to say
-        the first thing. Refused where the project isn't running, the runtime
-        isn't one lup holds, the limit on sessions running is reached, or its
-        room doesn't start.
+        It runs in a room of its own, held by lup. `lup spawn tab-fix --prompt
+        "fix the tabs"` in a worktree starts `@tab-fix` on that worktree's
+        project, in its `dev` room, its first turn those words; `--room
+        project` starts it on the project side instead. Without `--prompt` it
+        starts idle, for `lup tell` to say the first thing. Refused where the
+        project isn't running or has no such room, the runtime isn't one lup
+        holds, the limit on sessions running is reached, or its room doesn't
+        start.
+
+        `--resume ID --worktree PATH` takes over the conversation the runtime
+        calls `ID` instead, in the worktree it ran in, as `@tab-fix`: end the
+        second lup's launch of it first (`lup-dev spawn end LAUNCH`, or close
+        its terminal), since two processes writing one conversation branch its
+        record. Refused where the project's rooms keep no record of it run
+        there, or where the second lup still writes it (`taken_over`).
         """
         del by
-        named(starting.runtime)
+        if starting.resume is not None:
+            return await self.taken_over(starting)
+        return await self.begun(starting)
+
+    @lup.service
+    async def spawned(self, spawning: Spawning, by: Codebase) -> SessionBegun:
+        """Start a session of the calling project, in its room `project` unless another is named, as its own command or a part of its own does.
+
+        Its first turn is the words given; with none, it starts idle. Refused
+        as `lup spawn` is (`launch`).
+        """
+        room = spawning.room or PROJECT
+        return await self.begun(
+            NewSession.model_validate(
+                {
+                    **spawning.model_dump(exclude_none=True),
+                    "name": spawning.name or self.numbered(by.repository, room),
+                    "repository": by.repository,
+                    "room": room,
+                }
+            )
+        )
+
+    @lup.command
+    async def begin(self, beginning: Beginning, by: Operator) -> SessionBegun:
+        """Start a session on the project side, as its command does.
+
+        It's what the project's own command does typed alone or with words
+        (`harmon`, `papers "Rédei's theorem"`): a session in its room
+        `project`, unless another is named, its first turn the words given,
+        called after the room and a number unless it's named (`project-1`).
+        Refused as `lup spawn` is.
+        """
+        del by
+        return await self.begun(
+            NewSession(
+                name=beginning.name
+                or self.numbered(beginning.repository, beginning.room),
+                repository=beginning.repository,
+                room=beginning.room,
+                prompt=beginning.prompt,
+                runtime=beginning.runtime,
+            )
+        )
+
+    @lup.tool
+    async def spawn(self, spawning: Spawning, by: Agent) -> str:
+        """Start a session, in a room of your project.
+
+        It runs in a room and worktree of its own, in your room unless you
+        name another: `dev` works on the project's code, from your branch's
+        start (`dev` unless you give `start`); a room on the project side
+        uses the project, from the commit it runs. Its first turn is
+        `prompt`. It's yours: you're told when it ends.
+        """
+        session = self.agents(by)
+        room = spawning.room or session.room
+        begun = await self.begun(
+            NewSession(
+                name=spawning.name or self.numbered(session.repository, room),
+                repository=session.repository,
+                room=room,
+                prompt=spawning.prompt,
+                runtime=spawning.runtime or session.runtime,
+                start=spawning.start,
+            ),
+            spawner=by,
+        )
+        line = "".join(each.text for each in begun.spans())
+        return f"{line}: you're told when it ends"
+
+    async def begun(
+        self, starting: NewSession, spawner: Agent | None = None
+    ) -> SessionBegun:
+        """Start the session `starting` says, under `spawner` where an agent starts it.
+
+        Raise `RefusedError` where the project isn't running or has no such
+        room, the runtime isn't one lup holds, a project-side session is given
+        a branch to start from, the limit on sessions running is reached, a
+        directory its profile lends can't be lent (`lent`), or its room
+        doesn't start.
+        """
+        try:
+            named(starting.runtime)
+        except ValueError as unknown:
+            raise RefusedError(str(unknown)) from unknown
         located = await Projects.located(Locating(repository=starting.repository))
+        room = self.room_of(located.opened.plan, starting.room)
+        if room.side != "dev" and starting.start is not None:
+            message = (
+                f"a session in `{room.name}`, on the project side, starts from the "
+                f"commit the project runs, not from `{starting.start}`"
+            )
+            raise RefusedError(message, about=[room.name])
         self.limited(starting.repository)
+        self.lent(located.opened.plan, located.opening.common)
         session = str(uuid.uuid4())
         name = starting.name
         worktree = (
@@ -267,7 +492,8 @@ class Sessions(
                         repository=starting.repository,
                         common=located.opening.common,
                         name=name,
-                        start=starting.start,
+                        start=starting.start or DEV,
+                        commit=None if room.side == "dev" else located.opened.commit,
                         packages=located.opened.plan.roomed(),
                     )
                 )
@@ -280,23 +506,176 @@ class Sessions(
             runtime=starting.runtime,
             worktree=worktree,
             name=name,
+            room=room.name,
             model=starting.model,
             effort=starting.effort,
         )
         self.keep(kept)
         run = await self.opened(kept, Begin(begun="start", session=session))
         await Inboxes.agent_named(
-            Named2(repository=kept.repository, agent=Agent.of(session), name=kept.name)
+            Named2(
+                repository=kept.repository,
+                agent=Agent.of(session),
+                name=kept.name,
+                spawner=spawner,
+                room=room.name,
+            )
         )
         if starting.prompt:
             await self.ordered(session, Order(order="turn", text=starting.prompt))
         return SessionBegun(
             name=name,
+            agent=Agent.of(session),
+            room=room.name,
             runtime=starting.runtime,
             worktree=worktree,
             hid=RoomHid(count=len(run.hidden)) if run.hidden else None,
             hidden=run.hidden,
         )
+
+    async def taken_over(self, starting: NewSession) -> SessionTakenOver:
+        """Go on with the conversation `starting.resume` names, one lup didn't start, in a session of lup's in the worktree it ran in, named as `starting` says.
+
+        lup's id for the session is the runtime's for the conversation, so the
+        agent a conversion of the second lup's inbox made of it under that id
+        is this session's: named as `starting` says, what they held theirs
+        again. It's told once, at its first start here, that it goes on in
+        this lup (`arrived`), and its first turn is `starting.prompt`, where
+        given.
+
+        Raise `RefusedError` where no worktree is named by its whole path, or
+        it isn't there, or a branch to start from is given; where lup holds
+        the conversation already; where the project's rooms keep no record of
+        it run in that worktree; where a launch of the second lup's still
+        writes it; where the name is another party's; or as `begun` does.
+        """
+        known_as = str(starting.resume)
+        try:
+            runtime = named(starting.runtime)
+        except ValueError as unknown:
+            raise RefusedError(str(unknown)) from unknown
+        worktree = starting.worktree
+        if worktree is None or not worktree.is_absolute():
+            message = (
+                "a conversation goes on in the worktree it ran in: name it by its "
+                "whole path, `--worktree`"
+            )
+            raise RefusedError(message, about=[known_as])
+        if not worktree.is_dir():
+            message = f"{worktree} isn't there for `{known_as}` to go on in"
+            raise RefusedError(message, about=[known_as])
+        if starting.start is not None:
+            message = (
+                "a conversation goes on in the worktree it ran in, started from "
+                f"no branch: `{starting.start}` starts nothing here"
+            )
+            raise RefusedError(message, about=[starting.start])
+        held = next(
+            (
+                each
+                for each in self.kept().values()
+                if known_as in [each.session, each.known_as]
+            ),
+            None,
+        )
+        if held is not None:
+            message = f"lup holds `{known_as}` already, as `{held.name}`: a reply starts it again"
+            raise RefusedError(message, about=[held.name])
+        located = await Projects.located(Locating(repository=starting.repository))
+        room = self.room_of(located.opened.plan, starting.room)
+        history = self.kept_by_rooms().history(located.opening.common, runtime.name)
+        if runtime.resuming.resumable(history, worktree, known_as) is None:
+            message = (
+                f"{starting.repository}'s rooms keep no record of `{known_as}` run "
+                f"in {worktree}: a conversation goes on from a record they keep"
+            )
+            raise RefusedError(message, about=[known_as])
+        state = self.module.second_lup_state or platformdirs.user_state_path("lup")
+        launch = writing(state, runtime.name, known_as)
+        if launch is not None:
+            message = (
+                f"the second lup's launch `{launch}` still runs `{known_as}`, and "
+                "two processes writing one conversation branch its record: end it "
+                f"there first (`lup-dev spawn end {launch}`, or close its terminal)"
+            )
+            raise RefusedError(message, about=[known_as, launch])
+        self.limited(starting.repository)
+        agent = Agent.of(known_as)
+        await Inboxes.agent_named(
+            Named2(
+                repository=starting.repository,
+                agent=agent,
+                name=starting.name,
+                room=room.name,
+            )
+        )
+        kept = Session(
+            session=known_as,
+            repository=starting.repository,
+            common=located.opening.common,
+            runtime=runtime.name,
+            known_as=known_as,
+            worktree=worktree,
+            name=starting.name,
+            room=room.name,
+            model=starting.model,
+            effort=starting.effort,
+            moved_in=True,
+        )
+        self.keep(kept)
+        run = await self.opened(
+            kept, Begin(begun="resume", session=known_as, known_as=known_as)
+        )
+        await Inboxes.agent_started(Ending(repository=kept.repository, agent=agent))
+        if starting.prompt:
+            await self.ordered(known_as, Order(order="turn", text=starting.prompt))
+        return SessionTakenOver(
+            name=kept.name,
+            agent=agent,
+            room=room.name,
+            runtime=runtime.name,
+            worktree=worktree,
+            hid=RoomHid(count=len(run.hidden)) if run.hidden else None,
+            hidden=run.hidden,
+        )
+
+    def kept_by_rooms(self) -> Kept:
+        """Return where rooms keep what they share across sessions: each project's history, and each account's logins."""
+        if self.module.rooms_keep is None:
+            return Kept()
+        return Kept(data=self.module.rooms_keep)
+
+    def numbered(self, repository: str, room: str) -> str:
+        """Return a name for a session of `repository` in `room` that none it started has: the room's, then the first number free (`project-1`)."""
+        taken = [
+            each.name for each in self.kept().values() if each.repository == repository
+        ]
+        return next(
+            name
+            for number in itertools.count(1)
+            if (name := f"{room}-{number}") not in taken
+        )
+
+    def room_of(self, plan: Plan, name: str) -> RoomPlan:
+        """Return the room called `name` of the project whose plan is `plan`.
+
+        Raise `RefusedError` where it has none so called, naming those it has.
+        """
+        room = plan.room(name)
+        if room is None:
+            raise RefusedError(plan.unfurnished(name), about=[name])
+        return room
+
+    def lent(self, plan: Plan, common: Path) -> None:
+        """Refuse a session of the project whose plan is `plan`, whose common git directory is `common`, where a directory its profile lends can't be lent its room, naming it: before its worktree is made or anything started.
+
+        Its room checks each again as it starts, against everything it
+        mounts of its own (`lup.machine.rooms.lending`); this check is the
+        repository's alone, which a lend overlaps where its path is mistaken.
+        """
+        repository = Bind(source=mounted(common), read_only=False)
+        for each in plan.lent:
+            apart(loaned(each, Path.home()), [repository])
 
     def limited(self, repository: str) -> None:
         """Refuse a session past the limits on sessions running: on the machine, and of one repository."""
@@ -312,11 +691,17 @@ class Sessions(
     async def opened(self, session: Session, begin: Begin) -> Run:
         """Start a session's holder, then its room, which connects its runtime to the holder, and keep it running.
 
-        Raise `RefusedError` where either doesn't start.
+        The room is told its project's guidance, then each tool its agent may
+        call that no section names, by its name and summary, from what its
+        tool server will offer it, the machine's own tools among them, which
+        no module of the project serves (`Guidance.offering`). Raise
+        `RefusedError` where either doesn't start.
         """
         agent = Agent.of(session.session)
+        located = await Projects.located(Locating(repository=session.repository))
+        room = self.room_of(located.opened.plan, session.room)
         guidance = await Projects.guided(
-            Telling(repository=session.repository, agent=agent)
+            Telling(repository=session.repository, agent=agent, room=room.name)
         )
         container = f"lup-{session.repository}-{session.session}"
         sockets = (await Carrying.directory(Naming(container=container))).path
@@ -345,11 +730,13 @@ class Sessions(
             SessionRoom(
                 repository=session.repository,
                 session=session.session,
+                room=room.name,
                 container=container,
                 directory=sockets,
             )
         )
-        located = await Projects.located(Locating(repository=session.repository))
+        offered = await Carrying.offered(Visiting(directory=sockets))
+        told = guidance.offering(offered.plan.tools_for(type(offered.by).__name__))
         roomed = await Rooms.readied(
             RoomFor(
                 repository=session.repository,
@@ -360,15 +747,16 @@ class Sessions(
                     update={"model": session.model, "effort": session.effort}
                 ),
                 worktree=session.worktree,
-                guidance=guidance.text(),
+                guidance=told.text(),
                 account=session.account,
                 packages=located.opened.plan.roomed(),
                 secret_files=located.opened.plan.secret_files,
+                caches=located.opened.plan.caches,
                 declaration=located.opening.declaration,
-                serving=[each.named() for each in located.opened.plan.rooms()],
-                kept=Kept(data=self.module.rooms_keep)
-                if self.module.rooms_keep is not None
-                else Kept(),
+                serving=[each.named() for each in located.opened.plan.served_in(room)],
+                code=None if room.side == "dev" else located.opened.root,
+                lent=located.opened.plan.lent,
+                kept=self.kept_by_rooms(),
             )
         )
         run = Run(
@@ -419,6 +807,31 @@ class Sessions(
         except ValidationError as wrong:
             message = f"the session's holder answered what lup doesn't read: {wrong}"
             raise RefusedError(message) from wrong
+
+    @lup.command
+    async def empty_cache(self, named: CacheNamed, by: Operator) -> CacheEmptied:
+        """Empty a cache the project's rooms keep.
+
+        It's emptied while none of the project's sessions runs: the next
+        session to need what it held fetches it again, a toolchain or a
+        library built. `lup machine caches` lists them, with what each
+        holds. Refused while a session of the project runs, which may be
+        filling it or reading it: `lup stop` each first.
+        """
+        del by
+        kept = self.kept()
+        running = [
+            kept[each].name
+            for each in self.running
+            if each in kept and kept[each].repository == named.repository
+        ]
+        if running:
+            message = (
+                f"{listed(running)} of {named.repository} run, whose rooms may be "
+                f"filling or reading `{named.name}`: stop them first"
+            )
+            raise RefusedError(message, about=running)
+        return await Rooms.emptied(named)
 
     @lup.command(verb="interrupt", says="interrupt its turn")
     async def interrupt(self, of: AgentOf, by: Operator) -> TurnInterrupted:
@@ -526,9 +939,28 @@ class Sessions(
                 )
             )
         )
-        told = "\n\n".join(each for each in [*heeded.told, waiting] if each)
+        arriving = self.arriving(session, heard.event)
+        told = "\n\n".join(each for each in [arriving, *heeded.told, waiting] if each)
         answer = Answer(stamp=stamp, told=told, refused=heeded.refused)
         return runtime.hooks.answered(given.hook, payload, answer)
+
+    def arriving(self, session: Session, event: Happened | None) -> str:
+        """Return what a session taken over is told at its own conversation's first start here, once (`arrived`); nothing at any other event, or once it's told.
+
+        Told beside the start, it stays in the conversation, as a runtime
+        keeps what a session's start is told in its record and replays it on
+        a resume (Claude Code's and Codex's docs, read 2026-10-16; the second
+        lup's `docs/field-notes.md`, *A conversation resumed in a later
+        launch*), whatever starts its first turn.
+        """
+        own = isinstance(event, SessionStarted) and event.agent == Agent.of(
+            session.session
+        )
+        now = self.kept().get(session.session, session) if own else session
+        if not own or not now.moved_in:
+            return ""
+        self.keep(now.model_copy(update={"moved_in": False}))
+        return self.arrived
 
     async def kept_words(self, session: Session, event: Happened | None) -> None:
         """Say in the inbox that a conversation's turn started, or ended, keeping its last words of it, which answer what the operator told them since their last: what shows the agent at work, or not."""

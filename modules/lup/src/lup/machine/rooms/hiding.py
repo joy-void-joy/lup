@@ -1,8 +1,10 @@
-"""What a session's room hides of the repository it mounts: the files that hold secrets, and every worktree's own environment.
+"""What a session's room hides of the repository it mounts, and of each directory it's lent: the files that hold secrets, and every worktree's own environment.
 
 The machine walks the repository's directory as the room is about to start
 (`Search.found`), and asks its git objects which of the files found they hold
-(`hidden`) (`README.md` here, *What a room hides*):
+(`hidden`) (`README.md` here, *What a room hides*); it walks each directory
+the room is lent the same way, asking the store of the repository it is, where
+it's one (`lending.py`):
 - **A file with a secret's name** (`SecretFile`) is hidden unless the
   repository's store holds its exact content: it's hashed as git hashes a blob,
   and the store asked for that id. A room reads the store, so hiding committed
@@ -291,8 +293,8 @@ class Search(Model):
     and a room could plant a sparse one of a terabyte, in an instant, for the
     next start to hash."""
 
-    def found(self, tree: Path, git: Path) -> Found:
-        """Walk `tree`, holding the repository whose common git directory is `git`, for each file whose path from its worktree's root matches a pattern, those of them in a repository nested in it, each directory that couldn't be listed, and each worktree's environment.
+    def found(self, tree: Path, git: Path | None) -> Found:
+        """Walk `tree`, holding the repository whose common git directory is `git`, where it holds one, for each file whose path from its worktree's root matches a pattern, those of them in a repository nested in it, each directory that couldn't be listed, and each worktree's environment.
 
         A nested repository is a git directory other than `git`, with what's
         under it, and the directory holding it where it's that directory's
@@ -361,21 +363,24 @@ class Search(Model):
         )
 
 
-async def hidden(search: Search, tree: Path, store: Store) -> Found:
+async def hidden(search: Search, tree: Path, store: Store | None) -> Found:
     """Return what a room mounting `tree`, which holds the repository `store` reads, hides of it: each file with a secret's name whose exact content the store doesn't hold, each in a repository nested in it or too large to read; each directory that couldn't be listed; and each worktree's environment.
 
     Every file with a secret's name is hidden where the store reads objects
     from outside itself, through `objects/info/alternates` or a link under
-    `objects/`, from a store a room can't read; and where git can't say what
-    the store holds.
+    `objects/`, from a store a room can't read; where git can't say what
+    the store holds; and where there's no store, as in a directory lent to a
+    room that isn't a repository, or one whose git directory it doesn't hold
+    at its root (`lending.py`), every git directory in it a nested one.
     """
-    found = await asyncio.to_thread(search.found, tree, store.common)
+    common = None if store is None else store.common
+    found = await asyncio.to_thread(search.found, tree, common)
     unread = [*found.nested, *found.large]
     asked = [each for each in found.files if each not in unread]
     unchecked = found.model_copy(update={"unchecked": asked})
     if not asked:
         return found
-    if not await asyncio.to_thread(store.self_contained):
+    if store is None or not await asyncio.to_thread(store.self_contained):
         return unchecked
     try:
         digest = await store.object_format()

@@ -1,8 +1,10 @@
 """Claude Code, as lup holds its sessions: its room, its hooks, its held protocol and its CLI's channel.
 
-What each setting rests on was measured in the second lup (`docs/field-notes.md`,
-*Claude Code 2.1.296: launching a session*, *A session held with no terminal*,
-*A fork of a session*):
+What each setting rests on was read in Claude Code 2.1.296's docs, and
+measured in the second lup on 2.1.319 (2026-11-06 to 08) and 2.1.325
+(2026-11-16) (the second lup's `docs/field-notes.md`, *Claude Code 2.1.296:
+launching a session*, *A session held with no terminal*, *A fork of a
+session*):
 - **Settings outside the repository.** `--setting-sources user` drops the
   project's `.claude/` and `CLAUDE.md`, and `--settings` sits above the user's
   own, its `env` outranking theirs. `--strict-mcp-config` keeps every server but
@@ -44,7 +46,7 @@ from lup.core.doors.events import (
     TurnStarted,
 )
 from lup.core.doors.parties import Agent
-from lup.core.runtimes.claude_records import ClaudeRecords
+from lup.core.runtimes.claude_records import ClaudeRecords, ClaudeResuming
 from lup.core.runtimes.runtime import (
     Answer,
     Begin,
@@ -65,7 +67,7 @@ from lup.core.runtimes.runtime import (
     Stamp,
 )
 from lup.core.types import Model
-lazy from lup.core.runtimes.records import Records
+lazy from lup.core.runtimes.records import Records, Resuming
 
 NAME = "claude"
 """lup's name for Claude Code, which its sessions, a profile's defaults and an
@@ -91,8 +93,9 @@ class ClaudeRooming(Rooming):
     tool_timeout: timedelta = timedelta(days=24)
     """How long a call to lup's tools may run, `wait_inbox` and `ask` among
     them: about the most Claude Code takes, which clamps a server's timeout to
-    24.8 days (`docs/field-notes.md`, *MCP in a launched session*), since a
-    call held on the operator's answer waits as long as they take."""
+    24.8 days, as its 2.1.296 binary read (2026-10-13; the second lup's
+    `docs/field-notes.md`, *MCP in a launched session*), since a call held
+    on the operator's answer waits as long as they take."""
     variables: dict[str, str] = {
         "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS": "0",
         "DISABLE_AUTOUPDATER": "1",
@@ -548,10 +551,13 @@ class ClaudeCode(Runtime):
     name: str = NAME
     tells_subagent_ends: bool = True
     """A subagent's end queues a task notification holding their last message
-    whole, which starts a turn of the idle session (`docs/field-notes.md`,
-    *Claude Code hands the parent the result itself*)."""
+    whole, which starts a turn of the idle session: read in Claude Code
+    2.1.308's binary and its records of lup's sessions, where 107 of 126 task
+    notifications started one (2026-10-22; the second lup's
+    `docs/field-notes.md`, *A subagent's end*)."""
     rooming: Rooming = Field(default_factory=ClaudeRooming)
     hooks: Hooks = Field(default_factory=ClaudeHooks)
     holder: Holder = Field(default_factory=ClaudeHolder)
     channel: Channel = Field(default_factory=ClaudeChannel)
     records: Records = Field(default_factory=ClaudeRecords)
+    resuming: Resuming = Field(default_factory=ClaudeResuming)

@@ -21,3 +21,7 @@ class GateLayout(Model):
     def runs(self) -> Path:
         """The directory of the runs recorded, a file each, named by what it ran on: the last run on those files."""
         return self.common / "lup" / "gate" / "runs"
+
+    def apart(self, commit: str) -> Path:
+        """Where the machine checks `commit` out to run the gate on it apart from every worktree, as on a merge lup made: in the git directory, which a room of the repository mounts."""
+        return self.common / "lup" / "gate" / "apart" / commit

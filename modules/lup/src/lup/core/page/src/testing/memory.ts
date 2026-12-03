@@ -64,7 +64,7 @@ export class Memory implements Source {
             reaches: null,
             sighted: null, standing: null,
             aside: [],
-            home: null,
+            home: null, beside: null,
             spans: [{ text: `${part.held ? "[ ]" : "[x]"} ${part.text}`, tone: "strong", ticking: null, gauge: null, refers: null }],
         });
         const place = (id: string, summary: string, placed: readonly Part[]): Block => ({
@@ -75,7 +75,7 @@ export class Memory implements Source {
             reaches: null,
             sighted: null, standing: null,
             aside: [],
-            home: null,
+            home: null, beside: null,
             kind: "sent-to",
             summary: [{ text: summary, tone: "strong", ticking: null, gauge: null, refers: null }],
             open: null,
@@ -111,6 +111,11 @@ export class Memory implements Source {
         return () => {
             watches.delete(answered);
         };
+    }
+
+    /** Say how many read `viewing` now: each page's fold reading it as it opens, until it stops. */
+    watching(viewing: Viewing): number {
+        return this.#watches.get(viewKey(viewing))?.size ?? 0;
     }
 
     write(comment: Comment): void {
@@ -183,7 +188,8 @@ export class Memory implements Source {
     }
 }
 
-const core = declared as Looks;
+// TypeScript reads the JSON's arrays as arrays, where the schema says a layout has a column at least: the core wrote it to its schema.
+const core = declared as unknown as Looks;
 
 /** The kinds the core declares, as the core's own declaration gives them, and a module's `note` fold kind: what the page's promises lay their blocks out with. */
 export const looks: Looks = {

@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from lup.core.doors.door import Method
 
+lazy from lup.core.command_line.filled import marked
 lazy from lup.core.shell.draft import Commenting
 lazy from lup.core.shell.view import ViewDoor
 
@@ -41,28 +42,32 @@ class BlockError(LupError):
 
 
 class Ticking(Model):
-    """How a span says the time since a moment, said again as the time passes: `waiting 5m`, `3s ago`."""
+    """How a span says the time since a moment, said again as the time passes: `waiting 5m`, `3s ago`.
+
+    It says the time between what goes before it and what goes after it, joined
+    as they are, so Python and the page say it alike with nothing to fill in.
+    """
 
     since: datetime
-    said: str = "{}"
-    """What it says, `{}` standing for the time since `since` as the page says a
-    time (`3s`, `5m`, `2h`, `4d`): `waiting {}`, `{} ago`."""
+    before: str = ""
+    """What it says before the time: `waiting `."""
+    after: str = ""
+    """What it says after the time: ` ago`."""
     first: str | None = None
     """What it says instead for its first minute, where that's other: `just in`."""
 
     def saying(self, now: datetime) -> str:
-        """Return what it says at `now`, as the page says it then (`page/src/shell/ticking.ts`): what it says for its first minute where it says other, else its words with the time since its moment for `{}`.
+        """Return what it says at `now`, as the page says it then (`page/src/shell/ticking.ts`): what it says for its first minute where it says other, else the time since its moment between what goes before and after it.
 
         >>> from datetime import UTC, timedelta
         >>> since = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-        >>> Ticking(since=since, said="waiting {}").saying(since + timedelta(minutes=19))
+        >>> Ticking(since=since, before="waiting ").saying(since + timedelta(minutes=19))
         'waiting 19m'
         """
         seconds = (now - self.since).total_seconds()
         if self.first is not None and seconds < 60:
             return self.first
-        # lup: ignore("string-replace", why="a template's one placeholder filled, as the page fills it, not text taken apart")
-        return self.said.replace("{}", passed(seconds))
+        return f"{self.before}{passed(seconds)}{self.after}"
 
 
 def passed(seconds: float) -> str:
@@ -103,6 +108,53 @@ class Viewing(Model):
     """The view's name: its method's."""
     given: dict[str, JsonValue] = {}
     """What the view takes, as JSON."""
+    filled: list[str] = []
+    """The fields of what the view takes that `given` leaves out, each typed
+    `lup.Repository`, which the dashboard gives the repository of the project
+    it shows the view for, as the command line fills one from where it's
+    typed: a pane's view a module declares once for every project (`shown`)."""
+
+    @classmethod
+    def shown(cls, view: Method, *, module: str | None = None) -> Viewing:
+        """Return `view`, a view read through its class, given nothing but the repository of the project whose dashboard shows it, in each field typed `lup.Repository`: what a pane a module declares for every project shows.
+
+        Raise `BlockError` where `view` isn't a view, or takes a field with no
+        default that isn't a repository, which nothing would give it there.
+        """
+        if not isinstance(view.door, ViewDoor):
+            message = f"a block reads `{view.taken.name}`, which isn't a view"
+            raise BlockError(message, about=[view.taken.qualified])
+        taken = view.taken.given().annotation
+        filled = marked(taken, "repository") if is_model(taken) else []
+        unfilled = [
+            name
+            for name, field in (taken.model_fields if is_model(taken) else {}).items()
+            if field.is_required() and name not in filled
+        ]
+        if unfilled:
+            message = (
+                f"a pane shows `{view.taken.name}` given only the repository it's "
+                f"shown for, and it takes {', '.join(f'`{each}`' for each in unfilled)}"
+            )
+            raise BlockError(message, about=[view.taken.qualified])
+        return cls(module=module, view=view.taken.name, filled=filled)
+
+    def where(self, repository: str | None) -> Viewing:
+        """Return it given `repository`, the project's whose dashboard shows it, in each field it leaves to be filled there (`filled`); as it is where there's none.
+
+        >>> Viewing(view="trial", filled=["repository"]).where("harmon").given
+        {'repository': 'harmon'}
+        """
+        if repository is None or not self.filled:
+            return self
+        return self.model_copy(
+            update={
+                "given": {
+                    **dict.fromkeys(self.filled, repository),
+                    **self.given,
+                }
+            }
+        )
 
     @classmethod
     def of(
@@ -331,6 +383,11 @@ class Shown(Model):
     """Where it lives, one level up, which `gd` goes to with nothing cited
     under the cursor: an item's concern, a concern's holder; none where it
     lives nowhere else."""
+    beside: Viewing | None = None
+    """The view shown beside it while the cursor is in it, in a pane of a
+    layout following the one it's in (`lup.core.shell.layouts.Following`): a
+    run's paper beside the run; none where it shows nothing beside it, and the
+    pane goes on showing what the block holding it does."""
     shows: ClassVar[dict[str, bool]] = {}
     """The fields saying what the block shows itself, apart from what's under
     it, each marked to include, which the version the core works out is a
@@ -630,6 +687,10 @@ class Diff(Shown):
     says: list[str] = []
     """What its header says after what the change did to it."""
     marks: list[Mark] = []
+    context: int = 3
+    """How many unchanged lines stay shown either side of each line the change
+    adds or removes, or a mark covers: a run of the others folds in the shell's
+    `lines` kind where it's at least this long, and two lines long at least."""
     open: bool | None = None
     """Whether it's open under its header; none for as the `file` kind says."""
     shows: ClassVar[dict[str, bool]] = {"path": True, "before": True, "after": True}

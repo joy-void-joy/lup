@@ -2,12 +2,12 @@
 
 A project runs the commit the operator approved last (`Approvals`), written
 out from git's objects (`Trees`), and nothing before their first approval.
-Opening it plans its declaration in a container, which prints the plan, then
-starts its containers from the plan, in place of those it ran before: one for
-every part holding nothing, and one for each part holding something that isn't
-the whole machine's, given only the secrets it holds. Each container's
-directory of sockets comes from `Carrying`, which is told where each part runs
-(`README.md` here, *Projects*).
+Opening it plans its declaration in a container, the repository's own layer
+over it, which prints the plan, then starts its containers from the plan, in place
+of those it ran before: one for every part holding nothing, and one for each
+part holding something that isn't the whole machine's, given only the secrets
+it holds. Each container's directory of sockets comes from `Carrying`, which is
+told where each part runs (`README.md` here, *Projects*).
 
 A project's Python environment is made in its container, as rooms make theirs:
 the machine's own uv-managed interpreters mounted read-only, nothing fetched,
@@ -17,11 +17,12 @@ what it synced and kept before, and code running in one container never writes
 what another imports or reads what another keeps.
 """
 
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, SkipValidation, TypeAdapter, ValidationError
 from tenacity import (
     AsyncRetrying,
     retry_if_exception_type,
@@ -31,20 +32,21 @@ from tenacity import (
 
 import lup
 from lup.core.command_line.filled import Common, Declaration, Repository
+from lup.core.declaration.layout import MachineLayout
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
 from lup.core.doors.events import Stopping
 from lup.core.doors.parties import Agent, Machine, Operator
 from lup.core.doors.parts import Data, Part, Program, Runtime, SshAgent
 from lup.core.errors import LupError
-from lup.core.running.plan import Name, PartPlan, Plan
+from lup.core.running.plan import DEV, Name, PartPlan, Plan
 from lup.core.running.wire import Planning, Rendering, Start, read
 from lup.core.shell.blocks import Blocks, Fold, Line, Span
 from lup.core.store import layout
 from lup.core.told.guidance import Guidance
 from lup.core.types import Model
 from lup.machine.approvals import Approvals, Asking
-from lup.machine.carrying import Carrying, Naming, Placement, Placing
+from lup.machine.carrying import Carrying, Draining, Naming, Placement, Placing
 from lup.machine.containers import (
     Bind,
     Clearing,
@@ -57,8 +59,9 @@ from lup.machine.containers import (
 )
 from lup.machine.logins import Borrowing, Logins
 from lup.machine.secrets import Holding, Secrets
-from lup.machine.settings import Lending
+from lup.machine.settings import Configured, Lending
 from lup.machine.trees import Commit, Exporting, Trees
+lazy from lup.machine.module import Hosting
 
 PLANS = TypeAdapter[Plan](Plan)
 
@@ -120,6 +123,19 @@ class Lent(Model):
 OPENINGS = TypeAdapter(dict[str, Opening])
 
 
+def homed(path: Path, home: Path) -> Path:
+    """Return `path` with a leading `~` read as `home`, as a directory a part is lent is written (`PartPlan.lent`); any other as it is.
+
+    >>> homed(Path("~/.claude/projects"), Path("/home/op"))
+    PosixPath('/home/op/.claude/projects')
+    """
+    match path.parts:
+        case ("~", *rest):
+            return home.joinpath(*rest)
+        case _:
+            return path
+
+
 class Locating(Model):
     """A project, by its repository, as lup names it."""
 
@@ -134,10 +150,13 @@ class Located(Model):
 
 
 class Telling(Model):
-    """A session of a project, whose guidance at its start is asked for: the project, and the session's own agent."""
+    """A session of a project, whose guidance at its start is asked for: the project, the session's own agent, and the room it's in."""
 
     repository: str
     agent: Agent
+    room: str = DEV
+    """The project's room the session is in, whose modules' sections alone
+    it's told."""
 
 
 class Sharing(Model):
@@ -159,6 +178,10 @@ class Sharing(Model):
     """Where the machine keeps its parts' data: each part's own directory
     there is mounted at its own path, so it keeps what it kept before."""
     plan: Plan
+    home: Path = Field(default_factory=Path.home)
+    """The operator's home, which a directory a part is lent reads its
+    leading `~` from (`PartPlan.lent`), and its container's user has as
+    theirs."""
 
 
 class Shared(Model):
@@ -173,6 +196,12 @@ class Shared(Model):
 
 class Statusing(Model):
     """Asking what the machine runs, giving nothing."""
+
+
+class Listed(Model):
+    """The projects the machine runs, by their repositories' names, in the order they were opened."""
+
+    repositories: list[str] = []
 
 
 class Registered(Done):
@@ -257,6 +286,7 @@ class Projects(
 ):
     """The machine's part running each project: planning its declaration in a container, and starting the containers its plan says."""
 
+    module: Hosting
     places: Data
     """Each container's Python environment, uv cache and parts' data, a
     directory each, by the container's name."""
@@ -291,6 +321,14 @@ class Projects(
     """How many times a project was opened since the machine's parts started:
     each opening's containers are named with it, so they start beside those
     they replace."""
+    draining: timedelta = timedelta(days=7)
+    """How long a container a newer opening replaced may go on answering the
+    calls it was answering, at most, before it's stopped with them: as long as
+    a wait on the inbox holds where it says no `within` (`Inboxes.longest`),
+    so a held wait ends first."""
+    retiring: dict[str, SkipValidation[asyncio.Task[None]]] = {}
+    """Each container a newer opening replaced that still answers a call, by
+    its name, and what stops it once it answers none."""
 
     def container(self, source: Source, part: PartPlan | None) -> str:
         """Return the name of the container of this opening running `part`, or the project's own for its parts holding nothing."""
@@ -523,7 +561,12 @@ class Projects(
         interpreters: Path,
         sockets: Path,
     ) -> Spec:
-        """Return the container named `name` of `parts`, one for the whole machine: the machine's tree, environment and interpreters read-only at their own paths, the data each kept on the machine, and the store's directory where one holds its database, its sockets in memory.
+        """Return the container named `name` of `parts`, one for the whole machine: the machine's tree, environment and interpreters read-only at their own paths, the data each kept on the machine, the store's directory where one holds its database, each directory of the operator's they're lent that's there, read-only at its own path, its user's home theirs, and its sockets in memory.
+
+        A directory lent that isn't there as the container starts is left
+        out, and lent once it's there and the machine starts the container
+        again: podman can't mount what isn't there. What a part keeps is
+        mounted after what it's lent, so it stays writable inside it.
 
         Its Python runs isolated (`-I`), from `/`, so no tree it starts in,
         the installed `lup`'s `lup/machine/` among them, is searched for
@@ -544,6 +587,13 @@ class Projects(
             for each in dict.fromkeys(sharing.paths)
             if each not in [sharing.root, sharing.environment, interpreters]
         ]
+        lent = [
+            path
+            for each in dict.fromkeys(
+                directory for part in parts for directory in part.lent
+            )
+            if (path := homed(each, sharing.home)).is_absolute() and path.is_dir()
+        ]
         return Spec(
             name=name,
             image=self.image(sharing.repository, packages),
@@ -559,12 +609,14 @@ class Projects(
                 Bind(source=sharing.environment.resolve(), target=sharing.environment),
                 Bind(source=interpreters.resolve(), target=interpreters),
                 *imported,
+                *(Bind(source=each.resolve(), target=each) for each in lent),
                 *(
                     Bind(source=each.resolve(), target=each, read_only=False)
                     for each in kept
                 ),
                 Bind(source=sockets, target=Path("/run/lup"), read_only=False),
             ],
+            home=sharing.home if any(each.lent for each in parts) else None,
             output=self.output(name),
         )
 
@@ -587,7 +639,7 @@ class Projects(
 
     @lup.service
     async def guided(self, telling: Telling, by: Machine) -> Guidance:
-        """Render what a session of a project running is told at its start, its declaration at the commit it runs loaded in a container, run to its end, which prints it.
+        """Render what a session of a project running is told at its start, in the room it's in, its declaration at the commit it runs loaded in a container, run to its end, which prints it.
 
         Raise `RefusedError` where it isn't running, or its guidance doesn't
         render.
@@ -607,6 +659,7 @@ class Projects(
             root=source.root,
             declaration=located.opening.declaration,
             agent=telling.agent,
+            room=telling.room,
         )
         name = f"lup-told-{telling.repository}"
         finished = await Containers.ran(
@@ -699,16 +752,20 @@ class Projects(
 
     @lup.on(Stopping)
     async def closed(self, stopping: Stopping) -> None:
-        """Stop each container of each project running, and of each part one for the whole machine, as the machine's parts stop: nothing would route calls to it.
+        """Stop each container of each project running, each one a newer opening replaced that still answers a call, and each of a part one for the whole machine, as the machine's parts stop: nothing would route calls to it.
 
         Each is asked to stop, whichever another failed to; raise
         `ContainerError` naming each that didn't.
         """
         del stopping
+        for task in self.retiring.values():
+            task.cancel()
         names = [
             *(name for opened in self.projects.values() for name in opened.containers),
+            *self.retiring,
             *self.machinewides.containers,
         ]
+        self.retiring = {}
         refusals: list[str] = []
         for name in names:
             try:
@@ -720,6 +777,12 @@ class Projects(
         if refusals:
             raise ContainerError("; ".join(refusals))
 
+    @lup.service
+    async def projects_open(self, asking: Statusing, by: Machine) -> Listed:
+        """Return the projects the machine runs, by their repositories: what its dashboard serves beside the home repository's, a tab each."""
+        del asking, by
+        return Listed(repositories=list(self.projects))
+
     @lup.view
     async def status(self, asking: Statusing, by: Operator) -> Blocks:
         """Show what the machine runs, a line each.
@@ -727,14 +790,15 @@ class Projects(
         The containers of its parts one for the whole machine, then each
         project open, the commit it runs, each of its containers, whether it's
         running and where what it prints goes, and the parts waiting for a
-        secret or what the machine couldn't lend them; and each project
+        secret or what the machine couldn't lend them; each container a newer
+        opening replaced that still answers the calls it had; and each project
         registered that isn't open, with why where opening it was refused.
         """
         del asking, by
         shared = self.machinewides
         alive = (
             (await Containers.alive(Clearing())).names
-            if self.projects or shared.containers
+            if self.projects or shared.containers or self.retiring
             else []
         )
 
@@ -820,7 +884,25 @@ class Projects(
             for repository in self.kept()
             if repository not in self.projects
         ]
-        shown = [*machine, *running, *closed]
+        replaced = (
+            [
+                Fold(
+                    id="replaced",
+                    kind="project",
+                    summary=[
+                        Span(text="replaced", tone="strong"),
+                        Span(
+                            text=" by a newer opening, answering the calls they had",
+                            tone="muted",
+                        ),
+                    ],
+                    content=[container(name) for name in self.retiring],
+                )
+            ]
+            if self.retiring
+            else []
+        )
+        shown = [*machine, *running, *replaced, *closed]
         return Blocks.of(
             *(shown or [Line.of("nothing", "nothing is registered or open", "muted")])
         )
@@ -894,7 +976,8 @@ class Projects(
 
         A restart cuts no call: this opening's containers start beside those
         the project runs, calls are routed to them, and only then are those
-        stopped, each finishing the calls it's answering. Where one of this
+        stopped, each once it answers no call (`retire`), however long one is
+        held, `draining` at most. Where one of this
         opening's containers doesn't start, those that did are stopped, and
         the project runs on as it did. Raise `RefusedError` where nothing of
         it is approved yet, or a container doesn't start.
@@ -980,8 +1063,13 @@ class Projects(
             Placing(repository=opening.repository, plan=plan, placements=placements)
         )
         before = self.projects.get(opening.repository)
-        for name in [] if before is None else before.containers:
-            await Containers.stopped(Named(name=name))
+        replaced = [] if before is None else before.containers
+        busy = await Carrying.drained(Draining(containers=replaced, within=timedelta()))
+        for name in replaced:
+            if name in busy.left:
+                self.retire(name)
+            else:
+                await Containers.stopped(Named(name=name))
         opened = Opened(
             repository=opening.repository,
             commit=approved.commit,
@@ -995,18 +1083,36 @@ class Projects(
         self.kept_with(opening)
         return opened
 
-    async def planned(self, source: Source) -> Plan:
-        """Plan the project's declaration in a container, and read the plan it prints.
+    def retire(self, name: str) -> None:
+        """Stop the container named `name` once it answers no call, or `draining` from now with what it still answers, without holding the opening that replaced it: it's routed no new call."""
 
-        Raise `RefusedError` where it doesn't plan.
+        async def retired() -> None:
+            await Carrying.drained(Draining(containers=[name], within=self.draining))
+            self.retiring = {
+                each: task for each, task in self.retiring.items() if each != name
+            }
+            await Containers.stopped(Named(name=name))
+
+        self.retiring = {**self.retiring, name: asyncio.ensure_future(retired())}
+
+    async def planned(self, source: Source) -> Plan:
+        """Plan the project's declaration in a container, the repository's own layer over it (`layers`), and read the plan it prints.
+
+        Raise `RefusedError` where it doesn't plan, a layer that's there and
+        doesn't load among it.
         """
         opening = source.opening
         await lup.saying(f"planning {opening.repository}'s declaration")
-        asked = Planning(root=source.root, declaration=opening.declaration)
+        layers = self.layers(opening)
+        asked = Planning(
+            root=source.root, declaration=opening.declaration, layers=layers
+        )
         name = f"lup-plan-{opening.repository}"
+        spec = self.spec(source, name, name, None)
+        layered = [Bind(source=each.resolve(), target=each) for each in layers]
         finished = await Containers.ran(
             Once(
-                spec=self.spec(source, name, name, None),
+                spec=spec.model_copy(update={"binds": [*spec.binds, *layered]}),
                 given=asked.model_dump_json(),
             )
         )
@@ -1036,6 +1142,24 @@ class Projects(
             )
             raise RefusedError(message)
         return plan
+
+    def layers(self, opening: Opening) -> list[Path]:
+        """Return the layers `opening`'s declaration is planned with: the repository's own (`MachineLayout.local`), where it's there; never the machine's.
+
+        The repository's own is the operator's file for it alone, the other
+        repositories they relate to it among it, outside every room's mounts,
+        so no room writes what the project is planned with; it's mounted
+        read-only in the container planning it, at its own path, from
+        wherever it resolves to, as a layer kept with the operator's dotfiles
+        is a link. The machine's layer holds what's never lent to a container
+        (`lup.private`'s values), so what it sets, a profile among it, reaches
+        `lup` at the operator's terminal and not what a project runs.
+        """
+        machine = MachineLayout(
+            configuration=self.module.configuration or Configured().xdg_config_home
+        )
+        own = machine.local(opening.repository, opening.declaration)
+        return [own] if own.is_file() else []
 
     async def lent(
         self, opening: Opening, part: PartPlan, secrets: dict[str, str]
@@ -1159,15 +1283,8 @@ class Projects(
                 "image": image,
                 "binds": [*spec.binds, *lending(lent)],
                 "hidden": [*spec.hidden, *keys(lent)],
-                "env": {
-                    **spec.env,
-                    **(
-                        {}
-                        if lent is None or lent.ssh is None
-                        else {"HOME": str(lent.ssh.home)}
-                    ),
-                    "LUP_ASKED": start.model_dump_json(),
-                },
+                "env": {**spec.env, "LUP_ASKED": start.model_dump_json()},
+                "home": None if lent is None or lent.ssh is None else lent.ssh.home,
                 "output": self.output(name),
             }
         )

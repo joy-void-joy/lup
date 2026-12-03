@@ -229,7 +229,7 @@ class Piling(Model):
 
 
 class Converting(Model):
-    """A repository's frictions and concerns to bring over from the second lup's ledger, once."""
+    """A repository's frictions and concerns to bring over from the second lup's ledger, each once."""
 
     ledger: Path
     """The second lup's ledger: its SQLite file, read and never written."""
@@ -296,12 +296,15 @@ class ItemsSeen(Done):
 
 
 class Naming(Model):
-    """An agent of a repository named, as their session says its name, under the agent who spawned them where one did."""
+    """An agent of a repository named, as their session says its name, under the agent who spawned them where one did, in the project's room their session runs in where it's said."""
 
     repository: str
     agent: Agent
     name: str
     spawner: Agent | None = None
+    room: str | None = None
+    """The project's room their session runs in, by its name: the dev side's
+    `dev`, or one on the project side."""
 
 
 class Ending(Model):
@@ -346,11 +349,12 @@ class Untold(Model):
 
 
 class Posting(Model):
-    """An item of a module's own kind, said by an agent to the operator in the concern the agent works in: a branch that waits on the operator's review, as a landing says it."""
+    """An item of a module's own kind, said to the operator by an agent, in the concern the agent works in, or by lup itself: a branch that waits on the operator's review, as a landing says it, or a commit waiting on their approval."""
 
-    by: Agent
+    by: Agent | None = None
     """The agent it's said by, in whose conversation it shows: the one whose
-    call it came from."""
+    call it came from; none for lup itself, as what lup's own parts post for
+    the operator, under lup's own party (`lup`)."""
     repository: str
     """The repository whose inbox keeps it."""
     kind: str
@@ -370,6 +374,10 @@ class Posting(Model):
     """How the operator's views lay it out beyond its words, as its kind says
     (`Item.laid`): it opens its own module's view, and offers its own module's
     commands, alone."""
+    their_own: bool = False
+    """Whether the operator's own act posts it, as `lup` asking for an approval
+    at their terminal does: they know of it already, so no desktop notice tells
+    them of it (`Item.their_own`)."""
 
     @classmethod
     def of(
@@ -377,11 +385,12 @@ class Posting(Model):
         kind: type[Item],
         said: BaseModel | None = None,
         *,
-        by: Agent,
+        by: Agent | None = None,
         repository: str,
         text: str,
+        their_own: bool = False,
     ) -> Posting:
-        """Return an item of `kind`, its own fields `said`'s, said by `by` in `repository`'s inbox in `text`: whether it waits and how it's laid out as its kind says of it, which the inbox keeps with it, holding no class of a project's own kind.
+        """Return an item of `kind`, its own fields `said`'s, said by `by`, lup itself where it's none, in `repository`'s inbox in `text`, posted by the operator's own act where `their_own` says so: whether it waits and how it's laid out as its kind says of it, which the inbox keeps with it, holding no class of a project's own kind.
 
         Raise `ValidationError` where `said` doesn't make an item of `kind`.
         """
@@ -400,6 +409,7 @@ class Posting(Model):
             fields=fields,
             waits=item.waits(),
             laid=item.laid(),
+            their_own=their_own,
         )
 
 
@@ -417,6 +427,11 @@ class Settling(Model):
     """The item, by its number."""
     text: str
     """What came of it, in words: `on trial at 4f2a1c0`, or the operator's own."""
+    laid: Laid | None = None
+    """How the item is laid out from then on, where what came of it changes
+    what can be done with it, as a branch put on trial is accepted next: its
+    fold's summary, the view it opens and what it offers, of its own module
+    alone; none to leave it laid out as it was."""
 
 
 # What stands, as data
@@ -570,6 +585,40 @@ class Everywhere(Model):
     inboxes: list[Inboxed] = []
 
 
+type Asks = Literal["question", "problem", "disagreement", "block", "done", "posted"]
+"""What something waiting on the operator asks of them: a question's answer,
+asked or sent as a message; a problem's or a disagreement's, each a message's
+tone; a block's; a concern's clearing, its agent saying it's done; or what a
+module's own kind of item waits for."""
+
+
+class Waiting(Model):
+    """One thing waiting on the operator, as a desktop notice tells of it: where it is, what makes it the one it is, who it's from, what it asks, and its first line."""
+
+    repository: str
+    number: Cited
+    """Its number, `@12`: an item's, or a concern's."""
+    since: Annotated[int, Ge(0), Lt(2**63)]
+    """The store's key it came to wait at, which with its number makes it the
+    one it is: an item's own; for a concern, its newest item's as its agent
+    said it's done, so a concern said done again with nothing new in it is the
+    same wait, and one said done after something new is another."""
+    by: str
+    """Who it's from, as `@` cites them, or `lup`: an item's writer, or the
+    agent saying a concern is done."""
+    asks: Asks
+    line: str
+    """Its first line: an item's words', a concern's title."""
+    their_own: bool = False
+    """Whether the operator's own act brought it (`Item.their_own`)."""
+
+
+class WaitingNow(Model):
+    """What waits on the operator, in every repository the store holds, as it stands: each repository's in turn, oldest first."""
+
+    waiting: list[Waiting] = []
+
+
 class Since(Model):
     """Which items to read: those the store kept after one of its keys, every repository's."""
 
@@ -614,9 +663,18 @@ class SaidSince(Model):
 
 
 class PartiesOf(Model):
-    """A repository whose parties to show."""
+    """A repository whose parties to show: every one, or some agents alone, each with the parties under them, as a project's dashboard shows a run's session and its subagents."""
 
     repository: Repository
+    agents: list[str] | None = None
+    """The agents to show alone, by lup's id for each (`lup.Agent.id`), which
+    stays put as they're renamed: each laid out as the list of every party
+    lays it out, what's under them in it. None for every party."""
+    side: Literal["dev", "project"] | None = None
+    """Only the parties of one side: the agents whose sessions run in a room of
+    that side (`lup.core.declaration.rooms`), a session in no room the dev
+    side's, and on the dev side the piles too. None for both, the project
+    side's agents set aside in one fold of their own after the dev side's."""
 
 
 class PartyOf(Model):

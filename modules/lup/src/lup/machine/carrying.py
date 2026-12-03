@@ -4,8 +4,9 @@ Each container lup starts gets a directory of sockets of its own, mounted at
 `/run/lup` in it: `calling.sock`, which it calls out through, and
 `listening.sock`, which it answers calls on. Who a call is by is this part's
 word, from the directory it came in on, never what the call says: a project's
-container is its project's `Codebase`, a session's room is that session's
-`Agent`, the operator's directory is the `Operator`. A room may say which of
+container is its project's `Codebase`, the container of a part one for the
+whole machine is `Machinewide`, a session's room is that session's `Agent`,
+the operator's directory is the `Operator`. A room may say which of
 its session's conversations calls, a subagent's, and nothing else of who it
 is. Every socket is a file in a directory no other container mounts,
 never an abstract socket, which rooms, sharing the machine's network, could
@@ -16,8 +17,10 @@ The sockets themselves, binding and forwarding, are the environment's
 (`Listens`); this part keeps where each part runs and decides each route.
 """
 
+import asyncio
 import hashlib
 from abc import ABC, abstractmethod
+from datetime import timedelta
 from pathlib import Path
 
 from pydantic import Field, JsonValue, TypeAdapter, ValidationError
@@ -25,10 +28,10 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 import lup
 from lup.core.doors.door import RefusedError
 from lup.core.doors.events import Heeded
-from lup.core.doors.parties import Agent, Codebase, Machine, Operator
+from lup.core.doors.parties import Agent, Codebase, Machine, Machinewide, Operator
 from lup.core.doors.parts import Part, Runtime
 from lup.core.errors import LupError
-from lup.core.running.plan import Name, Plan
+from lup.core.running.plan import DEV, Name, Plan
 from lup.core.running.wire import (
     Answered,
     Call,
@@ -68,12 +71,15 @@ class Placement(Model):
 
 
 class SessionRoom(Model):
-    """A session's room, as `Carrying` vouches for what calls from it: the project it works on, the session it's for, and its directory of sockets."""
+    """A session's room, as `Carrying` vouches for what calls from it: the project it works on, the session it's for, the project's room it's in, and its directory of sockets."""
 
     repository: Name
     """The project the session works on, as lup names it."""
     session: str
     """lup's id for the session, whose agent every call from it is by."""
+    room: str = DEV
+    """The project's room the session is in, by its name, whose modules alone
+    hear its events and serve it tools."""
     container: str
     directory: Path
     """Its sockets' directory on the machine, mounted at `/run/lup` in it."""
@@ -86,10 +92,11 @@ class Leaving(Model):
 
 
 class Vouched(Model):
-    """Who a call is by, as the socket it came in on says, and the project it's of: theirs, where the operator names one."""
+    """Who a call is by, as the socket it came in on says, the project it's of (theirs, where the operator names one), and the project's room it came from, where it's a session's."""
 
     by: Caller
     repository: str | None
+    room: str | None = None
 
 
 class Placing(Model):
@@ -138,6 +145,30 @@ class Route(Model):
     """The socket of the container whose part answers it; none where the
     machine's own parts do."""
     call: Call
+    container: str | None = None
+    """The project's container answering it, by its name, where one does: it
+    answers the call until whoever carries it says it's delivered
+    (`Carrying.delivered`), which a container a newer opening replaced is
+    stopped after."""
+
+
+class Delivered(Model):
+    """A call carried to a project's container, answered or cut: one fewer it answers."""
+
+    container: str
+
+
+class Draining(Model):
+    """Containers to wait on until none answers a call, and how long at most."""
+
+    containers: list[str]
+    within: timedelta
+
+
+class Drained(Model):
+    """The containers still answering a call as a wait on them ended: none where each came to answer none in time."""
+
+    left: list[str] = []
 
 
 class Naming(Model):
@@ -214,6 +245,12 @@ class Carrying(Part, machine=True, shared=True):
     hold the machine, from the home repository's approved commit."""
     rooms: list[SessionRoom] = []
     """Each session's room that's running."""
+    answering: dict[str, int] = {}
+    """How many calls each project's container answers, by its name: routed to
+    it, and not yet delivered."""
+    changes: asyncio.Event = Field(default_factory=asyncio.Event)
+    """Set as a container comes to answer one call fewer, then made anew: what
+    a wait for a container to drain waits on."""
 
     def operator(self) -> Path:
         """Return the operator's directory of sockets, which no container mounts: a call coming in there is the operator's."""
@@ -347,7 +384,7 @@ class Carrying(Part, machine=True, shared=True):
 
     @lup.service
     async def heard(self, hearing: Hearing, by: Machine) -> Heeded:
-        """Carry a session's event to every part of its project hearing it, in its project's containers and in the session's own room, and return what they answered: their words in that order, and the first refusal.
+        """Carry a session's event to every part of its room's modules hearing it, in its project's containers and in the session's own room, and return what they answered: their words in that order, and the first refusal.
 
         A container that doesn't answer, as a room whose parts haven't
         started yet, is passed over.
@@ -356,16 +393,23 @@ class Carrying(Part, machine=True, shared=True):
         plan = self.plans.get(hearing.repository)
         if plan is None or self.forwards is None:
             return Heeded()
-        hearers = [each for each in plan.parts if hearing.event in each.hears]
+        room = next(
+            (each for each in self.rooms if each.session == hearing.session), None
+        )
+        furnished = plan.room(DEV if room is None else room.room)
+        hearers = [
+            each
+            for each in plan.parts
+            if hearing.event in each.hears
+            and furnished is not None
+            and each.module in furnished.modules
+        ]
         sockets = [
             each.listening()
             for each in self.placements
             if each.repository == hearing.repository
             and any(part.named() in each.parts for part in hearers)
         ]
-        room = next(
-            (each for each in self.rooms if each.session == hearing.session), None
-        )
         if room is not None and any(part.holds.room for part in hearers):
             sockets = [*sockets, room.directory / "listening.sock"]
         call = EventCalled(
@@ -485,6 +529,17 @@ class Carrying(Part, machine=True, shared=True):
                 "worktree's declaration, never carried to where the project runs"
             )
             raise RefusedError(message)
+        if (
+            serving is not None
+            and plan is not None
+            and vouched.room is not None
+            and not plan.reaches(vouched.room, serving, way.door)
+        ):
+            message = (
+                f"{way.said()} is `{serving.module}`'s, a module the room "
+                f"`{vouched.room}` doesn't hold"
+            )
+            raise RefusedError(message, about=[serving.module])
         if serving is None or serving.holds.machine or serving.holds.shared:
             return self.machines(way, call)
         if serving.holds.room:
@@ -512,7 +567,43 @@ class Carrying(Part, machine=True, shared=True):
                 "a part holding something waits for the operator"
             )
             raise RefusedError(message)
-        return Route(to=placement.listening(), call=call)
+        self.answering = {
+            **self.answering,
+            placement.container: self.answering.get(placement.container, 0) + 1,
+        }
+        return Route(to=placement.listening(), call=call, container=placement.container)
+
+    @lup.service
+    async def delivered(self, delivered: Delivered, by: Machine) -> None:
+        """Say a call carried to a project's container was answered, or cut: one fewer it answers, which a wait for it to drain hears."""
+        del by
+        left = self.answering.get(delivered.container, 0) - 1
+        self.answering = {
+            **{
+                each: count
+                for each, count in self.answering.items()
+                if each != delivered.container
+            },
+            **({delivered.container: left} if left > 0 else {}),
+        }
+        woken, self.changes = self.changes, asyncio.Event()
+        woken.set()
+
+    @lup.service
+    async def drained(self, draining: Draining, by: Machine) -> Drained:
+        """Hold until none of `draining`'s containers answers a call, `within` at most, and return those that still do: what a container a newer opening of its project replaced is stopped after, routed no new call, so its calls end on the code they began on."""
+        del by
+
+        def left() -> list[str]:
+            return [each for each in draining.containers if each in self.answering]
+
+        try:
+            async with asyncio.timeout(draining.within.total_seconds()):
+                while left():
+                    await self.changes.wait()
+        except TimeoutError:
+            return Drained(left=left())
+        return Drained(left=left())
 
     @lup.service
     async def offered(self, visiting: Visiting, by: Machine) -> Offer:
@@ -546,6 +637,14 @@ class Carrying(Part, machine=True, shared=True):
             if way.door == "tool"
         ]
         named = [each.name for each in own.modules]
+        furnished = None if vouched.room is None else own.room(vouched.room)
+        tools = (
+            own.tools
+            if vouched.room is None
+            else []
+            if furnished is None
+            else own.told_in(furnished)
+        )
         return Offer(
             by=vouched.by,
             plan=Plan(
@@ -555,7 +654,7 @@ class Carrying(Part, machine=True, shared=True):
                 ],
                 parts=[*parts, *self.hosted.parts],
                 tools=[
-                    *(each for each in own.tools if each.name not in unreached),
+                    *(each for each in tools if each.name not in unreached),
                     *self.hosted.tools,
                 ],
                 looks=own.looks.beside(self.hosted.looks),
@@ -572,14 +671,19 @@ class Carrying(Part, machine=True, shared=True):
         """Return who a call coming in on `directory` is by, and the project it's of: the one the operator names (`named`), else the caller's own.
 
         A session's room vouches for its session's agent, the conversation it
-        names within that session where it names one. Raise `RefusedError`
+        names within that session where it names one; a project's container for
+        its project's code; and the container of a part one for the whole
+        machine for `Machinewide`, of the home repository, since only the home
+        repository's plan places one (`sharing`). Raise `RefusedError`
         where the directory is no container's, no session's room nor the
         operator's, or where a caller that isn't a room names a conversation.
         """
         room = self.seat(directory)
         if room is not None:
             return Vouched(
-                by=Agent.of(room.session, conversation), repository=room.repository
+                by=Agent.of(room.session, conversation),
+                repository=room.repository,
+                room=room.room,
             )
         if conversation is not None:
             message = (
@@ -589,13 +693,13 @@ class Carrying(Part, machine=True, shared=True):
             raise RefusedError(message)
         if directory == self.operator():
             return Vouched(by=Operator(), repository=named)
+        sharing = next(
+            (each for each in self.machinewide if each.directory == directory), None
+        )
+        if sharing is not None:
+            return Vouched(by=Machinewide(), repository=sharing.repository)
         placement = next(
-            (
-                each
-                for each in [*self.placements, *self.machinewide]
-                if each.directory == directory
-            ),
-            None,
+            (each for each in self.placements if each.directory == directory), None
         )
         if placement is None:
             message = (

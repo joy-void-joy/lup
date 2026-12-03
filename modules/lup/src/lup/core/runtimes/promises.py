@@ -1,8 +1,9 @@
 """The runtimes' promises: what whoever reads a conversation from its runtime's record can count on, the dashboard's buffer and transcripts among them.
 
 Each record here is written as its runtime writes one, line by line, with only
-the fields its reader reads (`docs/field-notes.md`, *Where each runtime keeps its
-sessions' records*).
+the fields its reader reads, as measured of Claude Code 2.1.302's records and
+Codex 0.128.0 to 0.163.0's rollouts (2026-10-18 and 23; the second lup's
+`docs/field-notes.md`, *Where each runtime keeps its sessions' records*).
 """
 
 import io
@@ -18,7 +19,9 @@ from lup import Model, Part
 from lup.core.runtimes import (
     Called,
     ClaudeRecords,
+    ClaudeResuming,
     CodexRecords,
+    CodexResuming,
     Counted,
     Planned,
     Read,
@@ -229,7 +232,7 @@ def grown(records: Records, record: Record, whole: bytes, cuts: Cuts) -> Read:
 class RecordsPromises(Part):
     """What whoever reads conversations from the runtimes' records can count on."""
 
-    @lup.promise
+    @lup.scenario
     async def a_record_read_as_it_grows_reads_as_one_read_whole(
         self, by: Testing
     ) -> None:
@@ -247,7 +250,7 @@ class RecordsPromises(Part):
                 path.write_bytes(whole)
                 assert pieces.steps == records.read(record).steps
 
-    @lup.promise
+    @lup.scenario
     async def a_record_replaced_is_read_again_from_its_start(self, by: Testing) -> None:
         """A record whose first line changed, or that shrank, since an earlier read is read from its start, and the read says so."""
         with tempfile.TemporaryDirectory() as made:
@@ -268,7 +271,7 @@ class RecordsPromises(Part):
             path.write_bytes(replaced)
             assert after.steps == records.read(record).steps
 
-    @lup.promise
+    @lup.scenario
     async def a_line_too_long_to_hold_is_skipped(self, by: Testing) -> None:
         """A line longer than the reader holds is skipped, and every line after it read, so a room can't make a reader hold what it writes."""
         longest = 1000
@@ -283,7 +286,7 @@ class RecordsPromises(Part):
             assert "another answer" in words
             assert all(len(each) < longest for each in words)
 
-    @lup.promise
+    @lup.scenario
     async def who_said_what_is_read_from_how_it_came(self, by: Testing) -> None:
         """Claude Code's lines say who said what: the operator typing, lup's push, another conversation's message, words queued while the agent worked, and the runtime's own, each read as theirs."""
         lines = [
@@ -352,7 +355,7 @@ class RecordsPromises(Part):
             "told": ("lup", False),
         }
 
-    @lup.promise
+    @lup.scenario
     async def a_long_output_is_read_whole_from_the_sessions_own_folder(
         self, by: Testing
     ) -> None:
@@ -389,7 +392,7 @@ class RecordsPromises(Part):
             "<persisted-output>a preview</persisted-output>" if linked else whole
         ]
 
-    @lup.promise
+    @lup.scenario
     async def a_call_a_cell_makes_is_read_once_within_it(self, by: Testing) -> None:
         """On Codex, a call a code-mode cell makes is read once, within the cell, with what it returned and whether it failed, and a call made directly is read once, though an item repeats it; each named as the hooks name it."""
         with tempfile.TemporaryDirectory() as made:
@@ -416,7 +419,7 @@ class RecordsPromises(Part):
         assert sorted(call for call, _ in results) == sorted(calls)
         assert ("call_in_cell", True) in results
 
-    @lup.promise
+    @lup.scenario
     async def every_record_in_a_home_is_found_with_who_spawned_it(
         self, by: Testing
     ) -> None:
@@ -452,7 +455,7 @@ class RecordsPromises(Part):
         )
         assert nowhere == []
 
-    @lup.promise
+    @lup.scenario
     async def the_context_is_counted_once_a_message(self, by: Testing) -> None:
         """On Claude Code, the context a request took is counted once for each message of the agent's, however many lines the message is written over."""
         usage: JsonValue = {
@@ -483,7 +486,7 @@ class RecordsPromises(Part):
         counted = [each.used for each in read.steps if isinstance(each, Counted)]
         assert counted == [15, 15]
 
-    @lup.promise
+    @lup.scenario
     async def the_task_list_stands_as_the_agents_calls_left_it(
         self, by: Testing
     ) -> None:
@@ -534,7 +537,7 @@ class RecordsPromises(Part):
             [] if deleted else [("1", "port it", "completed")],
         ]
 
-    @lup.promise
+    @lup.scenario
     async def a_call_refused_reads_as_refused(self, by: Testing) -> None:
         """On Claude Code, a call a hook refused before it ran reads as refused, told apart from one that ran and failed, what it returned saying why."""
         lines = [
@@ -560,7 +563,7 @@ class RecordsPromises(Part):
         refused = [each.call for each in read.steps if isinstance(each, Refused)]
         assert refused == ["toolu_1"]
 
-    @lup.promise
+    @lup.scenario
     async def a_copy_reads_as_the_home_it_was_copied_from(self, by: Testing) -> None:
         """A home's records copied, and copied again once they grew, read as the home's do, a long output saved beside them among it; a file reached through a link isn't copied."""
         grows = by.any(bool)
@@ -589,7 +592,7 @@ class RecordsPromises(Part):
             assert (copied_saved / "call.txt").read_text() == "the whole output"
             assert not (copied_saved / "linked.txt").exists()
 
-    @lup.promise
+    @lup.scenario
     async def nothing_is_read_through_a_link_out_of_its_home(self, by: Testing) -> None:
         """A record, or a whole folder of them, reached through a link pointing out of the home it's found in isn't read, so a room can't have the reader read a file of the operator's by linking to it."""
         whole_folder = by.any(bool)
@@ -609,3 +612,40 @@ class RecordsPromises(Part):
                     elsewhere / f"{SESSION}.jsonl"
                 )
             assert ClaudeRecords().found(home) == []
+
+    @lup.scenario
+    async def a_conversation_goes_on_from_where_its_runtime_finds_it(
+        self, by: Testing
+    ) -> None:
+        """A conversation to go on with is found where its runtime would find it, and nowhere else: Claude Code's in the folder of the directory it runs in, never another's; Codex's by its id, wherever it ran. Neither is found through a link, nor by an id naming a path."""
+        worktree, other = Path("/work/lup.git/tree/dev"), Path("/work/lup.git/tree/x")
+        linked = by.any(bool)
+        with tempfile.TemporaryDirectory() as made:
+            claude, codex = Path(made) / "claude", Path(made) / "codex"
+            folder = claude / "projects" / "-work-lup-git-tree-dev"
+            folder.mkdir(parents=True)
+            record = folder / f"{SESSION}.jsonl"
+            rollouts = codex / "sessions" / "2026" / "12" / "03"
+            rollouts.mkdir(parents=True)
+            rollout = rollouts / f"rollout-2026-12-03T01-02-03-{SESSION}.jsonl"
+            if linked:
+                elsewhere = Path(made) / "elsewhere.jsonl"
+                elsewhere.write_bytes(lined(*CLAUDE_LINES))
+                record.symlink_to(elsewhere)
+                rollout.symlink_to(elsewhere)
+            else:
+                record.write_bytes(lined(*CLAUDE_LINES))
+                rollout.write_bytes(lined(*CODEX_LINES))
+            claudes = ClaudeResuming()
+            codexes = CodexResuming()
+            found = [
+                claudes.resumable(claude, worktree, SESSION),
+                codexes.resumable(codex, other, SESSION),
+            ]
+            nowhere = [
+                claudes.resumable(claude, other, SESSION),
+                claudes.resumable(claude, worktree, f"../{folder.name}/{SESSION}"),
+                codexes.resumable(codex, worktree, "0b0c5f0e"),
+            ]
+        assert found == ([None, None] if linked else [record, rollout])
+        assert nowhere == [None, None, None]

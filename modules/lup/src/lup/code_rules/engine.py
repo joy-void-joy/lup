@@ -6,7 +6,7 @@ bundled with esbuild, and the standard library's stubs beside it, which no
 wheel should hold. So the engine is built where it first runs, in the
 repository's git directory, which every worktree and room of it shares, named
 by what its sources and pyright's release make it (`EngineLayout`), and found
-there by every check after (`README.md` here, *The engine*).
+there by every check after.
 
 A check runs the engine once, through `node` (`Engine.checked`): it loads the
 project's program, as pyright's command line would, reads the worktree's

@@ -5,7 +5,7 @@ over lup's default modules and the machine's, so the command line lists and
 draws them as it does every module's: starting, stopping and reading the
 machine can't wait on the machine. Each step is said as it goes (`Saying`);
 what the machine says of what it runs comes from its own `status` view, through
-its socket, where it's running (`lup/core/lifecycle/README.md`).
+its socket, where it's running.
 """
 
 import asyncio

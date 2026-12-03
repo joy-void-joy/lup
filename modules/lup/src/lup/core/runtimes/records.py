@@ -246,6 +246,11 @@ class Records(Model, ABC):
     own: Path
     """The operator's own directory for the runtime, where the sessions they
     run outside lup keep their records: from their home with a leading `~`."""
+    kept_in: list[Path]
+    """The directories of a home, relative to it, every record in it and every
+    file read beside one is kept in: what's lent of the operator's own
+    directory to read their records, so nothing else of it, their login among
+    it, is."""
 
     @abstractmethod
     def found(self, home: Path, under: list[Path] | None = None) -> list[Record]:
@@ -261,11 +266,28 @@ class Records(Model, ABC):
 
         Only whole lines are read, a line still being written left for the next
         read, and a line no step could fit in skipped without being held.
+        Read in pieces, each read from where the last stopped, the four largest
+        Codex rollouts lup keeps, cut at nine points, and the five largest
+        Claude Code records, cut at seven, up to 80 MB, gave the steps one read
+        of each whole gave (Codex 0.128.0 to 0.169.0, Claude Code to 2.1.328,
+        2026-11-20).
         """
 
     @abstractmethod
     def beside(self, record: Record) -> list[Path]:
         """Return the files reading `record` reads beside it, such as a subagent's spawn or a call's output saved whole: what a copy of the record needs to be read as it is."""
+
+
+class Resuming(Model, ABC):
+    """Where a runtime finds the record of a conversation it goes on with."""
+
+    @abstractmethod
+    def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
+        """Return the record the runtime, run in `worktree` on the history `home` holds, goes on with the conversation it calls `known_as` from; none where it would find none there.
+
+        It's found by its path alone, never opened (`lies`), so the machine
+        itself may look, where no record is read.
+        """
 
 
 class Line(Model):
@@ -293,6 +315,24 @@ class Lined(Model):
 def confined(path: Path, within: Path) -> bool:
     """Say whether `path`, every link in it followed, lies inside `within`: a link at any step pointing outside leaves it outside."""
     return path.resolve().is_relative_to(within.resolve())
+
+
+def lies(path: Path, within: Path) -> bool:
+    """Say whether a regular file is at `path`, inside `within` once every link before its last step is followed, and no link at it: looked at, never opened, so nothing a room links there is read.
+
+    >>> lies(Path("/nowhere/x.jsonl"), Path("/nowhere"))
+    False
+    """
+    return confined(path, within) and path.is_file(follow_symlinks=False)
+
+
+def plain(name: str) -> bool:
+    """Say whether `name` names one file in a directory, and no path: what a conversation's id has to be to be looked for by its file's name.
+
+    >>> plain("0b0c5f0e-1d1e-4c5a-9f31-6a0c3b2d9e11"), plain("../x"), plain("..")
+    (True, False, False)
+    """
+    return name not in ["", ".", ".."] and Path(name).name == name
 
 
 def opened(path: Path, within: Path) -> BinaryIO:

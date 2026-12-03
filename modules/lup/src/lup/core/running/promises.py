@@ -96,9 +96,9 @@ class Archive(Part, shared=True):
     @lup.service
     async def pinned(self, note: Note, by: Codebase) -> Noted:
         """Pin a note on the desk while the archive runs, under the project asking, and read back what's pinned, on the desk and not the shelf."""
-        (self.desk.path / by.repository).write_text(note.text)
+        (self.desk.path / by.repository).write_text(note.text, newline="")
         shelved = (self.shelf.path / by.repository).exists()
-        pinned = (self.desk.path / by.repository).read_text()
+        pinned = (self.desk.path / by.repository).read_text(newline="")
         return Noted(text=pinned if not shelved else "")
 
 
@@ -183,7 +183,7 @@ class Sending(Model):
 class RunningPromises(Part):
     """What the program on the operator's machine can count on of a declaration's plan, and of a container answering what crosses to it."""
 
-    @lup.promise
+    @lup.scenario
     async def a_part_runs_apart_exactly_where_it_holds_something(
         self, by: Testing
     ) -> None:
@@ -195,7 +195,7 @@ class RunningPromises(Part):
         assert "Archive" in apart
         assert all(each.apart() == each.holds.anything() for each in started.plan.parts)
 
-    @lup.promise
+    @lup.scenario
     async def a_plan_names_the_files_its_modules_keep_secrets_in(
         self, by: Testing
     ) -> None:
@@ -213,7 +213,7 @@ class RunningPromises(Part):
         assert "**/.env*" in named
         assert ("config/seal.toml" in named) != dropped
 
-    @lup.promise
+    @lup.scenario
     async def a_plan_routes_every_call_a_party_makes(self, by: Testing) -> None:
         """A plan names, for each method a party calls, its door, its name, who may call it and the fields of what it takes, so the program routes a call, and the command line offers it, without running the declaration; hooks and promises, which no party calls, aren't among them."""
         started = await by.started(couriered(), secrets={"key": by.any(str)})
@@ -240,7 +240,7 @@ class RunningPromises(Part):
         )
         assert "courier" in [each.name for each in started.plan.modules]
 
-    @lup.promise
+    @lup.scenario
     async def a_call_crossing_is_answered_as_through_its_door(
         self, by: Testing
     ) -> None:
@@ -261,7 +261,7 @@ class RunningPromises(Part):
         assert reply.kind == "answered"
         assert Noted.model_validate(reply.output) == Noted(text=note.text)
 
-    @lup.promise
+    @lup.scenario
     async def a_view_crossing_is_answered_with_its_blocks(self, by: Testing) -> None:
         """A view read across to a container is answered with its blocks, as JSON; one whose blocks name a kind nobody declares is refused, the container going on."""
         note = by.any(Note)
@@ -284,7 +284,7 @@ class RunningPromises(Part):
         smudged = Reply.model_validate_json(await started.crossed(read("smudged")))
         assert smudged.kind == "refused"
 
-    @lup.promise
+    @lup.scenario
     async def what_a_call_says_crosses_before_its_reply_where_it_asks(
         self, by: Testing
     ) -> None:
@@ -313,7 +313,7 @@ class RunningPromises(Part):
             else []
         )
 
-    @lup.promise
+    @lup.scenario
     async def nothing_crossing_makes_a_container_fail(self, by: Testing) -> None:
         """Whatever crosses to a container, a call, one of another version of its shape, one saying no one's `by`, or something that's no call, is answered: run, or refused, never failing the container; and a call reaches a part only as the program on the operator's machine vouched for it."""
         sending = by.any(Sending)
@@ -338,7 +338,7 @@ class RunningPromises(Part):
         )
         assert reply.kind == ("answered" if sending.sent == "a call" else "refused")
 
-    @lup.promise
+    @lup.scenario
     async def a_part_keeping_data_keeps_it_in_a_directory_of_its_own(
         self, by: Testing
     ) -> None:
@@ -352,7 +352,7 @@ class RunningPromises(Part):
         assert isinstance(shelved, Accepted)
         assert shelved.output == Noted(text=note.text)
 
-    @lup.promise
+    @lup.scenario
     async def a_part_keeping_what_lasts_while_it_runs_has_a_directory_apart(
         self, by: Testing
     ) -> None:
@@ -376,7 +376,7 @@ class Naming(Model):
 class WithinPromises(Part):
     """What a project can count on of a call naming another project: only the machine's own parts may."""
 
-    @lup.promise
+    @lup.scenario
     async def only_the_machines_code_names_a_project(self, by: Testing) -> None:
         """A service call made within a project another than the caller's own (`lup.within`) is refused where a project's code makes it, and carried where the machine's own parts make it: a project's code calls its own project's parts alone."""
         naming = by.any(Naming)

@@ -2,6 +2,8 @@
 
 from string.templatelib import Template
 
+from lup.inbox.part import Speaking
+
 
 def told(name: str) -> Template:
     """Return the section, its commands named under the module's `name`."""
@@ -25,5 +27,5 @@ lup's code rules are notes like this guidance: each catches a pattern that's rar
 - **`# lup: defer(issue=12, why="…")`** marks work knowingly left undone, on the code that waits for it: a stand-in, a gap, a path kept for older copies. An issue says what's left; a `defer` says where, and the landing lists each it lands. Wherever you'd write "until", "for now" or "once #12 lands", write a `defer`; `when=` names a condition one of the project's modules declares, for what no issue tracks.
 - **`# lup: note("…")`, or any other text after `# lup:`,** is a note left on the code for whoever works there next, often the operator: read it, act on it, and remove it once it's answered.
 
-Tests are exempt from lup's rules, though not from ruff and pyright. A rule that fires where no design choice is at stake is that rule's bug: say so with `friction`, rather than bending the code around it.
+Tests are exempt from lup's rules, though not from ruff and pyright. A rule that fires where no design choice is at stake is that rule's bug: say so with `{Speaking.friction}`, rather than bending the code around it.
 """

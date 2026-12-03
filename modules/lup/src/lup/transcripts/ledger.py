@@ -7,7 +7,8 @@ and never writes it, from a copy taken whole (`copied`), since the second lup
 writes it in write-ahead mode until it's switched off (#13), and a directory
 lent read-only can't hold the reader's shared memory. Its shape was read from the
 second lup's code (`lup_ledger`, `lup_dev/inbox/`), and checked on the
-operator's own ledger (`docs/field-notes.md`, *The second lup's ledger*):
+operator's own ledger, a copy read on 2026-11-21: 10,317 items from
+2026-10-14 on, read whole in half a second:
 - **The operator's words** are a review's comments, each on an agent's item and
   quoting the passage it's on (`quote.text`), its letters to a party and its
   remarks on a conversation; a message of theirs; an answer's rulings; and a
@@ -49,8 +50,9 @@ NODES = Table(
     Column("number", Integer, primary_key=True),
     Column("version", Integer, nullable=False),
     Column("kind", String, nullable=False),
+    Column("name", String),
 )
-"""Each node's latest version, by its number."""
+"""Each node's latest version, by its number, and a thread's name."""
 
 VERSIONS = Table(
     "versions",
@@ -65,10 +67,12 @@ EDGES = Table(
     TABLES,
     Column("drawn", Integer, primary_key=True),
     Column("kind", String, nullable=False),
+    Column("source", Integer),
     Column("target", Integer, nullable=False),
     Column("record", Text, nullable=False),
 )
-"""Each edge, in the order drawn, its record whole as JSON."""
+"""Each edge, in the order drawn, from the node it's drawn from where it's
+drawn from one, its record whole as JSON."""
 
 
 class Party(Model):
@@ -134,6 +138,13 @@ class Reason(Model):
     title: str | None = None
     why: str | None = None
     to: Party | None = None
+    summary: str = ""
+    """What the judge's item holds beyond its line: a flagged write's
+    findings, a held change's, an approval's diff in short."""
+    name: str | None = None
+    """The name of a subagent whose end it tells."""
+    said: str = ""
+    """A subagent's last words, told as they ended."""
 
 
 class Item(Model):

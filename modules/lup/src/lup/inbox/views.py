@@ -9,7 +9,9 @@ whoever wrote an item, whoever holds a concern, the party a buffer is
 """
 
 from collections.abc import Sequence
+from typing import Literal
 
+from lup.core.declaration.rooms import Room
 from lup.core.doors.door import Method
 from lup.core.doors.parties import Agent
 from lup.core.shell.blocks import (
@@ -295,6 +297,10 @@ def item_blocks(
 ) -> list[Block]:
     """Return `item` as a fold of the `item` kind, as the second lup headed one: its summary its number and kind, then who wrote it where it isn't `among`, the party whose buffer it's in; aside what it's on; standing new or waiting; under it its words, then, for a module's own kind of item, the fold its kind lays out, opening on the module's view; then each of `replies`, the operator's comments on it, `nested`.
 
+    A module's own kind of item is laid out as the last of what came of it
+    says, where one says how from then on (`Inbox.laid`), so what it offers
+    follows what can be done with it.
+
     Nested in the item it's on, an item shows closed, its summary who wrote it
     and its first line, aside its kind and number, and says what it quoted
     before its words.
@@ -309,7 +315,7 @@ def item_blocks(
     new = inbox.unseen(item)
     waits = item in inbox.waits_on_operator()
     number = item.number or 0
-    laid = item.laid()
+    laid = inbox.laid(item)
     kind = [] if laid is None else laid.offers
     # Replying to an item clears it, unless the operator unticks that in the review.
     clearing = Offer.of(
@@ -356,7 +362,11 @@ def item_blocks(
     )
     first = next(iter(item.words().strip().splitlines()), "") if nested else ""
     # How long it's waited on the operator, where it waits; else how long ago it came.
-    ticking = Ticking(since=item.at, said="waiting {}" if waits else "{} ago")
+    ticking = (
+        Ticking(since=item.at, before="waiting ")
+        if waits
+        else Ticking(since=item.at, after=" ago")
+    )
     return [
         Fold(
             id=f"item-{item.number}",
@@ -458,24 +468,56 @@ def part_blocks(inbox: Inbox, found: ItemPart, shows: Shows) -> list[Block]:
     ]
 
 
-def parties(inbox: Inbox, shows: Shows) -> Blocks:
-    """Return the list of parties: each at the top, an agent no other spawned or a pile under none, each opening on its buffer; an agent ended with nothing open for the operator set aside at the end, in one fold of the `cleared` kind saying how many, closed, which a comment starting them again, or something of theirs opening, brings them back out of."""
-    top = inbox.top()
+def side_of(party: PartyRecord) -> Literal["dev", "project"]:
+    """Return the side of the project `party` is on: an agent's, its session's room's, a session in no room the dev side's; a pile's, the dev side, where the operator keeps what they think."""
+    if isinstance(party, AgentRecord) and party.room is not None:
+        return Room(name=party.room).side()
+    return "dev"
+
+
+def parties(
+    inbox: Inbox,
+    shows: Shows,
+    among: list[PartyRecord] | None = None,
+    side: Literal["dev", "project"] | None = None,
+) -> Blocks:
+    """Return the list of parties: each at the top, an agent no other spawned or a pile under none, or each of `among` alone where it's given, of `side` alone where it's given, each opening on its buffer.
+
+    Where no side is given, the project side's agents are set aside after the
+    dev side's, in one fold of the `cleared` kind saying how many, closed, so
+    the runs of a project's own dashboard never crowd the work on its code. An
+    agent ended with nothing open for the operator is set aside at the end, in
+    one fold of the same kind, closed, which a comment starting them again, or
+    something of theirs opening, brings them back out of.
+    """
+    top = inbox.top() if among is None else among
+    shown = [each for each in top if side is None or side_of(each) == side]
+    apart = [each for each in shown if side is None and side_of(each) == "project"]
     gone = [
         each
-        for each in top
-        if isinstance(each, AgentRecord) and inbox.state(each, shows.holding) == "ended"
+        for each in shown
+        if each not in apart
+        and isinstance(each, AgentRecord)
+        and inbox.state(each, shows.holding) == "ended"
     ]
-    live = [party_fold(inbox, each, shows) for each in top if each not in gone]
-    if not gone:
-        return Blocks.of(*live)
+    live = [
+        party_fold(inbox, each, shows)
+        for each in shown
+        if each not in gone and each not in apart
+    ]
+    project = Fold(
+        id="project-side",
+        kind="cleared",
+        summary=[Span(text=f"project side: {len(apart)}", tone="muted")],
+        content=[party_fold(inbox, each, shows) for each in apart],
+    )
     ended = Fold(
         id="ended",
         kind="cleared",
         summary=[Span(text=f"ended: {len(gone)}", tone="muted")],
         content=[party_fold(inbox, each, shows) for each in gone],
     )
-    return Blocks.of(*live, ended)
+    return Blocks.of(*live, *([project] if apart else []), *([ended] if gone else []))
 
 
 def settled(inbox: Inbox, concern: Concern) -> bool:
@@ -596,17 +638,31 @@ def cited(inbox: Inbox, found: Node | ItemPart, shows: Shows) -> Blocks:
             raise InboxError(message, about=[inbox.called(found)])
 
 
-def waiting(inbox: Inbox, shows: Shows) -> Blocks:
-    """Return what waits on the operator, oldest first: each item they're to answer, then each concern its agent says is done."""
+def waiting(
+    inbox: Inbox,
+    shows: Shows,
+    among: list[PartyRecord] | None = None,
+    side: Literal["dev", "project"] | None = None,
+) -> Blocks:
+    """Return what waits on the operator, oldest first: each item they're to answer, then each concern its agent says is done; where `among` is given, only what one of them or a party under one wrote or holds; where `side` is, only what a party of that side wrote or holds."""
+    keys = None if among is None else [each.key for each in inbox.with_beneath(among)]
+
+    def kept(party: PartyRecord) -> bool:
+        """Say whether what `party` wrote or holds is shown."""
+        return (keys is None or party.key in keys) and (
+            side is None or side_of(party) == side
+        )
+
+    waits = inbox.waits_on_operator()
     blocks: list[Block] = [
         block
-        for each in inbox.waits_on_operator()
-        if isinstance(each, Item)
+        for each in waits
+        if isinstance(each, Item) and kept(inbox.by(each))
         for block in item_blocks(inbox, each, shows)
     ]
     concerns = [
         concern_fold(inbox, each, shows)
-        for each in inbox.waits_on_operator()
-        if isinstance(each, Concern)
+        for each in waits
+        if isinstance(each, Concern) and kept(inbox.holder(each))
     ]
     return Blocks.of(*blocks, *concerns)

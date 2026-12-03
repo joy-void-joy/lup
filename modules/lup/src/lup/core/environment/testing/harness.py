@@ -12,11 +12,13 @@ import asyncio
 import copy
 import tempfile
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
+from functools import cache
 from pathlib import Path
-from typing import get_args, get_origin, override
+from types import NoneType
+from typing import Annotated, TypeAliasType, get_args, get_origin, override
 lazy from datetime import timedelta
 
 from hypothesis import strategies as st
@@ -35,7 +37,7 @@ from lup.core.declaration.module import Module
 from lup.core.declaration.project import Project
 from lup.core.doors.door import Accepted, DoorError, Method, Refused
 from lup.core.doors.events import Event, Heeded
-from lup.core.doors.parties import Agent, Party
+from lup.core.doors.parties import Agent, Codebase, Party
 from lup.core.doors.parts import (
     Finished,
     Parts,
@@ -47,7 +49,7 @@ from lup.core.doors.parts import (
 )
 from lup.core.doors.saying import Hears, Said, saying
 from lup.core.doors.tool import ToolDoor, ToolSpec
-from lup.core.environment.declaration import read, resolve
+from lup.core.environment.declaration import Resolved, read, resolve
 from lup.core.environment.doors import Doors, Entry, Running, Serves
 from lup.core.environment.running.container import answered, answering
 from lup.core.environment.running.planning import plan_of
@@ -78,6 +80,7 @@ from lup.core.testing.harness import (
     Responding,
     Scripted,
     Served,
+    Settled,
     Started,
     Step,
     Telling,
@@ -85,7 +88,7 @@ from lup.core.testing.harness import (
     ToolCall,
     Viewed,
 )
-from lup.core.testing.promise import PromiseDoor
+from lup.core.testing.promise import InvariantDoor, PromiseDoor
 from lup.core.types import Model, MutableModel
 lazy from lup.core.shell.blocks import Viewing
 lazy from lup.core.told.guidance import Guidance
@@ -114,41 +117,148 @@ NAMES = st.from_regex(
 """Every name the machine makes a directory's or a container's name from, as a run draws one where a door or a promise takes `Name`, a repository's among them: hypothesis reads none of pydantic's constraints on a string, so it would draw names lup refuses. Drawn from the pattern `Name` itself holds, so the two can't disagree."""
 
 st.register_type_strategy(Name, NAMES)
+st.register_type_strategy(Path, st.just(Path()))
+"""A path a run draws is `.`: a door writing where it's told writes where the run works, never at a path drawn elsewhere on the machine."""
+st.register_type_strategy(Codebase, st.builds(Codebase, repository=NAMES))
+"""A project's code calls under its repository's name, as lup names it and vouches for it: a run's calls by a project's code are by one so named."""
 
 
-class Run(MutableModel, arbitrary_types_allowed=True):
-    """What one run of a promise did: the values it drew, the calls it made and the order their slices ran in, kept to say what broke it."""
+def pattern_of(field: FieldInfo) -> str | None:
+    """Return the pattern pydantic holds a string field to, `Field(pattern=…)` or `StringConstraints`'s; none where it holds it to none.
 
-    # lup: ignore("bare-object", why="a value drawn is of whatever kind its promise asked the harness for, bytes and sets among them, which no one type holds")
-    drawn: list[object] = []
-    error: Exception | None = None
-    """What broke the promise in this run; none where it held."""
-    calls: list[Call] = []
-    slices: list[Call] = []
-    checking: Callable[[Project, Module, str | None], list[Kept | Broken]] | None = None
-    """How the run checks another module's promises, where a promise asks
-    (`Started.checked`): the gate's own checking, which this module can't
-    import."""
-    started: list[Running] = []
-    """What the run started, stopped once the promise ends."""
-    kept: list[tempfile.TemporaryDirectory[str]] = []
-    """Where what the run started keeps its data and what lasts while it runs, removed once it's stopped."""
+    >>> from pydantic import BaseModel, Field
+    >>> class Pinned(BaseModel):
+    ...     base: str = Field(pattern=r"@sha256:[0-9a-f]{64}$")
+    >>> pattern_of(Pinned.model_fields["base"])
+    '@sha256:[0-9a-f]{64}$'
+    """
+    patterns = [getattr(each, "pattern", None) for each in field.metadata]
+    return next((each for each in patterns if isinstance(each, str)), None)
 
-    async def stopped(self) -> None:
-        """Stop what the run started, the last first, and remove where it kept its data."""
-        for running in reversed(self.started):
-            await running.stopped()
-        self.started = []
-        for each in self.kept:
-            each.cleanup()
-        self.kept = []
+
+def field_drawn(field: FieldInfo) -> st.SearchStrategy[BaseModel | JsonValue]:
+    """Return how a run draws a value of `field`: a string matching the pattern pydantic holds it to, else what hypothesis draws of its type and the bounds it reads; none too where it may be none, the bounds kept off it, as pydantic keeps them."""
+    pattern = pattern_of(field)
+    optional = NoneType in get_args(field.annotation)
+    if pattern is not None:
+        matching = st.from_regex(pattern, fullmatch=True)
+        return matching | st.none() if optional else matching
+    if not field.metadata:
+        # lup: ignore("reportArgumentType", why="hypothesis types `from_type` as taking a class, and draws any type form, which is what's passed")
+        # lup: ignore("reportUnknownVariableType", why="what hypothesis draws of a field's type form is a value of the field's type, which pydantic types only at run time")
+        return st.from_type(field.annotation)
+    present = (
+        [each for each in get_args(field.annotation) if each is not NoneType]
+        if optional
+        else [field.annotation]
+    )
+    drawn = st.one_of(
+        # lup: ignore("reportUnknownArgumentType", why="what hypothesis draws of an `Annotated` form is a value of the field's type, which pydantic types only at run time")
+        # lup: ignore("reportArgumentType", why="hypothesis types `from_type` as taking a class, and draws an `Annotated` form within the bounds its metadata says, which is what's passed")
+        *(st.from_type(Annotated[each, *field.metadata]) for each in present)
+    )
+    return drawn | st.none() if optional else drawn
+
+
+def field_by_field[M: BaseModel](kind: type[M]) -> st.SearchStrategy[M]:
+    """Return how a run draws a model of `kind` field by field, each as `field_drawn` says, by the name it's validated under: hypothesis asks it as a draw needs it, so a model of fields no run draws, as a database connection, is constrained along with the rest without failing."""
+    return st.builds(
+        kind,
+        **{
+            validated_as(name, field): field_drawn(field)
+            for name, field in kind.model_fields.items()
+        },
+    )
+
+
+def named_in(field: FieldInfo) -> Iterator[type | TypeAliasType]:
+    """Yield each class and type alias `field`'s type names, at any depth of its generics, unions and aliases: `Image` for `list[Image] | None`."""
+    pending = [field.annotation]
+    while pending:
+        each = pending.pop()
+        if isinstance(each, type | TypeAliasType):
+            yield each
+        pending.extend(
+            [each.__value__] if isinstance(each, TypeAliasType) else get_args(each)
+        )
+
+
+def aliased_pattern(alias: TypeAliasType) -> str | None:
+    """Return the pattern a type alias of a string holds it to, as `Pinned` holds an image to its digest; none where it holds it to none.
+
+    >>> aliased_pattern(Name)
+    '^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+    """
+    value = alias.__value__
+    if get_origin(value) is not Annotated:
+        return None
+    patterns = [getattr(each, "pattern", None) for each in get_args(value)[1:]]
+    return next((each for each in patterns if isinstance(each, str)), None)
+
+
+@cache
+def constrained(kind: type | TypeAliasType) -> None:
+    """Have hypothesis draw `kind`, and each model and string alias its fields name and theirs, as pydantic constrains them: hypothesis reads annotated-types' bounds but no string's pattern, so it would draw values a model refuses, as an image's base not named by its digest; and it takes a field's default factory for its default, which pydantic refuses.
+
+    A string alias holding a pattern is drawn matching it, and a model holding
+    a field with a pattern, a default factory, or bounds on a type that may be
+    none (which hypothesis checks against none too) is drawn field by field,
+    each as `field_drawn` says, by the name it's validated under, from then on;
+    the others hypothesis draws as it does.
+    """
+    reached: list[type | TypeAliasType] = []
+
+    def walked(each: type | TypeAliasType) -> None:
+        if each in reached:
+            return
+        reached.append(each)
+        if isinstance(each, TypeAliasType):
+            pattern = aliased_pattern(each)
+            if pattern is not None:
+                st.register_type_strategy(each, st.from_regex(pattern, fullmatch=True))
+            return
+        if get_origin(each) is not None or not issubclass(each, BaseModel):
+            return
+        fields = each.model_fields
+        for field in fields.values():
+            for named in named_in(field):
+                walked(named)
+        if any(
+            pattern_of(field) is not None
+            or field.default_factory is not None
+            or (field.metadata and NoneType in get_args(field.annotation))
+            for field in fields.values()
+        ):
+            st.register_type_strategy(each, field_by_field)
+
+    walked(kind)
+
+
+def constrain_every_model() -> None:
+    """Have hypothesis draw every model defined so far as pydantic constrains it (`constrained`), before any check draws: a model drawn field by field draws otherwise than hypothesis's own way, so which way can't depend on which checks ran before in the process."""
+
+    def every(base: type[BaseModel]) -> Iterator[type[BaseModel]]:
+        for each in base.__subclasses__():
+            yield each
+            yield from every(each)
+
+    for each in every(BaseModel):
+        constrained(each)
+
+
+def validated_as(name: str, field: FieldInfo) -> str:
+    """Return the name `field`, named `name`, is validated under: its alias where it has one, as `anyOf` for `any_of`."""
+    for each in [field.validation_alias, field.alias]:
+        if isinstance(each, str):
+            return each
+    return name
 
 
 class Stating(ABC):
     """Where an invariant reads its module's state: a part's field typed `State[…]`, or a door of the module that only reads."""
 
     @abstractmethod
-    def read(self, running: Running) -> BaseModel:
+    def read(self, running: Running) -> BaseModel | None:
         """Return the state as it stands on lup as it runs, at once: it's read between two slices, where nothing else may run."""
 
     @abstractmethod
@@ -223,11 +333,26 @@ class Answered(Model, Stating, arbitrary_types_allowed=True):
         return f"{self.entry.serves.named()}.{self.entry.name}"
 
 
+class Stateless(Model, Stating):
+    """Nowhere: an invariant over a plain `Step` or `Settled` reads no state, only what calls do."""
+
+    @override
+    def read(self, running: Running) -> None:
+        """Return no state."""
+        del running
+
+    @override
+    def where(self) -> str:
+        """Name nowhere, every stateless invariant's."""
+        return ""
+
+
 class Invariant(Model, arbitrary_types_allowed=True):
-    """An invariant a module holds, with where its state is read."""
+    """An invariant a module holds, with where its state is read, and whether it's checked at rest rather than after every slice."""
 
     entry: Entry
     state: Stating
+    settled: bool = False
 
     @property
     def method(self) -> Method:
@@ -238,13 +363,89 @@ class Invariant(Model, arbitrary_types_allowed=True):
         """Name the invariant, as a broken one is named: `CounterPromises.never_goes_back`."""
         return self.method.taken.qualified
 
-    def holds(self, running: Running, step: Step[BaseModel]) -> bool:
-        """Say whether the invariant holds over `step`, on lup as it runs."""
+    def holds(
+        self,
+        running: Running,
+        step: Step[BaseModel | None] | Settled[BaseModel | None],
+    ) -> bool:
+        """Say whether the invariant holds over `step`, a slice's or lup at rest, on lup as it runs."""
         verdict = self.method.function(running.part(self.entry), step)
         if not isinstance(verdict, bool):
             message = f"the invariant `{self.said()}` answers no verdict"
             raise DoorError(message)
         return verdict
+
+
+def read_states(
+    invariants: list[Invariant], running: Running
+) -> list[BaseModel | None]:
+    """Return each invariant's state as it stands, each place read once however many invariants read it there: the inbox's invariants share one read of every inbox."""
+    places = {each.state.where(): each.state for each in invariants}
+    found = {where: state.read(running) for where, state in places.items()}
+    return [found[each.state.where()] for each in invariants]
+
+
+class Settling(MutableModel, arbitrary_types_allowed=True):
+    """A started lup's invariants checked at rest, with what its parts ran since it last settled."""
+
+    running: Running
+    invariants: list[Invariant]
+    heard: Heard
+    """Each program its parts ran, as the harness's stand-in heard it."""
+    mark: int = 0
+    """How many runs it had heard when lup last settled."""
+
+    def settled(self) -> None:
+        """Check each invariant over lup at rest: its state as it stands, and what ran since it last settled.
+
+        Raise `BrokenInvariantError` where one doesn't hold.
+        """
+        programs = self.heard.runs[self.mark :]
+        self.mark = len(self.heard.runs)
+        for each, state in zip(
+            self.invariants, read_states(self.invariants, self.running), strict=True
+        ):
+            settled = Settled[BaseModel | None](state=state, programs=programs)
+            if not each.holds(self.running, settled):
+                raise BrokenInvariantError(each.said(), settled)
+
+
+class Run(MutableModel, arbitrary_types_allowed=True):
+    """What one run of a promise did: the values it drew, the calls it made and the order their slices ran in, kept to say what broke it."""
+
+    # lup: ignore("bare-object", why="a value drawn is of whatever kind its promise asked the harness for, bytes and sets among them, which no one type holds")
+    drawn: list[object] = []
+    error: Exception | None = None
+    """What broke the promise in this run; none where it held."""
+    calls: list[Call] = []
+    slices: list[Call] = []
+    checking: Callable[[Project, Module, str | None], list[Kept | Broken]] | None = None
+    """How the run checks another module's promises, where a promise asks
+    (`Started.checked`): the gate's own checking, which this module can't
+    import."""
+    started: list[Running] = []
+    """What the run started, stopped once the promise ends."""
+    settling: list[Settling] = []
+    """Each lup the run started, with its invariants checked at rest."""
+    kept: list[tempfile.TemporaryDirectory[str]] = []
+    """Where what the run started keeps its data and what lasts while it runs, removed once it's stopped."""
+
+    def rested(self) -> None:
+        """Check every invariant checked at rest, of each lup the run started: nothing's ready to run.
+
+        Raise `BrokenInvariantError` where one doesn't hold.
+        """
+        for each in self.settling:
+            each.settled()
+
+    async def stopped(self) -> None:
+        """Stop what the run started, the last first, and remove where it kept its data."""
+        for running in reversed(self.started):
+            await running.stopped()
+        self.started = []
+        for each in self.kept:
+            each.cleanup()
+        self.kept = []
 
 
 class Calling(MutableModel, arbitrary_types_allowed=True):
@@ -254,38 +455,42 @@ class Calling(MutableModel, arbitrary_types_allowed=True):
     invariants: list[Invariant]
     running: Running
     run: Run
-    states: list[BaseModel] = []
+    heard: Heard
+    """Each program the started lup's parts ran, as the harness's stand-in heard it: what a slice ran is what it heard during it."""
+    states: list[BaseModel | None] = []
     """Each invariant's state, read before the slice that's running."""
+    mark: int = 0
+    """How many runs it had heard before the slice that's running."""
     answered: Accepted | Refused | None = None
     """What the call answered, once it has."""
     broken: BrokenInvariantError | None = None
     """The first invariant a slice of it broke, raised from the call when it ends."""
 
-    def read(self) -> list[BaseModel]:
-        """Return each invariant's state as it stands, each place read once however many invariants read it there: the inbox's invariants share one read of every inbox."""
-        places = {each.state.where(): each.state for each in self.invariants}
-        read = {where: state.read(self.running) for where, state in places.items()}
-        return [read[each.state.where()] for each in self.invariants]
-
     def before(self) -> None:
-        """Read each invariant's state before a slice of the call runs."""
+        """Read each invariant's state, and mark what's been run, before a slice of the call runs."""
         self.run.slices.append(self.call)
-        self.states = self.read()
+        self.states = read_states(self.invariants, self.running)
+        self.mark = len(self.heard.runs)
 
     def after(self) -> None:
         """Check each invariant over the slice that just ran, keeping the first it broke."""
+        programs = self.heard.runs[self.mark :]
         steps = [
             (
                 each,
-                Step[BaseModel](
+                Step[BaseModel | None](
                     before=before,
                     call=self.call,
                     answered=self.answered,
                     after=after,
+                    programs=programs,
                 ),
             )
             for each, before, after in zip(
-                self.invariants, self.states, self.read(), strict=True
+                self.invariants,
+                self.states,
+                read_states(self.invariants, self.running),
+                strict=True,
             )
         ]
         broken = next(
@@ -324,23 +529,24 @@ def invariants(doors: Doors) -> list[Invariant]:
     state is read (`stating`).
     """
     return [
-        Invariant(entry=entry, state=state)
+        Invariant(
+            entry=entry,
+            state=stating(entry, doors, read.state),
+            settled=read.settled,
+        )
         for entry in doors.entries()
-        if (state := stating(entry, doors)) is not None
+        if isinstance(door := entry.method.door, InvariantDoor)
+        and (read := door.reads(entry.method.taken))
     ]
 
 
-def stating(entry: Entry, doors: Doors) -> Stating | None:
-    """Return where the invariant behind `entry` reads its module's state: a part's field typed `State[…]` of it, else a door of the module that only reads it; none where it's no invariant.
+def stating(entry: Entry, doors: Doors, state: type[BaseModel] | None) -> Stating:
+    """Return where the invariant behind `entry` reads `state`, its module's: a part's field typed `State[…]` of it, else a door of the module that only reads it; nowhere where it reads none.
 
     Raise `ProjectError` where its module has neither.
     """
-    door = entry.method.door
-    state = (
-        door.invariant(entry.method.taken) if isinstance(door, PromiseDoor) else None
-    )
     if state is None:
-        return None
+        return Stateless()
     module = entry.serves.module.name
     held: list[Stating] = [
         Held(serves=serves, name=name)
@@ -413,7 +619,24 @@ class Reached(Model, Reaching, arbitrary_types_allowed=True):
     running: Running
     looks: Looks
     invariants: list[Invariant]
+    """The invariants checked after every slice of each call."""
+    settling: Settling
+    """The invariants checked at rest, the run checking them whenever nothing's ready."""
+    heard: Heard
+    """Each program the parts ran, as the harness's stand-in heard it."""
     run: Run
+
+    def only(self, method: Method, module: str) -> Reached:
+        """Return these doors with the invariant behind `method` of the module named `module` alone checked, at rest as after every slice: an invariant's own runs check it alone, so a break is told as its own."""
+        mine = [
+            each
+            for each in [*self.invariants, *self.settling.invariants]
+            if each.method is method and each.entry.serves.module.name == module
+        ]
+        self.settling.invariants = [each for each in mine if each.settled]
+        return self.model_copy(
+            update={"invariants": [each for each in mine if not each.settled]}
+        )
 
     @property
     def doors(self) -> Doors:
@@ -431,7 +654,11 @@ class Reached(Model, Reaching, arbitrary_types_allowed=True):
         once it's ended.
         """
         calling = Calling(
-            call=call, invariants=self.invariants, running=self.running, run=self.run
+            call=call,
+            invariants=self.invariants,
+            running=self.running,
+            run=self.run,
+            heard=self.heard,
         )
         context = copy_context()
         context.run(CALLING.set, calling)
@@ -490,6 +717,11 @@ class StandIn(Model, Runs, arbitrary_types_allowed=True):
 
     scripts: dict[str, Scripted | Responding | Acting] = {}
     heard: Heard
+    otherwise: Scripted | None = None
+    """How a program no script names answers, as one that's there; none where
+    such a program isn't there. An invariant's own runs stand in every program
+    as doing nothing, since they explore the module's doors, and a program's
+    real answers are a scenario's to script."""
 
     async def ran(
         self,
@@ -517,7 +749,7 @@ class StandIn(Model, Runs, arbitrary_types_allowed=True):
                 cwd=cwd,
             )
         )
-        match self.scripts.get(program.name, Scripted()):
+        match self.scripts.get(program.name, self.otherwise or Scripted()):
             case Scripted(answers=answers):
                 answer = next(
                     (
@@ -550,8 +782,8 @@ class StandIn(Model, Runs, arbitrary_types_allowed=True):
         return finished
 
     async def found(self, program: Program) -> bool:
-        """Say whether the promise stands `program` in: a program it scripts is there, any other isn't."""
-        return program.name in self.scripts
+        """Say whether the promise stands `program` in: a program it scripts is there, any other only where every other is stood in for."""
+        return program.name in self.scripts or self.otherwise is not None
 
 
 def bytes_of(written: bytes | str) -> bytes:
@@ -596,10 +828,21 @@ class Teller(Model, Telling, arbitrary_types_allowed=True):
     """A started lup's guidance, rendered on its parts as made in this process."""
 
     running: Running
+    planner: Planner
+    """The started lup's plan, which says each room's modules."""
 
-    async def guidance(self, by: Agent) -> Guidance:
-        """Render what the session `by` is told at its start of the modules started here."""
-        return await rendered(self.running, by)
+    async def guidance(self, by: Agent, room: str | None = None) -> Guidance:
+        """Render what the session `by` is told at its start of the modules started here, those of the room called `room` alone where it's given.
+
+        Raise `ProjectError` where the project has no room so called.
+        """
+        if room is None:
+            return await rendered(self.running, by)
+        plan = self.planner.plan()
+        found = plan.room(room)
+        if found is None:
+            raise ProjectError(plan.unfurnished(room), about=[room])
+        return await rendered(self.running, by, found.modules)
 
 
 class Happen(Model, Happening, arbitrary_types_allowed=True):
@@ -712,6 +955,60 @@ class Paged(Page, arbitrary_types_allowed=True):
         await self.serving
 
 
+class Resolution(Model, arbitrary_types_allowed=True):
+    """A declaration resolved once in a check, for its later runs."""
+
+    project: Project
+    resolved: Resolved
+
+
+class Loading(Model, arbitrary_types_allowed=True):
+    """A repository's files loaded once in a check, for its later runs."""
+
+    files: Repository
+    project: Project
+
+
+class Resolving(MutableModel, arbitrary_types_allowed=True):
+    """What a check's runs resolved and loaded, kept for its later runs: a promise's every run starts lup on the same declaration, and resolving it was most of a run's time.
+
+    Kept per check, never across checks, so what one check resolved can't
+    change another's.
+    """
+
+    resolutions: list[Resolution] = []
+    loadings: list[Loading] = []
+
+    def resolved(self, project: Project) -> Resolved:
+        """Return `project` resolved (`resolve`), once a check for a declaration equal to it.
+
+        Raise `ProjectError` where it doesn't resolve, each time.
+        """
+        found = next(
+            (each for each in self.resolutions if each.project == project), None
+        )
+        if found is not None:
+            return found.resolved
+        resolved = resolve(project)
+        self.resolutions = [
+            *self.resolutions,
+            Resolution(project=project, resolved=resolved),
+        ]
+        return resolved
+
+    def loaded(self, files: Repository) -> Project:
+        """Return the declaration a repository holding `files` reads as (`loaded`), once a check for the same files.
+
+        Raise `ProjectError` where a file that's there doesn't load, each time.
+        """
+        found = next((each for each in self.loadings if each.files == files), None)
+        if found is not None:
+            return found.project
+        project = loaded(files)
+        self.loadings = [*self.loadings, Loading(files=files, project=project)]
+        return project
+
+
 class Harness(Testing, arbitrary_types_allowed=True):
     """The harness as the gate runs it: lup started in this process, and values drawn by hypothesis."""
 
@@ -719,6 +1016,8 @@ class Harness(Testing, arbitrary_types_allowed=True):
     run: Run
     gated: Project
     """The project whose gate checks the promise, as its gate loads it."""
+    resolving: Resolving
+    """What the check's runs resolved and loaded so far."""
 
     def project(self) -> Project:
         """Return the project whose gate checks this promise, as its gate loads it."""
@@ -741,7 +1040,11 @@ class Harness(Testing, arbitrary_types_allowed=True):
         class holds isn't given, or where an invariant its modules hold has nowhere to
         read its state through.
         """
-        project = declared if isinstance(declared, Project) else loaded(declared)
+        project = (
+            declared
+            if isinstance(declared, Project)
+            else self.resolving.loaded(declared)
+        )
         heard = Heard()
         stand = StandIn(scripts=dict(programs or {}), heard=heard)
         reached = await self.reached(
@@ -756,7 +1059,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
             doors=reached,
             crossing=Crosser(running=reached.running, looks=reached.looks),
             heard=heard,
-            telling=Teller(running=reached.running),
+            telling=Teller(running=reached.running, planner=planner),
             happening=Happen(running=reached.running),
             dashboards=Dashboards(
                 running=reached.running,
@@ -772,7 +1075,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
         project: Project,
         secrets: Mapping[str, str] | None = None,
         repository: str = "harness",
-        runs: Runs | None = None,
+        runs: StandIn | None = None,
         *,
         machine: bool = False,
         room: str | None = None,
@@ -788,7 +1091,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
         an empty directory where it's left out, as a law's runs give none; and
         the operator's SSH agent, a socket nothing answers on.
         """
-        resolved = resolve(project)
+        resolved = self.resolving.resolved(project)
         held = [
             name for each in resolved.doors.served for name in each.part.holds().secrets
         ]
@@ -803,6 +1106,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
                 else {name: self.any(str) for name in dict.fromkeys(held)}
             ),
         }
+        stand = runs or StandIn(heard=Heard())
         kept = tempfile.TemporaryDirectory(prefix="lup-data-")
         lasting = tempfile.TemporaryDirectory(prefix="lup-run-")
         lent = tempfile.TemporaryDirectory(prefix="lup-lent-")
@@ -812,24 +1116,34 @@ class Harness(Testing, arbitrary_types_allowed=True):
             given,
             data=Path(kept.name),
             runtime=Path(lasting.name),
-            runs=runs or StandIn(heard=Heard()),
+            runs=stand,
             machine=machine,
             room=room,
             git=git or Path(lent.name),
             ssh=SshAgent(socket=Path(lent.name) / "agent.sock", home=Path(lent.name)),
         )
         self.run.started.append(running)
+        held = invariants(running.doors)
+        settling = Settling(
+            running=running,
+            invariants=[each for each in held if each.settled],
+            heard=stand.heard,
+        )
+        self.run.settling.append(settling)
         return Reached(
             project=project,
             modules=resolved.modules,
             running=running,
             looks=resolved.looks,
-            invariants=invariants(running.doors),
+            invariants=[each for each in held if not each.settled],
+            settling=settling,
+            heard=stand.heard,
             run=self.run,
         )
 
     def any[T](self, kind: type[T]) -> T:
-        """Return a value of `kind`, drawn by hypothesis, which shrinks one that breaks the promise."""
+        """Return a value of `kind`, drawn by hypothesis as pydantic constrains it (`constrained`), which shrinks one that breaks the promise."""
+        constrained(kind)
         value = self.data.draw(st.from_type(kind))
         self.run.drawn.append(copy.deepcopy(value))
         return value

@@ -142,6 +142,12 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
         del by
         self.kept_with(approving, Approval(commit=approving.commit, how="landing"))
 
+    @lup.service
+    async def granted(self, approving: Approving, by: Machine) -> None:
+        """Approve a commit as the operator did, answering its question where it waited on them (`Reviews.yes`): the machine's code offering it records it here."""
+        del by
+        self.kept_with(approving, Approval(commit=approving.commit, how="asked"))
+
     @lup.command
     async def approve(self, approving: Approving, by: Operator) -> CommitApproved:
         """Approve a commit of a project to run.
@@ -168,22 +174,29 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
         """
         del by
         approved = await self.approval(Asking(project=questioning.project), Machine())
-        compared = await Trees.compared(
-            Comparing(
-                repository=questioning.project,
-                common=questioning.common,
-                before=approved.commit,
-                after=questioning.tip,
-            )
+        return await compared(questioning, approved.commit)
+
+
+async def compared(questioning: Questioning, before: Commit | None) -> Question:
+    """Say what changed in `questioning`'s project from `before` to its tip, as its question asks it: each file, those a part holding something runs, and whether the dependencies changed, read from each object's own bytes (`Trees.compared`).
+
+    Raise `TreeError` where an object can't be read or isn't what its id says.
+    """
+    changed = await Trees.compared(
+        Comparing(
+            repository=questioning.project,
+            common=questioning.common,
+            before=before,
+            after=questioning.tip,
         )
-        return Question(
-            project=questioning.project,
-            before=approved.commit,
-            tip=questioning.tip,
-            changes=compared.changes,
-            holding=holding_of(compared.changes, questioning.plan),
-            dependencies=any(
-                each.path.name in ["uv.lock", "pyproject.toml"]
-                for each in compared.changes
-            ),
-        )
+    )
+    return Question(
+        project=questioning.project,
+        before=before,
+        tip=questioning.tip,
+        changes=changed.changes,
+        holding=holding_of(changed.changes, questioning.plan),
+        dependencies=any(
+            each.path.name in ["uv.lock", "pyproject.toml"] for each in changed.changes
+        ),
+    )

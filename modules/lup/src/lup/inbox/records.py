@@ -42,6 +42,13 @@ class OperatorRecord(PartyRecord):
     name: Name | None = "operator"
 
 
+class LupRecord(PartyRecord):
+    """lup itself, as a party of a repository: who says what lup's own parts post for the operator, an approval waiting on them among it, rather than an agent."""
+
+    kind: str = "inbox:lup"
+    name: Name | None = "lup"
+
+
 class AgentRecord(PartyRecord):
     """An agent: a session's own conversation, or one they spawned or started as a subagent.
 
@@ -56,6 +63,11 @@ class AgentRecord(PartyRecord):
     """lup's id for the agent, which the doors hand a method as `by: Agent`."""
     session: str
     """lup's id for the session they're in (`lup.Agent.session`)."""
+    room: str | None = None
+    """The project's room their session runs in, by its name, as the machine
+    said it starting the session (`lup.core.declaration.rooms`): none for a
+    subagent, whose session's own agent says it, and for one started before
+    rooms were."""
 
     def caller(self) -> Agent:
         """Return the agent as the doors hand them to a method: `by: Agent`."""
@@ -136,6 +148,10 @@ class Item(Node):
     """How the operator's views lay it out beyond its words, as the module
     posting it said: what `laid` reads where its kind has no class of its own
     here."""
+    their_own: bool = False
+    """Whether the operator's own act posted it, as the module posting it said,
+    as `lup` asking for an approval at their terminal does: they know of it
+    already, so no desktop notice tells them of it (`lup.notices`)."""
 
     def waits(self) -> bool:
         """Say whether it waits on whom it's for until they answer it: as the module posting it said; never, for the inbox's own base."""
@@ -277,6 +293,10 @@ class Outcome(Item):
     """What came of an item of a module's own kind, said for the operator's act, as the module says it: told to whoever wrote the item, and answering it."""
 
     kind: str = "inbox:outcome"
+    relaid: Laid | None = None
+    """How the item it answers is laid out from then on, as the module says
+    what came of it changes that: what the item offers follows what can be
+    done with it; none to leave it as it was (`Inbox.laid`)."""
 
 
 class Comment(Item):
@@ -425,6 +445,7 @@ class Turned(Edge):
 NODES: list[type[Node]] = [
     PartyRecord,
     OperatorRecord,
+    LupRecord,
     AgentRecord,
     PileRecord,
     Concern,

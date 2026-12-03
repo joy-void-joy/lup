@@ -1,4 +1,4 @@
-"""Profiles and accounts: the setting a repository's sessions run with, declared in its layers (`README.md` here, *Profiles and accounts*).
+"""Profiles and accounts: the setting a repository's sessions run with, declared in its layers.
 
 An account is a login per runtime, kept by its name, so every room on it shares
 one login. A profile names the account its sessions log in with, one for every
@@ -49,7 +49,7 @@ type DirectoryName = Annotated[str, AfterValidator(directory_named)]
 
 
 class Lend(Model, extra="forbid"):
-    """A directory a profile lends every session on it, at its path on the machine.
+    """A directory a profile lends every session on it, mounted in each one's room at its path on the machine (`lup.machine.rooms`).
 
     >>> Lend(path=Path("~/notes")).writable
     False
@@ -101,7 +101,9 @@ class Profile(Layer, extra="forbid"):
     `account`."""
     lent: Lending = Lending()
     """The directories lent to every session on it, each at its path on the
-    machine."""
+    machine: the project's plan carries those of the profile its sessions run
+    on (`Plan.lent`), as its declaration and the repository's own layer say,
+    never the machine's layer, and each session's room mounts them."""
     defaults: dict[str, RuntimeDefaults] = {}
     """Per runtime, by its name, the defaults its sessions start with: the model
     and effort."""
@@ -116,6 +118,14 @@ class Profile(Layer, extra="forbid"):
     def account_for(self, runtime: str) -> str:
         """Return the account `runtime`'s sessions on it log in with, by the runtime's name."""
         return self.accounts.get(runtime, self.account)
+
+    def lends(self) -> list[Lend]:
+        """Return the directories it lends every session on it, in order.
+
+        >>> Profile(name="work", lent=Lending.of(Lend(path=Path("/notes")))).lends()
+        [Lend(path=PosixPath('/notes'), writable=False)]
+        """
+        return self.lent.ordered(self.lent.resolve([], []))
 
 
 class Profiles(Named[Profile]):
@@ -173,13 +183,20 @@ def chosen(
 
     Raise `ProjectError` where no profile has that name, naming those there are.
     """
-    found = profiles.resolved()
-    named = {each.name: each for each in found}
-    if profile not in named:
-        message = f"no profile is named `{profile}`; there are {listed(list(named))}"
-        raise ProjectError(message, about=[profile])
-    picked = named[profile]
+    picked = named_profile(profiles, profile)
     return Chosen(
         profile=picked,
         account=picked.account_for(runtime) if account is None else account,
     )
+
+
+def named_profile(profiles: Profiles, profile: str) -> Profile:
+    """Return the profile named `profile` among `profiles`.
+
+    Raise `ProjectError` where no profile has that name, naming those there are.
+    """
+    named = {each.name: each for each in profiles.resolved()}
+    if profile not in named:
+        message = f"no profile is named `{profile}`; there are {listed(list(named))}"
+        raise ProjectError(message, about=[profile])
+    return named[profile]

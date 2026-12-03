@@ -2,8 +2,9 @@
 
 ruff runs from the worktree's root, so its configuration there applies, with
 `--force-exclude`, so a file its configuration excludes is left out even when
-named, as a check of the whole worktree leaves it out (`docs/field-notes.md`,
-*Tools*). It fixes nothing here: the gate's `--fix` does.
+named, as a check of the whole worktree leaves it out: without it, ruff 0.16.10
+checked a file named under an excluded directory (2026-10-21; the second
+lup's `docs/field-notes.md`, *Tools*). It fixes nothing here: the gate's `--fix` does.
 """
 
 from pathlib import Path

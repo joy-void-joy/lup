@@ -1279,7 +1279,7 @@ export class File {
 
     // The functions serving one of lup's tools, each with the tool's name, its method's:
     // a method behind `@lup.tool`, marked or not (`@lup.tool(reads=True)`), on a part
-    // (`lup/core/doors/README.md`, *The doors*); and each function of this file one of them
+    // (`lup.core.doors.tool`); and each function of this file one of them
     // names, which serves the same tool.
     private serving(): Map<ParseNode, string> {
         if (this.served) {

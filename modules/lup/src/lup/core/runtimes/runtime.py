@@ -8,7 +8,7 @@ answered; how a session held over its input and output is spoken to
 (`Holder`); where its newest CLI is fetched from (`Channel`); and how its
 records of each conversation are read (`Records`). Each runtime
 is an entry of the `Runtimes` selection `Core` holds, so a project drops or
-replaces one as it would any entry (`README.md` here).
+replaces one as it would any entry.
 """
 
 from abc import ABC, abstractmethod
@@ -17,7 +17,7 @@ from typing import Literal, override
 
 from lup.core.declaration.grammar import Named
 from lup.core.doors.events import Happened
-from lup.core.runtimes.records import Records
+from lup.core.runtimes.records import Records, Resuming
 from lup.core.types import Model, MutableModel
 
 
@@ -276,6 +276,8 @@ class Runtime(Model):
     channel: Channel
     records: Records
     """How its records of each conversation are read (`records.py`)."""
+    resuming: Resuming
+    """Where it finds the record of a conversation it goes on with."""
 
 
 class Runtimes(Named[Runtime]):

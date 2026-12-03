@@ -1,9 +1,10 @@
 """Codex, as lup holds its sessions: its room, its hooks, its held protocol and its CLI's channel.
 
-What each setting rests on was read in Codex's source and measured in the second
-lup (`docs/field-notes.md`, *Codex 0.162.1: launching a session*, *its hooks
-around a call*, *A session held with no terminal*, *A conversation resumed in a
-later launch*):
+What each setting rests on was read in Codex's source at `rust-v0.162.1`, and
+measured in the second lup on 0.162.0 (2026-11-06 to 08) (the second lup's
+`docs/field-notes.md`, *Codex 0.162.1: launching a session*, *Codex 0.162.1:
+its hooks around a call*, *A session held with no terminal*, *A conversation
+resumed in a later launch*):
 - **Held over `app-server`,** JSON-RPC a line, on the room's socket: a thread
   started, resumed or forked by the holder, whose id is Codex's own, said in
   its answer; a turn started on the operator's words, or steered into the one
@@ -48,7 +49,7 @@ from lup.core.doors.events import (
     TurnStarted,
 )
 from lup.core.doors.parties import Agent
-from lup.core.runtimes.codex_records import CodexRecords
+from lup.core.runtimes.codex_records import CodexRecords, CodexResuming
 from lup.core.runtimes.runtime import (
     Answer,
     Begin,
@@ -70,7 +71,7 @@ from lup.core.runtimes.runtime import (
     Stamp,
 )
 from lup.core.types import Model
-lazy from lup.core.runtimes.records import Records
+lazy from lup.core.runtimes.records import Records, Resuming
 
 NAME = "codex"
 """lup's name for Codex, which its sessions, a profile's defaults and an
@@ -687,10 +688,14 @@ class Codex(Runtime):
     bytes, counted with the markers and notice it adds, 169 bytes."""
     tells_subagent_ends: bool = False
     """A subagent's end starts no turn of an idle parent, and what it queues
-    may reach their model only after its first call (`docs/field-notes.md`,
-    *A Codex subagent's turns*)."""
+    may reach their model only after its first call. On Codex 0.172.0, in the
+    20 seconds after each of two ends, no turn of the idle parent started,
+    with either version of its subagent tools; a turn started by the client
+    took the queued answer up only after its first call, or, answering
+    without one, for the turn after (measured in a room, 2026-12-01)."""
     rooming: Rooming = Field(default_factory=CodexRooming)
     hooks: Hooks = Field(default_factory=CodexHooks)
     holder: Holder = Field(default_factory=CodexHolder)
     channel: Channel = Field(default_factory=CodexChannel)
     records: Records = Field(default_factory=CodexRecords)
+    resuming: Resuming = Field(default_factory=CodexResuming)

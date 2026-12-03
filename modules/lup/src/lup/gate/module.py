@@ -1,9 +1,12 @@
 """`Gate`: the module running every module's steps on a worktree's files, among lup's default modules."""
 
-from lup.core.declaration.module import Module
+from typing import ClassVar
+
+from lup.core.declaration.module import Module, Side
 from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import Verb, Verbs
 from lup.gate.checking import Gating
+from lup.gate.guidance import Guide
 from lup.gate.promises import GatePromises
 from lup.gate.steps import Step, Steps
 
@@ -30,21 +33,17 @@ standard library, lup and what it needs, and the project's own code
 
 
 class Gate(Module):
-    """Every module's checks, run on a worktree.
-
-    The gate: every module's steps, run on the files of the worktree it's typed in,
-    every one even after one fails, and a pass recorded by the files it passed on, so
-    running it again on them, or landing them, runs nothing.
-
-    Its own steps check what every project lup sets up has: its layout, its
-    promises, its import contracts, and what loading its declaration imports. Another module declares its own as a
-    field of `Steps`, and a project drops, edits or replaces any of them as it
-    would any selection.
-    """
+    """Every module's checks, run on a worktree."""
 
     name = "gate"
+    side: ClassVar[Side] = "dev"
+    """The gate checks the code a dev session writes."""
     verbs: Verbs = Verbs.of(Verb(name="check", says="Run the gate on this worktree."))
     """The verb its check is typed by: `lup check`, done to the worktree it's
     typed in."""
     steps: Steps = Steps.of(FORMAT, PROMISES, IMPORTS, DECLARATION)
-    parts: Parts = Parts.of(Gating, GatePromises)
+    """Its own steps, checking what every project lup sets up has: its layout
+    (`format`), its promises and docstring examples (`promises`), its import
+    contracts (`imports`), and what loading its declaration imports
+    (`declaration`)."""
+    parts: Parts = Parts.of(Gating, Guide, GatePromises)

@@ -15,7 +15,7 @@ from pydantic import AfterValidator, StringConstraints
 from lup.core.declaration.grammar import Named
 from lup.core.declaration.layout import RepositoryLayout
 from lup.core.setup.layout import SHIPPED
-from lup.core.setup.skeleton import ProjectName, Skeleton, declared
+from lup.core.setup.skeleton import ProjectName, Selected, Skeleton, declared
 from lup.core.types import Model
 
 
@@ -75,6 +75,15 @@ EMPTY = Template(
 """The template `lup new` starts from unless another is named: a module of the
 project's own, named after it, with nothing in it (`Skeleton`)."""
 
+MATHS_PAPERS = Template(
+    name="maths-papers",
+    description="agents writing maths papers you read and comment on",
+    copied=Path("maths-papers"),
+)
+"""A project of agents writing maths papers in LaTeX, each run a session, which
+the operator reads in the project's dashboard, statement by statement, and
+comments on (`shipped/maths-papers/`)."""
+
 
 class Laid(Model):
     """What a template lays in a project: each file, by its path from the project's root; its declaration's text; the lines its `.gitignore` adds; and its own modules, each a member of the project's workspace."""
@@ -92,11 +101,11 @@ class Laid(Model):
     the project's uv workspace."""
 
     @classmethod
-    def written(cls, own: Skeleton) -> Laid:
-        """Return what a module of the project's own, `own`, lays: its files, and a declaration selecting lup's default modules and it."""
+    def written(cls, own: Skeleton, selected: Selected | None = None) -> Laid:
+        """Return what a module of the project's own, `own`, lays: its files, and a declaration selecting the modules `selected` names, lup's defaults where it's none, and it."""
         return cls(
             files={path: text.encode() for path, text in own.files().items()},
-            declaration=declared(own),
+            declaration=declared(own, selected),
             modules=[own.directory()],
         )
 

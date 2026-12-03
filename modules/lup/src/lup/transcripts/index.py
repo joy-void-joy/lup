@@ -1,6 +1,6 @@
 """The index of every conversation's words, calls and results, in one SQLite database, kept current by reading only what each record added.
 
-`README.md` here, *The index*. Its tables are declared as SQLAlchemy's `Table`s,
+Its tables are declared as SQLAlchemy's `Table`s,
 every query built from them; the full-text table is SQLite's FTS5, kept in step
 with the steps it indexes by triggers, which SQLAlchemy can't declare, so its
 statements are written once here.
@@ -393,12 +393,51 @@ class Shown(Model):
     after: int
 
 
+class Exchanging(Model):
+    """Which conversation's exchange through the second lup to read, and how much of it."""
+
+    conversation: str
+    """The session, by its name or the runtime's id for it or its start."""
+    subagent: str | None = None
+    """One of its subagents, by the runtime's id for them or its start; the
+    session's own where none."""
+    since: datetime | None = None
+    until: datetime | None = None
+    limit: Annotated[int, Field(ge=1)] = 30
+    """The most items read, the latest; how many earlier ones there are is
+    said."""
+
+
+class Exchanged(Model):
+    """A conversation's exchange through the second lup, oldest first: what they said and were told, each whole, and how many earlier items there are."""
+
+    runtime: str | None
+    session: str
+    subagent: str | None
+    title: str | None
+    said: list[Stepping]
+    earlier: int
+
+
 class Caught(Model):
     """What catching up read: how many records it found, read, and read again from their start."""
 
     found: int = 0
     read: int = 0
     again: int = 0
+
+
+SAID_STEPS = (
+    SAID.c.number,
+    SAID.c.kind.label("item"),
+    SAID.c.on_number.label("on"),
+    SAID.c.at,
+    literal("said").label("kind"),
+    SAID.c.by,
+    SAID.c.text,
+    SAID.c.quoted.label("answered"),
+)
+"""The columns an item said through lup is read from as a step shown."""
 
 
 class Index(MutableModel, arbitrary_types_allowed=True):
@@ -790,6 +829,101 @@ class Index(MutableModel, arbitrary_types_allowed=True):
         with self.writing() as connection:
             rows = connection.execute(query).mappings().all()
         return [Stepping.model_validate(dict(each)) for each in rows]
+
+    def said_on(self, numbers: list[int]) -> dict[int, list[Stepping]]:
+        """Return the operator's words in the second lup's ledger on each item `numbers` names, by its number, oldest first: their comments, answers and decisions on it."""
+        query = (
+            select(*SAID_STEPS)
+            .where(
+                SAID.c.source == "ledger",
+                SAID.c.by == "operator",
+                SAID.c.on_number.in_(numbers),
+            )
+            .order_by(SAID.c.at, SAID.c.id)
+        )
+        with self.writing() as connection:
+            rows = connection.execute(query).mappings().all()
+        said = [Stepping.model_validate(dict(each)) for each in rows]
+        return {
+            number: [each for each in said if each.on == number] for number in numbers
+        }
+
+    def ledger_sessions(self, named: str, subagent: str | None) -> list[Exchanged]:
+        """Return each conversation `named` names among those the second lup's ledger holds words of, by its name as the index knows it, or the start of its session's id, and `subagent`, by the start of theirs; several where it names several."""
+        titled = (
+            select(RECORDS.c.session)
+            .where(RECORDS.c.title == named, RECORDS.c.subagent.is_(None))
+            .scalar_subquery()
+        )
+        whose = (
+            SAID.c.agent.is_(None)
+            if subagent is None
+            else SAID.c.agent.startswith(subagent, autoescape=True)
+        )
+        query = (
+            select(SAID.c.runtime, SAID.c.session, SAID.c.agent)
+            .where(
+                SAID.c.source == "ledger",
+                or_(
+                    SAID.c.session.startswith(named, autoescape=True),
+                    SAID.c.session.in_(titled),
+                ),
+                whose,
+            )
+            .distinct()
+        )
+        with self.writing() as connection:
+            rows = connection.execute(query).all()
+        sessions = [each for each in rows if each.session is not None]
+        titles = self.titles([each.session for each in sessions])
+        return [
+            Exchanged(
+                runtime=runtime,
+                session=session,
+                subagent=agent,
+                title=titles.get(session),
+                said=[],
+                earlier=0,
+            )
+            for runtime, session, agent in sessions
+        ]
+
+    def exchanged(self, conversation: Exchanged, exchanging: Exchanging) -> Exchanged:
+        """Return `conversation`'s exchange through the second lup, as `exchanging` narrows it: their items and the operator's words to them, each whole, oldest first, the latest up to its limit."""
+        kept = [
+            SAID.c.source == "ledger",
+            SAID.c.session == conversation.session,
+            SAID.c.agent.is_(None)
+            if conversation.subagent is None
+            else SAID.c.agent == conversation.subagent,
+            *([SAID.c.at >= moment(exchanging.since)] if exchanging.since else []),
+            *([SAID.c.at < moment(exchanging.until)] if exchanging.until else []),
+        ]
+        query = (
+            select(*SAID_STEPS)
+            .where(*kept)
+            .order_by(SAID.c.at.desc(), SAID.c.id.desc())
+            .limit(exchanging.limit)
+        )
+        counted = select(func.count()).select_from(SAID).where(*kept)
+        with self.writing() as connection:
+            rows = connection.execute(query).mappings().all()
+            total = connection.execute(counted).scalar() or 0
+        said = [Stepping.model_validate(dict(each)) for each in reversed(rows)]
+        return conversation.model_copy(
+            update={"said": said, "earlier": max(0, total - len(said))}
+        )
+
+    def titles(self, sessions: list[str]) -> dict[str, str]:
+        """Return the name of each session of `sessions` the index knows one for, by the runtime's id for it."""
+        query = select(RECORDS.c.session, RECORDS.c.title).where(
+            RECORDS.c.session.in_(sessions),
+            RECORDS.c.subagent.is_(None),
+            RECORDS.c.title.is_not(None),
+        )
+        with self.writing() as connection:
+            rows = connection.execute(query).all()
+        return {session: title for session, title in rows if title is not None}
 
     def around(self, record: ScalarSelect[int], at: int, by: int) -> int:
         """Return the id of the step `by` steps from `at` in the record, or the first or last where fewer are there."""

@@ -13,13 +13,13 @@ from itertools import accumulate, groupby
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from lup.core.shell.blocks import lines
 from lup.core.store.database import Database
 from lup.core.store.errors import StoreError
 from lup.core.store.records import Edge, Node, named
-from lup.core.types import Model
+from lup.core.types import Model, MutableModel
 from lup.inbox.parts import (
     ItemPart,
     Quoted,
@@ -50,6 +50,8 @@ from lup.inbox.records import (
     Friction,
     In,
     Item,
+    Laid,
+    LupRecord,
     Message,
     OperatorRecord,
     Outcome,
@@ -70,6 +72,7 @@ from lup.inbox.records import (
     WorksIn,
 )
 from lup.inbox.said import (
+    Asks,
     Awaited,
     Comments,
     ConcernSaid,
@@ -80,6 +83,7 @@ from lup.inbox.said import (
     SaidItem,
     Telling,
     ToldItem,
+    Waiting,
 )
 lazy from lup.core.doors.parties import Agent
 lazy from lup.core.shell.draft import Commenting
@@ -92,6 +96,11 @@ if TYPE_CHECKING:
 
 DURATION = TypeAdapter(timedelta)
 """How a wait's `within` is said back: an ISO 8601 duration, as it's given."""
+
+
+OWN_KINDS = "inbox:"
+"""What the name of each of the inbox's own kinds of node starts with:
+`inbox:item`, `inbox:outcome`; a module's own kinds start with the module's."""
 
 
 class InboxError(StoreError):
@@ -133,6 +142,27 @@ class Come(Model):
         return bool(self.items or self.lines)
 
 
+class Worked(MutableModel):
+    """What an inbox worked out over all its items, kept while its records stand as they were: the store's count of writes it was worked out at, and each answer.
+
+    A view asks what waits on the operator and what's new to them once for
+    each item it lays out, each answer a pass over every item of the
+    repository: kept, a view's read makes that pass once.
+    """
+
+    writes: int = -1
+    waiting: list[Item | Concern] | None = None
+    new: list[Item] | None = None
+
+    def current(self, writes: int) -> Worked:
+        """Return itself, forgetting what it kept where the store has taken a write since: its answers worked out at `writes` from then on."""
+        if self.writes != writes:
+            self.writes = writes
+            self.waiting = None
+            self.new = None
+        return self
+
+
 class Inbox(Model, arbitrary_types_allowed=True):
     """The inbox of `repository`, kept in `database`.
 
@@ -149,6 +179,10 @@ class Inbox(Model, arbitrary_types_allowed=True):
     at: datetime | None = None
     """When every act is said to happen, where it's given: a conversion keeps
     when each was said in the second lup; none for the time each happens."""
+    worked: Worked = Field(default_factory=Worked, exclude=True, repr=False)
+    """What it worked out over all its items, kept until the store's next
+    write: an inbox is made for each call, so a view's read works each out
+    once."""
 
     def now(self) -> datetime:
         """Say when an act happens: the time a record of it carries, which says when and never decides an order."""
@@ -187,13 +221,31 @@ class Inbox(Model, arbitrary_types_allowed=True):
             OperatorRecord(repository=self.repository, by=None, at=self.now())
         )
 
+    def lup(self) -> LupRecord:
+        """Return lup itself, as a party of the repository, made the first time it's needed.
+
+        Raise `InboxError` where another party holds its name, `lup`.
+        """
+        found = self.database.named(self.repository, "lup")
+        if isinstance(found, LupRecord):
+            return found
+        if found is not None:
+            message = (
+                "`lup` names another party already, so lup can't say what it posts"
+            )
+            raise InboxError(message, about=["lup"])
+        return self.database.kept(
+            LupRecord(repository=self.repository, by=None, at=self.now())
+        )
+
     def agent(
         self,
         agent: Agent,
         name: str | None = None,
         spawner: AgentRecord | None = None,
+        room: str | None = None,
     ) -> AgentRecord:
-        """Return the record of `agent`, lup knowing them by their id, under `spawner` where they have one: made the first time, and named `name` where a name is given, renamed where it changed.
+        """Return the record of `agent`, lup knowing them by their id, under `spawner` where they have one, in the project's room `room` where it's given: made the first time, and named `name` where a name is given, renamed where it changed.
 
         An agent lup hasn't named yet, as one whose session hasn't said its
         name, has none, and is found by their id. Raise `InboxError` where
@@ -213,11 +265,16 @@ class Inbox(Model, arbitrary_types_allowed=True):
             None,
         )
         if known is not None:
-            if name is None or known.name == name:
+            renamed = name is not None and known.name != name
+            moved = room is not None and known.room != room
+            if not renamed and not moved:
                 return known
-            return self.database.kept(
-                known.model_copy(update={"name": name, "at": self.now()})
-            )
+            update = {
+                "name": known.name if name is None else name,
+                "room": known.room if room is None else room,
+                "at": self.now(),
+            }
+            return self.database.kept(known.model_copy(update=update))
         made = self.database.kept(
             AgentRecord(
                 repository=self.repository,
@@ -226,6 +283,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 name=name,
                 id=agent.id,
                 session=agent.session,
+                room=room,
             )
         )
         if spawner is not None:
@@ -669,6 +727,10 @@ class Inbox(Model, arbitrary_types_allowed=True):
         """Say, for `by`, that `concern` is done: what's done, what isn't, and what to try, for the operator to clear."""
         self.edge(Done, concern, by, by, said=said, newest=self.newest(concern))
 
+    def said_done(self, concern: Concern) -> list[str]:
+        """Return what each saying `concern` is done said, oldest first."""
+        return [each.said for each in self.database.drawn_to(concern.key, Done)]
+
     def cleared(self, node: Node) -> None:
         """Clear `node`, for the operator: an item, a concern, or a party's buffer whole, until something new happens in it."""
         match node:
@@ -771,6 +833,22 @@ class Inbox(Model, arbitrary_types_allowed=True):
             found
             for key in keys
             if isinstance(found := self.database.found(key), PartyRecord)
+        ]
+
+    def known(self, known_as: str) -> AgentRecord:
+        """Return the repository's agent lup knows by the id `known_as` (`lup.Agent.id`); raise `InboxError` where it knows none."""
+        found = next((each for each in self.agents() if each.id == known_as), None)
+        if found is None:
+            message = f"no agent of {self.repository} is known by `{known_as}`"
+            raise InboxError(message, about=[known_as])
+        return found
+
+    def with_beneath(self, parties: list[PartyRecord]) -> list[PartyRecord]:
+        """Return `parties`, each followed by every party under it however deep, as a buffer nests them: the agents each spawned, the piles under each."""
+        return [
+            found
+            for each in parties
+            for found in [each, *self.with_beneath(self.beneath(each))]
         ]
 
     def loose(self, party: PartyRecord) -> list[Item]:
@@ -1033,9 +1111,13 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return end
 
     def posted[I: Item](
-        self, by: AgentRecord, kind: type[I], text: str, fields: dict[str, JsonValue]
+        self,
+        by: AgentRecord | LupRecord,
+        kind: type[I],
+        text: str,
+        fields: dict[str, JsonValue],
     ) -> I:
-        """Keep an item of `kind`, a module's own, as `by`'s to the operator in `text`, its own fields `fields`, in the concern `by` works in where they work in one, and return it as kept.
+        """Keep an item of `kind`, a module's own, as `by`'s to the operator in `text`, its own fields `fields`, in the concern `by` works in where it's an agent working in one, and return it as kept.
 
         Raise `InboxError` where `fields` aren't its kind's.
         """
@@ -1054,13 +1136,13 @@ class Inbox(Model, arbitrary_types_allowed=True):
             message = f"what's posted isn't a `{kind.declared()}`: {wrong}"
             raise InboxError(message, about=[kind.__name__]) from wrong
         kept = self.database.kept(item)
-        concern = self.working_in(by)
+        concern = self.working_in(by) if isinstance(by, AgentRecord) else None
         if concern is not None:
             self.edge(In, concern, kept, by)
         return kept
 
-    def settled(self, item: Item, text: str) -> Outcome:
-        """Keep what came of `item` for the operator's act, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it."""
+    def settled(self, item: Item, text: str, laid: Laid | None = None) -> Outcome:
+        """Keep what came of `item` for the operator's act, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it, and laying it out as `laid` says from then on, where it says (`laid`)."""
         outcome = self.database.kept(
             Outcome(
                 repository=self.repository,
@@ -1068,10 +1150,27 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 at=self.now(),
                 to=[] if item.by is None else [item.by],
                 text=text,
+                relaid=laid,
             )
         )
         self.edge(Answers, item, outcome, None)
         return outcome
+
+    def laid(self, item: Item) -> Laid | None:
+        """Return how `item` is laid out beyond its words: as the last of what came of it says, where one re-lays it (`Outcome.relaid`), else as its kind says; none for its words alone.
+
+        Only a module's own kind of item is settled, so only such an item's
+        answers are read: the inbox's own kinds, each named `inbox:`, are
+        laid out as their kind says, with no read of the store each.
+        """
+        if item.kind.startswith(OWN_KINDS):
+            return item.laid()
+        relaid = [
+            each.relaid
+            for each in self.answered_by(item)
+            if isinstance(each, Outcome) and each.relaid is not None
+        ]
+        return relaid[-1] if relaid else item.laid()
 
     def withdrawn(self, by: AgentRecord, item: Item, why: str) -> None:
         """Take back `by`'s `item`, saying why: it waits on nobody after."""
@@ -1175,7 +1274,30 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def waits_on_operator(self) -> list[Item | Concern]:
-        """Return what waits on the operator, oldest first: each item for them whose kind waits, answered by nobody it was for and not withdrawn; then each concern an agent says is done, not cleared or declined since."""
+        """Return what waits on the operator, oldest first: each item for them whose kind waits, answered by nobody it was for and not withdrawn; then each concern an agent says is done, not cleared or declined since.
+
+        Worked out once while the store takes no write, and afresh after one:
+
+        >>> from lup.inbox.records import KINDS
+        >>> inbox = Inbox(database=Database.opened(":memory:", KINDS), repository="lup")
+        >>> agent = inbox.agent(Agent.of("s1"), "builder")
+        >>> concern = inbox.opened(agent, "the gate hangs", "It hung twice today.", agent)
+        >>> inbox.waits_on_operator()
+        []
+        >>> inbox.done(agent, concern, "it passes now")
+        >>> inbox.waits_on_operator() == [concern]
+        True
+        >>> inbox.cleared(concern)
+        >>> inbox.waits_on_operator()
+        []
+        """
+        worked = self.worked.current(self.database.writes)
+        if worked.waiting is None:
+            worked.waiting = self.worked_waiting()
+        return list(worked.waiting)
+
+    def worked_waiting(self) -> list[Item | Concern]:
+        """Work out what waits on the operator, as `waits_on_operator` says it, from the store's records."""
         operator = self.operator()
         items: list[Item | Concern] = [
             each
@@ -1195,6 +1317,55 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
         return [*items, *concerns]
 
+    def awaiting(self) -> list[Waiting]:
+        r"""Return what waits on the operator, as `waits_on_operator` finds it, each as a desktop notice tells of it: what makes it the one it is, who it's from, what it asks, and its first line.
+
+        >>> from lup.inbox.records import KINDS
+        >>> inbox = Inbox(database=Database.opened(":memory:", KINDS), repository="lup")
+        >>> agent = inbox.agent(Agent.of("s1"), "builder")
+        >>> question = inbox.asked(agent, "Which way?\nEither works.", [])
+        >>> [(each.by, each.asks, each.line) for each in inbox.awaiting()]
+        [('@builder', 'question', 'Which way?')]
+        """
+        return [self.waiting(each) for each in self.waits_on_operator()]
+
+    def waiting(self, node: Item | Concern) -> Waiting:
+        """Say `node`, an item or a concern waiting on the operator, as a desktop notice tells of it.
+
+        A concern came to wait as its agent said it's done, after the newest
+        item in it then, which, with its number, makes this wait the one it is:
+        said done again with nothing new in it, it's the same wait.
+        """
+        match node:
+            case Concern():
+                last = self.database.drawn_to(node.key, Done)[-1]
+                sayer = None if last.by is None else self.database.found(last.by)
+                return Waiting(
+                    repository=self.repository,
+                    number=node.number or 0,
+                    since=last.newest,
+                    by="lup" if sayer is None else self.called(sayer),
+                    asks="done",
+                    line=node.title,
+                )
+            case Question():
+                asks: Asks = "question"
+            case Message(tone="problem" | "disagreement" | "question" as tone):
+                asks = tone
+            case Blocked():
+                asks = "block"
+            case _:
+                asks = "posted"
+        return Waiting(
+            repository=self.repository,
+            number=node.number or 0,
+            since=node.key,
+            by=self.writer(node),
+            asks=asks,
+            line=first_line(node.text),
+            their_own=node.their_own,
+        )
+
     def unseen(self, item: Item) -> bool:
         """Say whether `item` is someone else's that the operator hasn't had on their screen, nor cleared: whoever it was for, since they read every exchange."""
         return (
@@ -1205,6 +1376,13 @@ class Inbox(Model, arbitrary_types_allowed=True):
 
     def new_to_operator(self) -> list[Item]:
         """Return the news the operator hasn't had on their screen, nor cleared, oldest first: each unseen item but words filed in a concern, which mark the concern instead, lup's word of an agent's end, whose last words they have, and what came of their own act on a module's item."""
+        worked = self.worked.current(self.database.writes)
+        if worked.new is None:
+            worked.new = self.worked_new()
+        return list(worked.new)
+
+    def worked_new(self) -> list[Item]:
+        """Work out the news the operator hasn't had on their screen, as `new_to_operator` says it, from the store's records."""
         return [
             each
             for each in self.database.nodes(self.repository, Item)

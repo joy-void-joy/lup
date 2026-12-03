@@ -6,8 +6,10 @@ Codex keeps a rollout for each thread in its own directory (`CODEX_HOME`, or
 its tree), the directory it ran in, and, for a subagent's, the thread that
 spawned them (`parent_thread_id`). Each line is `{timestamp, type, payload}`.
 What each is read as rests on what was read of its source and measured of the
-rollouts lup keeps (`docs/field-notes.md`, *A thread's rollout*, *Subagents'
-records*):
+rollouts lup keeps: its source at `rust-v0.163.0` (2026-10-18), 148 rollouts
+of Codex 0.128.0 to 0.163.0 (2026-10-23; the second lup's
+`docs/field-notes.md`, *A thread's rollout*, *Subagents' records*), and 150
+of 0.128.0 to 0.169.0 (2026-11-20):
 - **Words** are events, never the `response_item` messages that repeat them
   among injected context: `user_message` and `agent_message` where the thread's
   `history_mode` is `legacy`, else `item_completed` with a `UserMessage` or
@@ -20,7 +22,15 @@ records*):
 - **Calls a code-mode cell makes** come only as `item_completed` events while
   the `exec` cell that made them is open, each item a call and its result at
   once (`McpToolCall`, `CommandExecution`, `FileChange`, `WebSearch`,
-  `DynamicToolCall`). Outside a cell those items repeat a call already read.
+  `DynamicToolCall`). Outside a cell those items repeat a call already read:
+  of the 917 call items inside a cell, from 0.144.3 on, none named a call a
+  `response_item` holds; of the 616 outside one, 560 repeated such a call by
+  its `call_id`, and the other 56, what they are unmeasured, are left out
+  with them.
+- **`subagent_history_start_ordinal`** marks no copied history to skip: on
+  0.155.1 and 0.163.0 no line below it is read as a step, and on
+  0.137.0-alpha.4 and 0.144.3 it was the rollout's line count, calls among
+  the lines below it, so every line is read.
 - **A turn's end** is `task_complete`, or `turn_aborted` where it was cut
   short; a compaction a `compacted` line; a name `thread_name_updated`.
 """
@@ -43,6 +53,7 @@ from lup.core.runtimes.records import (
     Reading,
     Record,
     Records,
+    Resuming,
     Returned,
     Said,
     Speaker,
@@ -50,7 +61,9 @@ from lup.core.runtimes.records import (
     Task,
     Titled,
     head,
+    lies,
     lined,
+    plain,
 )
 from lup.core.types import JsonObject, Model
 
@@ -197,6 +210,7 @@ class CodexRecords(Records):
     """Codex's records: a rollout for each thread, a subagent's beside their session's."""
 
     own: Path = Path("~/.codex")
+    kept_in: list[Path] = [Path("sessions")]
 
     @override
     def beside(self, record: Record) -> list[Path]:
@@ -510,3 +524,27 @@ class CodexRecords(Records):
                 )
             case _:
                 return
+
+
+class CodexResuming(Resuming):
+    """Where Codex finds the record of a thread it goes on with: by its id, wherever it ran."""
+
+    @override
+    def resumable(self, home: Path, worktree: Path, known_as: str) -> Path | None:
+        # Codex resumes a thread by its id alone (`thread/resume`, 0.162.0,
+        # measured 2026-11-06 to 08; the second lup's `docs/field-notes.md`, *A
+        # session held with no terminal*), its rollout named for it wherever it
+        # ran, `rollout-<time>-<id>.jsonl` (the rollouts lup keeps, 0.128.0 to
+        # 0.169.0, 2026-11-20).
+        del worktree
+        sessions = home / "sessions"
+        if not plain(known_as) or not sessions.is_dir():
+            return None
+        return next(
+            (
+                each
+                for each in sorted(sessions.glob("*/*/*/rollout-*.jsonl"))
+                if each.name.endswith(f"-{known_as}.jsonl") and lies(each, home)
+            ),
+            None,
+        )

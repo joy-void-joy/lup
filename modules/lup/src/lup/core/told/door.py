@@ -6,7 +6,9 @@ each name it reads, a rename follows it, and a section that can't render fails
 at the gate rather than at a session's start; or plain `str`. Its values stay
 apart from its text until it's rendered, so what each runtime spells its own
 way is a typed value the runtimes' adapter spells, and no section names a
-runtime. It takes nothing, or `by` alone, the session it's told to, where a
+runtime. A tool is named by its method, read through its class
+(`{Speaking.ask}`), so a rename follows it and a section never names a tool
+its session isn't offered. It takes nothing, or `by` alone, the session it's told to, where a
 section differs by session, and answers nothing where it has nothing to say to
 that session.
 """

@@ -1,7 +1,9 @@
 """The dashboard's socket: what the page sends the server, and what it's told.
 
-The page says the token it was handed first (`Hello`); the server then tells it
-the document's root view and the project's kinds (`Opened`) and the draft as it
+The page says the token it was handed first (`Hello`), and which project the
+socket is for, one socket for each project the dashboard serves; the server
+then tells it that project's document's root view, kinds and layouts, and
+every other project's layouts (`Opened`) and the draft as it
 stands (`Drafted`), and answers each view the page watches (`Watch`) with its
 blocks, or why it can't (`Answered`, `Unanswered`), and again once what it shows
 changes. The page writes each comment and mark into the draft as it changes
@@ -16,15 +18,26 @@ from pydantic import Field
 
 from lup.core.shell.blocks import Blocks, Viewing
 from lup.core.shell.draft import Comment, Draft, Marked
-from lup.core.shell.looks import Looks
+from lup.core.shell.layouts import Layout
+from lup.core.shell.looks import Looks, Owned
 from lup.core.types import Model
 
 
 class Hello(Model):
-    """The page's first frame: the token it was handed."""
+    """The page's first frame: the token it was handed, and the project the socket is for."""
 
     kind: Literal["hello"] = "hello"
     token: str
+    repository: str | None = None
+    """The project whose views the socket reads and whose commands it runs, by
+    its repository's name; none for the dashboard's home repository's."""
+
+
+class Elsewhere(Model):
+    """Another project the dashboard serves: its repository, and the layouts its modules declare, a tab each."""
+
+    repository: str
+    layouts: list[Owned[Layout]]
 
 
 class Watch(Model):
@@ -86,11 +99,18 @@ type Sent = Annotated[
 
 
 class Opened(Model):
-    """What the page is told once its token is read: the document's root view, and the kinds a project's modules declare."""
+    """What the page is told once its token is read: the document's root view, the kinds and layouts a project's modules declare, and the project's repository, which a layout's address names."""
 
     kind: Literal["opened"] = "opened"
     root: Viewing | None
     looks: Looks
+    repository: str | None = None
+    """The project's repository, by its name: a layout's address on the
+    dashboard is its name after the repository's (`/lup-next/papers`); none
+    where the dashboard serves no repository's, as a promise's."""
+    elsewhere: list[Elsewhere] = []
+    """Every other project the dashboard serves, with its layouts, told to the
+    home repository's socket: the tabs beside the home repository's."""
 
 
 class Answered(Model):

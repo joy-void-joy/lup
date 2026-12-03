@@ -1,4 +1,4 @@
-"""Bringing a repository's frictions and concerns over from the second lup's ledger into its inbox here, once, at the switch (#13).
+"""Bringing a repository's frictions and concerns over from the second lup's ledger into its inbox here, each once, for as long as the second lup runs beside this one (#13).
 
 The second lup kept the words of both tools, `concern` and `friction`, as one
 kind of item, so a concern read as a friction on the operator's dashboard.
@@ -10,8 +10,19 @@ keeps the words filed in it with either tool, as the operator was told them,
 each by whoever wrote it and when. The notes agents sent into a thread, and
 everything else of the ledger, stay there (`README.md` here, *The second
 lup's ledger*).
+
+Its decisions:
+- **A later run brings what came since,** since agents go on filing in the
+  second lup until each is taken over here: each thread not brought yet, and,
+  in a thread brought before, the words, bodies and done marks it gained, in
+  the concern it came over as. That concern's title, holder and place are
+  left as they stand here, where they may have moved since.
+- **What came over is read from the inbox itself** (`held`), with no record
+  of its own: a conversion opens each concern at the very moment its thread
+  was opened, and keeps each act's words, which find it again.
 """
 
+from collections import Counter
 from functools import cache
 from typing import ClassVar, Literal
 from urllib.parse import quote
@@ -82,12 +93,9 @@ LEDGER_RECORDS = Table(
     Column("record", Text, nullable=False),
 )
 
-CONVERTED = "inbox:converted:{repository}"
-"""The plain record saying a repository's inbox was brought over, which a second conversion refuses on."""
-
 
 class ConversionError(InboxError):
-    """A conversion can't go on: the ledger doesn't read, or the repository's inbox was brought over already."""
+    """A conversion can't go on: the ledger doesn't read, or something in it was written by a party this lup has none for."""
 
 
 # What the second lup kept
@@ -143,25 +151,43 @@ class Filing(Model):
 class Filed(Model):
     """Words filed in a thread with `concern` or `friction`, as the operator was told them."""
 
+    number: int
+    """Its item's number in the ledger."""
     by: Writer
     at: AwareDatetime
     reason: Filing
+
+    def said(self) -> str:
+        """Return its words, as they're kept here."""
+        return self.reason.text
 
 
 class Bodied(Model):
     """A thread's body, rewritten whole, by whoever answered for it."""
 
+    drawn: int = 0
+    """Its edge's id in the ledger."""
     by: Writer
     at: AwareDatetime
     text: str
+
+    def said(self) -> str:
+        """Return its words, as they're kept here."""
+        return self.text
 
 
 class Marked(Model):
     """A thread's agent saying it's done, and what to try."""
 
+    drawn: int = 0
+    """Its edge's id in the ledger."""
     by: Writer
     at: AwareDatetime
     to_try: str
+
+    def said(self) -> str:
+        """Return its words, as they're kept here."""
+        return self.to_try
 
 
 class Named(Model):
@@ -217,10 +243,11 @@ class Ledger(Model):
 
 
 class Converted(Done):
-    """What a conversion brought over: how many of each, kept as the plain record that refuses a second."""
+    """What a conversion brought over that the inbox didn't hold yet: how many of each."""
 
     line: ClassVar[str] = (
-        "brought {concerns} concerns and {frictions} frictions into {repository}"
+        "brought {concerns} concerns and {frictions} frictions into {repository}, "
+        "{words} words in all"
     )
     repository: str
     concerns: int = 0
@@ -296,11 +323,15 @@ def ledger(connection: Connection, repository: str) -> Ledger:
             opened=Thread.model_validate_json(opened[number]).at,
             words=words(connection, number),
             bodies=[
-                Bodied.model_validate_json(each)
+                Bodied.model_validate_json(each.record).model_copy(
+                    update={"drawn": each.drawn}
+                )
                 for each in drawn(connection, number, "ledger:body")
             ],
             marks=[
-                Marked.model_validate_json(each)
+                Marked.model_validate_json(each.record).model_copy(
+                    update={"drawn": each.drawn}
+                )
                 for each in drawn(connection, number, "ledger:done")
             ],
         )
@@ -369,15 +400,21 @@ def words(connection: Connection, thread: int) -> list[Filed]:
     return [Filed.model_validate_json(each) for each in records]
 
 
-def drawn(connection: Connection, thread: int, kind: str) -> list[str]:
-    """Return the record of each edge of `kind` drawn to `thread`, in the order drawn."""
-    return list(
-        connection.execute(
-            select(LEDGER_EDGES.c.record)
-            .where(LEDGER_EDGES.c.kind == kind, LEDGER_EDGES.c.target == thread)
-            .order_by(LEDGER_EDGES.c.drawn)
-        ).scalars()
-    )
+class Edged(Model):
+    """An edge of the ledger, as a conversion reads one: its id, and its record as the second lup wrote it."""
+
+    drawn: int
+    record: str
+
+
+def drawn(connection: Connection, thread: int, kind: str) -> list[Edged]:
+    """Return each edge of `kind` drawn to `thread`, its id with its record, in the order drawn."""
+    rows = connection.execute(
+        select(LEDGER_EDGES.c.drawn, LEDGER_EDGES.c.record)
+        .where(LEDGER_EDGES.c.kind == kind, LEDGER_EDGES.c.target == thread)
+        .order_by(LEDGER_EDGES.c.drawn)
+    ).all()
+    return [Edged(drawn=edge, record=record) for edge, record in rows]
 
 
 def conversation(connection: Connection, of: Conversation) -> Named | None:
@@ -416,25 +453,104 @@ def parents_first(threads: list[Brought]) -> list[Brought]:
 # Writing the inbox
 
 
+class Held(Model):
+    """What of the ledger an inbox holds already, brought by an earlier conversion: each thread with the concern it came over as, and each word, body and done mark, by the ledger's own ids."""
+
+    threads: dict[int, Concern] = {}
+    """Each thread, by its number, with its concern as it stands here."""
+    words: list[int] = []
+    """Each word filed, by its item's number."""
+    drawn: list[int] = []
+    """Each body and done mark, by its edge's id."""
+
+
+def held(inbox: Inbox, ledger: Ledger) -> Held:
+    """Return what of `ledger` `inbox` holds already, as an earlier conversion brought it.
+
+    A conversion opens a thread's concern at the very moment the thread was
+    opened, and keeps each word, body and done mark it brings as it was said,
+    so what came over is found by those alone: a thread by its concern opened
+    at that moment; a word by its text among what's said in those concerns;
+    a body by its text among its concern's versions; a done mark by what it
+    says to try among its concern's. Words said alike twice came over as
+    often as they're found here, the earliest first (`matched`).
+    """
+    database = inbox.database
+    opened = {
+        versions[0].at: each
+        for each in database.nodes(inbox.repository, Concern)
+        if (versions := database.versions(each.key))
+    }
+    threads = {
+        each.thread.number: opened[each.opened]
+        for each in ledger.threads
+        if each.opened in opened
+    }
+    said = [each.text for one in threads.values() for each in inbox.said_in(one)]
+    words = sorted(
+        (each for brought in ledger.threads for each in brought.words),
+        key=lambda each: each.at,
+    )
+
+    def acts(brought: Brought, concern: Concern) -> list[Bodied | Marked]:
+        """Return the bodies and done marks of `brought` that its concern holds."""
+        bodies = [
+            each.body
+            for each in database.versions(concern.key)
+            if isinstance(each, Concern)
+        ]
+        marks = inbox.said_done(concern)
+        return [*matched(brought.bodies, bodies), *matched(brought.marks, marks)]
+
+    return Held(
+        threads=threads,
+        words=[each.number for each in matched(words, said)],
+        drawn=[
+            each.drawn
+            for brought in ledger.threads
+            if (concern := threads.get(brought.thread.number)) is not None
+            for each in acts(brought, concern)
+        ],
+    )
+
+
+def matched[A: Filed | Bodied | Marked](acts: list[A], kept: list[str]) -> list[A]:
+    """Return those of `acts` whose words are among `kept`, in order: each of `kept` stands for one act at most, the earliest of those said alike first."""
+    counted = Counter(kept)
+    return [
+        act
+        for index, act in enumerate(acts)
+        if sum(each.said() == act.said() for each in acts[:index]) < counted[act.said()]
+    ]
+
+
 class Over(Model):
-    """One thread brought over: the concern it is here, and the words kept in it."""
+    """One thread brought over by a conversion: the concern it is here, whether this conversion opened it, what of it this conversion brought, and the items those made."""
 
     brought: Brought
     concern: Concern
-    items: list[Item]
+    opened: bool
+    """Whether its concern was opened by this conversion, rather than an earlier."""
+    words: int = 0
+    bodies: int = 0
+    marks: int = 0
+    items: list[Item] = []
+    """The items this conversion's words made in it."""
 
 
 def converted(inbox: Inbox, ledger: Ledger) -> Converted:
-    """Bring `ledger`'s threads into `inbox`, in one transaction, and say what came over.
+    """Bring what of `ledger` `inbox` doesn't hold yet into it, in one transaction, and say what came over.
 
-    Each act keeps when it happened in the second lup, but where that's before
-    the concern it changes was last written, which a later version can't
-    precede. Raise `ConversionError`, keeping nothing, where the inbox was
-    brought over already, or where something was written by a party of the
-    second lup's this lup has no party for.
+    Each thread not brought yet comes over as a concern. One brought before
+    (`held`) is given what was filed, written and marked in it since, in the
+    concern it came over as, wherever that stands here: its title, holder and
+    place are left as they are. Each act keeps when it happened in the second
+    lup, but where that's before the concern it changes was last written,
+    which a later version can't precede. Raise `ConversionError`, keeping
+    nothing, where something was written by a party of the second lup's this
+    lup has no party for.
     """
     database = inbox.database
-    marker = CONVERTED.format(repository=inbox.repository)
     known = [each.id for each in inbox.agents()]
     seen = sorted(
         (
@@ -479,14 +595,12 @@ def converted(inbox: Inbox, ledger: Ledger) -> Converted:
                 )
                 raise ConversionError(message, about=[party])
 
-    @cache
-    def over(number: int) -> Over:
-        """Bring the thread numbered `number` over, after the thread it's under where that comes before it."""
-        brought = ledger.threads[numbers.index(number)]
+    def opening(brought: Brought, first: Filed | None) -> Concern:
+        """Open the concern `brought` comes over as, its words `first`'s, else its title's, under the thread it's under where that comes before it."""
         thread = brought.thread
         parent = (
             over(thread.parent).concern
-            if thread.parent in numbers[: numbers.index(number)]
+            if thread.parent in numbers[: numbers.index(thread.number)]
             else None
         )
         place: PartyRecord | Concern = (
@@ -498,7 +612,6 @@ def converted(inbox: Inbox, ledger: Ledger) -> Converted:
             if parent is not None
             else inbox.pile(NO_AGENT)
         )
-        first = brought.words[0] if brought.words else None
         opener = (
             writer(first.by)
             if first is not None
@@ -506,7 +619,7 @@ def converted(inbox: Inbox, ledger: Ledger) -> Converted:
             if thread.holder is not None
             else inbox.operator()
         )
-        concern = inbox.model_copy(update={"at": brought.opened}).opened(
+        return inbox.model_copy(update={"at": brought.opened}).opened(
             opener,
             thread.title,
             thread.title if first is None else first.reason.text,
@@ -518,11 +631,23 @@ def converted(inbox: Inbox, ledger: Ledger) -> Converted:
                 else None
             ),
         )
+
+    @cache
+    def over(number: int) -> Over:
+        """Bring what of the thread numbered `number` the inbox doesn't hold yet, after the thread it's under where that comes before it."""
+        brought = ledger.threads[numbers.index(number)]
+        thread = brought.thread
+        words = [each for each in brought.words if each.number not in holding.words]
+        bodies = [each for each in brought.bodies if each.drawn not in holding.drawn]
+        marks = [each for each in brought.marks if each.drawn not in holding.drawn]
+        found = holding.threads.get(number)
+        before = [] if found is None else inbox.said_in(found)
+        first = words[0] if found is None and words else None
+        concern = found if found is not None else opening(brought, first)
         events = sorted(
-            [*brought.words[1:], *brought.bodies, *brought.marks],
+            [*(each for each in words if each is not first), *bodies, *marks],
             key=lambda each: each.at,
         )
-
         latest = concern
         for event in events:
             there = inbox.model_copy(update={"at": max(event.at, latest.at)})
@@ -540,31 +665,34 @@ def converted(inbox: Inbox, ledger: Ledger) -> Converted:
                         f"{inbox.called(by)}, who isn't an agent"
                     )
                     raise ConversionError(message, about=[str(thread.number)])
-        return Over(brought=brought, concern=latest, items=inbox.said_in(latest))
+        made = [each for each in inbox.said_in(latest) if each not in before]
+        return Over(
+            brought=brought,
+            concern=latest,
+            opened=found is None,
+            words=len(words),
+            bodies=len(bodies),
+            marks=len(marks),
+            items=made,
+        )
 
     with database.together():
-        if database.plain(marker, Converted) is not None:
-            message = (
-                f"{inbox.repository}'s inbox was brought over from the second lup "
-                "already: a conversion runs once"
-            )
-            raise ConversionError(message, about=[inbox.repository])
+        holding = held(inbox, ledger)
         brought = [over(each) for each in numbers]
         inbox.shown([item for each in brought for item in each.items])
         ended = [each for each in inbox.agents() if each.id not in known]
         for each in ended:
             inbox.end(each)
-        counted = Converted(
-            repository=inbox.repository,
-            concerns=sum(not each.brought.friction() for each in brought),
-            frictions=sum(each.brought.friction() for each in brought),
-            words=sum(len(each.brought.words) for each in brought),
-            bodies=sum(len(each.brought.bodies) for each in brought),
-            marks=sum(len(each.brought.marks) for each in brought),
-            agents=len(ended),
-        )
-        database.rewritten(marker, counted)
-    return counted
+        opened = [each.brought for each in brought if each.opened]
+    return Converted(
+        repository=inbox.repository,
+        concerns=sum(not each.friction() for each in opened),
+        frictions=sum(each.friction() for each in opened),
+        words=sum(each.words for each in brought),
+        bodies=sum(each.bodies for each in brought),
+        marks=sum(each.marks for each in brought),
+        agents=len(ended),
+    )
 
 
 def valid_name(name: str) -> bool:
