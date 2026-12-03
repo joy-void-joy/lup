@@ -62,11 +62,19 @@ from lup.inbox.part import Inboxes
 from lup.inbox.said import Ended, Ending, Finishing, Untelling
 from lup.inbox.said import Naming as Named2
 from lup.machine.carrying import Carrying, Hearing, Leaving, Naming, SessionRoom
-from lup.machine.containers import Named
+from lup.machine.containers import Bind, Named
 from lup.machine.projects import Locating, Projects, Telling
 from lup.machine.rooms.caches import CacheEmptied
 from lup.machine.rooms.layout import Kept
-from lup.machine.rooms.part import CacheNamed, Hidden, RoomFor, Rooms, WorktreeFor
+from lup.machine.rooms.lending import apart, loaned
+from lup.machine.rooms.part import (
+    CacheNamed,
+    Hidden,
+    RoomFor,
+    Rooms,
+    WorktreeFor,
+    mounted,
+)
 from lup.machine.sessions.held import Holds, Order, Standing
 from lup.machine.sessions.said import Hooked
 from lup.machine.sessions.second_lup import writing
@@ -449,8 +457,9 @@ class Sessions(
 
         Raise `RefusedError` where the project isn't running or has no such
         room, the runtime isn't one lup holds, a project-side session is given
-        a branch to start from, the limit on sessions running is reached, or
-        its room doesn't start.
+        a branch to start from, the limit on sessions running is reached, a
+        directory its profile lends can't be lent (`lent`), or its room
+        doesn't start.
         """
         try:
             named(starting.runtime)
@@ -465,6 +474,7 @@ class Sessions(
             )
             raise RefusedError(message, about=[room.name])
         self.limited(starting.repository)
+        self.lent(located.opened.plan, located.opening.common)
         session = str(uuid.uuid4())
         name = starting.name
         worktree = (
@@ -648,6 +658,17 @@ class Sessions(
             raise RefusedError(plan.unfurnished(name), about=[name])
         return room
 
+    def lent(self, plan: Plan, common: Path) -> None:
+        """Refuse a session of the project whose plan is `plan`, whose common git directory is `common`, where a directory its profile lends can't be lent its room, naming it: before its worktree is made or anything started.
+
+        Its room checks each again as it starts, against everything it
+        mounts of its own (`lup.machine.rooms.lending`); this check is the
+        repository's alone, which a lend overlaps where its path is mistaken.
+        """
+        repository = Bind(source=mounted(common), read_only=False)
+        for each in plan.lent:
+            apart(loaned(each, Path.home()), [repository])
+
     def limited(self, repository: str) -> None:
         """Refuse a session past the limits on sessions running: on the machine, and of one repository."""
         running = [self.kept()[each] for each in self.running if each in self.kept()]
@@ -720,6 +741,7 @@ class Sessions(
                 declaration=located.opening.declaration,
                 serving=[each.named() for each in located.opened.plan.served_in(room)],
                 code=None if room.side == "dev" else located.opened.root,
+                lent=located.opened.plan.lent,
                 kept=self.kept_by_rooms(),
             )
         )

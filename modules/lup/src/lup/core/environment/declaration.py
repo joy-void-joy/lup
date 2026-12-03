@@ -151,24 +151,32 @@ def read(repository: RepositoryLayout, machine: MachineLayout) -> Declared:
     found doesn't load (`load`): a layer that's there and broken is never left
     out without a word.
     """
-    found = [
+    declaration = repository.declaration
+    layers = [
         each
         for each in [
-            repository.declaration,
             machine.layer,
             machine.local(repository.main.name, repository.declaration),
         ]
         if each.is_file()
     ]
-    project = Project()
-    for path in found:
+    declared = declaration.is_file()
+    return Declared(
+        project=layered(declaration if declared else None, layers),
+        read=[*([declaration] if declared else []), *layers],
+    )
+
+
+def layered(declaration: Path | None, layers: list[Path]) -> Project:
+    """Return the project the declaration at `declaration` says, lup's defaults where there's none, with each of `layers` over it in turn, each applied as a layer on what's before it (`applied`).
+
+    Raise `ProjectError` where a file doesn't load (`load`).
+    """
+    project = Project() if declaration is None else load(declaration)
+    for path in layers:
         layer = load(path)
-        project = (
-            layer
-            if path == repository.declaration
-            else applied(layer, project, set_fields(layer))
-        )
-    return Declared(project=project, read=found)
+        project = applied(layer, project, set_fields(layer))
+    return project
 
 
 def resolve(project: Project) -> Resolved:

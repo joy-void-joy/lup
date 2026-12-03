@@ -257,6 +257,10 @@ class Planning(Model):
     """The project's tree, at the commit planned, as mounted in the container."""
     declaration: Path
     """Its declaration, relative to the root."""
+    layers: list[Path] = []
+    """Its layers outside the tree, each over what's before it, as mounted in
+    the container: the repository's own, where it's there, never the
+    machine's (`lup.machine.projects`)."""
 
 
 class Rendering(Model):

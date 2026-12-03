@@ -379,6 +379,19 @@ def covered_as_asked(command: list[str], place: Path, hidden: dict[str, Path]) -
         assert destinations.index(str(path)) > destinations.index(str(place))
 
 
+def machine_layer(path: Path) -> bool:
+    """Say whether `path` is where the machine's layer is, `lup/lup_project.local.py` in the operator's configuration, not a repository's own layer under `lup/repositories/`.
+
+    >>> machine_layer(Path("/c/lup/lup_project.local.py")), machine_layer(Path("/c/lup/repositories/lup/lup_project.local.py"))
+    (True, False)
+    """
+    return (
+        path.name == "lup_project.local.py"
+        and path.parent.name == "lup"
+        and path.parent.parent.name != "repositories"
+    )
+
+
 class HostingPromises(Part):
     """What the operator can count on of the parts that run on their machine."""
 
@@ -403,6 +416,28 @@ class HostingPromises(Part):
             if field.startswith("source=")
         ]
         return all(each.resolve() == each for each in sources)
+
+    @lup.invariant
+    def a_projects_declaration_is_read_without_the_machines_layer(
+        self, step: Step
+    ) -> bool:
+        """The machine's layer, which holds what's never lent to a container (`lup.private`'s values), is never mounted where the machine has a project's declaration read: the container planning it, or rendering a session's guidance."""
+        reading = [
+            each
+            for each in step.ran("podman", "run")
+            if any(
+                option.startswith(("--name=lup-plan-", "--name=lup-told-"))
+                for option in each
+            )
+        ]
+        return not any(
+            machine_layer(Path(field.removeprefix("destination=")))
+            for each in reading
+            for option in each
+            if option.startswith("--mount=")
+            for field in next(csv.reader([option.removeprefix("--mount=")]))
+            if field.startswith("destination=")
+        )
 
     @lup.invariant
     def an_image_is_built_from_what_is_there(self, step: Step) -> bool:

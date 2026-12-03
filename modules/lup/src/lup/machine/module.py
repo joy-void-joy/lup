@@ -151,3 +151,8 @@ class Hosting(Module):
     sessions it still runs, so one is taken over here only once it's ended
     there (`lup.machine.sessions.second_lup`): `~/.local/state/lup` where none
     is set."""
+    configuration: Path | None = None
+    """The operator's configuration directory, where each repository's own
+    layer is read from as its project is planned (`MachineLayout.local`):
+    `$XDG_CONFIG_HOME` as the machine's environment names it, else
+    `~/.config`, where none is set."""
