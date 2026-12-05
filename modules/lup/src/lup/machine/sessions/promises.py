@@ -367,6 +367,36 @@ class Holder(MutableModel, Responding, arbitrary_types_allowed=True):
             await self.heard.wait()
 
 
+class Refusing(Holder):
+    """Each session's holder as the promises stand it in, but refusing the next order of each kind it's set to, as one that doesn't answer does, then answering again."""
+
+    refusing: list[str] = []
+    """The kinds of order whose next a holder refuses, each once."""
+    refused: list[Ordered] = []
+    """Each order a holder refused, in order."""
+
+    def answered(self, arguments: list[str], given: bytes | None) -> Answering | None:
+        """Refuse an order of a kind it's set to refuse, once; answer anything else as `Holder` does."""
+        ordering = (
+            HOLDER in arguments and arguments[arguments.index(HOLDER) + 1] == "order"
+        )
+        if not ordering or given is None:
+            return super().answered(arguments, given)
+        order = Ordered.model_validate_json(given)
+        if order.order not in self.refusing:
+            return super().answered(arguments, given)
+        self.refusing = [each for each in self.refusing if each != order.order]
+        self.refused = [*self.refused, order]
+        self.heard.set()
+        return Answering(status=1, error="the holder didn't answer")
+
+    async def refused_one(self, kind: str) -> None:
+        """Wait until a holder refuses an order of `kind`."""
+        while kind not in [each.order for each in self.refused]:
+            self.heard.clear()
+            await self.heard.wait()
+
+
 class Listed(Model):
     """A session as the machine lists it, of which the promises read lup's id for it, its name and its room."""
 
@@ -781,15 +811,17 @@ async def machined(
     plan: JsonValue = PLAN,
     clone: bool = False,
     layers: dict[str, str] | None = None,
+    holder: Holder | None = None,
 ) -> AsyncGenerator[Machined]:
-    """Start the machine's parts as the machine's own, the machine given `settings`, and open the project the operator approved a commit of, its plan `plan`, in a directory of the promise's own, removed once the parts have stopped: its repository `real` git's where it's given; the operator's configuration a directory of the promise's own too, holding `layers`, each file's text by its path there, never the operator's own."""
+    """Start the machine's parts as the machine's own, the machine given `settings`, and open the project the operator approved a commit of, its plan `plan`, in a directory of the promise's own, removed once the parts have stopped: its repository `real` git's where it's given; the operator's configuration a directory of the promise's own too, holding `layers`, each file's text by its path there, never the operator's own; each session's holder stood in for by `holder` where it's given."""
     with tempfile.TemporaryDirectory(prefix="lup-sessions-") as directory:
         place = await asyncio.to_thread(Path(directory).resolve)
         common = await asyncio.to_thread(placed, place, real, clone=clone)
         configuration = place / "configuration"
         for path, text in (layers or {}).items():
             await asyncio.to_thread(written, configuration / path, text)
-        podman, holder = Podman(plan=plan), Holder()
+        podman = Podman(plan=plan)
+        holder = Holder() if holder is None else holder
         started = await machine_started(
             by,
             [*settings, f"configuration=Path({str(configuration)!r})"],
@@ -1960,6 +1992,20 @@ class SessionsPromises(Part):
             )
             assert ending
             assert min(ending) < stopping
+
+    @lup.scenario
+    async def a_look_that_fails_doesnt_end_the_sweep(self, by: Testing) -> None:
+        """A look of the sweep's that fails, as one whose holder doesn't answer the turn it's told, ends nothing: the sweep looks again, so what the operator says to the session after it still wakes it."""
+        named = by.any(Named).name
+        first, then = by.any(Words).text, by.any(Words).text
+        holder = Refusing()
+        async with machined(by, holder=holder) as machine:
+            await machine.begun(named)
+            holder.refusing = ["turn"]
+            await machine.told(named, first)
+            await holder.refused_one("turn")
+            await machine.told(named, then)
+            await holder.told("turn")
 
 
 def tool_spec(name: str) -> JsonValue:
