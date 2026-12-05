@@ -30,4 +30,4 @@ A run is a session writing one paper, started by typing the project's own comman
 
 ## Promises
 
-`papers.promises`: a statement is read with the proof right after it, and a proof after anything else belongs to no statement; a statement keeps its fold's id whatever comes before it; each version uploaded is one of its run's, the run's last version shown with every block reaching its agent; and a paper that doesn't compile is refused in the room before anything is uploaded.
+`papers.promises`: a statement is read with the proof right after it, and a proof after anything else belongs to no statement; a statement keeps its fold's id whatever comes before it; each paper submitted from the run's room is kept as a version of its run's, the last shown with every block reaching its agent; and a paper that doesn't compile is refused in the room before anything is uploaded.
