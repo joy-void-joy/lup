@@ -21,7 +21,7 @@ started.
 import asyncio
 from contextlib import contextmanager
 from contextvars import ContextVar
-from functools import cached_property
+from functools import cache, cached_property
 from typing import override
 lazy from collections.abc import Generator
 lazy from pathlib import Path
@@ -329,11 +329,12 @@ class Doors(Model):
         keeping what lasts while it runs one under `runtime`, named so too, and
         a program a part declares is run by `runs`. Where `machine`, these are
         the machine's own parts, and a service their code calls is by `Machine`;
-        where `room` names a session, they're run in its room, and a service
-        their code calls is by the agent whose call they're answering, else by
-        the session's own; but a service a part one for the whole machine that
-        doesn't hold it calls is by `Machinewide`, wherever it's made
-        (`Running.speaking`).
+        where `room` names a session, they're run as its room runs them: a
+        service the code of a part run in each session's room calls is by the
+        agent whose call it's answering, else by the session's own, while the
+        project's own parts' code calls as the project's; but a service a part
+        one for the whole machine that doesn't hold it calls is by
+        `Machinewide`, wherever it's made (`Running.speaking`).
         A part holding the project's git directory is given `git`, and one
         holding the operator's SSH agent `ssh`; their GitHub login is among
         `secrets`, under its field's name. Where a part made here holds the
@@ -377,13 +378,8 @@ class Doors(Model):
         database = None if not holding or data is None else self.store(data)
         running = Running(
             doors=self,
-            caller=(
-                Machine()
-                if machine
-                else Codebase(repository=repository)
-                if room is None
-                else Agent.of(room)
-            ),
+            caller=Machine() if machine else Codebase(repository=repository),
+            room=room,
             made=[
                 Made(
                     serves=each,
@@ -459,6 +455,12 @@ ACTING = ContextVar[type[Part] | None]("acting", default=None)
 parts' services its code may call (`Part.calls`)."""
 
 
+@cache
+def in_room(part: type[Part]) -> bool:
+    """Say whether `part` runs in each session's own room: read once a class, since a run asks at every call."""
+    return part.holds().room
+
+
 class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     """What a project's modules serve, each class made once and running: its doors called, and the services its code calls carried to their class.
 
@@ -468,11 +470,13 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     """
 
     doors: Doors
-    caller: Codebase | Machine | Agent
-    """Whose code this is: the project's, the machine's, or, in a session's
-    room, the session's agent's, who a service's call made here is by where
-    it answers no agent's call of that session, and its part isn't one for
+    caller: Codebase | Machine
+    """Whose code this is, the project's or the machine's: who a service's
+    call made here is by, but from a part run in a session's room, or one for
     the whole machine (`speaking`)."""
+    room: str | None = None
+    """The session whose room this runs in, where it does: the code of a part
+    run in each session's room calls as that session's agent there."""
     made: list[Made] = Field(frozen=True)
     """Each part made here, once: never replaced, since `parts` reads it once."""
     beyond: Carrier | None = None
@@ -592,23 +596,32 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             CALLER.reset(calling)
             CARRYING.reset(carrying)
 
-    def speaking(self, by: Party, part: type[Part] | None = None) -> Party:
-        """Return who a service's call made while answering `by`, as `part`'s code, is by: a part one for the whole machine that doesn't hold it, `Machinewide`, wherever it runs, as its container is vouched for, so what it may call never hangs on where it runs; in a session's room, the agent of that session answering, the subagent where one called, since the room's code is theirs; anywhere else, whose code this is.
+    def speaking(self, by: Party, part: type[Part]) -> Party:
+        """Return who a service's call `part`'s code makes while answering `by` is by: a part one for the whole machine that doesn't hold it, `Machinewide`, wherever it runs, as its container is vouched for; in a session's room, for a part run in each session's room, the agent of that session answering, the subagent where one called, else the session's own, since the room's code is theirs; anywhere else, or for the project's own part, whose code this is.
 
-        >>> running = Running(doors=Doors(), caller=Agent.of("s1"), made=[])
-        >>> running.speaking(Agent.of("s1", "a7")).id, running.speaking(Agent.of("s2")).id
-        ('s1/a7', 's1')
+        >>> running = Running(
+        ...     doors=Doors(), caller=Codebase(repository="r"), room="s1", made=[]
+        ... )
+        >>> class Roomed(Part):
+        ...     '''A part run in each session's room.'''
+        >>> class Own(Part, project=True):
+        ...     '''The project's own part.'''
+        >>> [
+        ...     type(running.speaking(by, part)).__name__
+        ...     for by, part in [(Agent.of("s1", "a7"), Roomed), (Agent.of("s1"), Own)]
+        ... ]
+        ['Agent', 'Codebase']
+        >>> running.speaking(Agent.of("s2"), Roomed) == Agent.of("s1")
+        True
         """
-        holds = None if part is None else part.holds()
-        if holds is not None and holds.shared and not holds.machine:
+        holds = part.holds()
+        if holds.shared and not holds.machine:
             return Machinewide()
-        if (
-            isinstance(self.caller, Agent)
-            and isinstance(by, Agent)
-            and by.session == self.caller.session
-        ):
+        if self.room is None or not in_room(part):
+            return self.caller
+        if isinstance(by, Agent) and by.session == self.room:
             return by
-        return self.caller
+        return Agent.of(self.room)
 
     async def answered(
         self, entry: Entry, given: JsonValue, by: Party
@@ -719,11 +732,12 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     async def heeded(self, event: Event) -> Heeded:
         """Tell `event` to every part hearing it made here, then, where none refused, to those made elsewhere, through `beyond`, and return what they answered.
 
-        Raise `RefusedError` in a session's room: no part run there hears an
-        event a part fires, and the room's code tells the project's parts
-        nothing but through their services.
+        Raise `RefusedError` where a part run in a session's room fires it
+        there: no part run there hears an event a part fires, and the room's
+        code tells the project's parts nothing but through their services.
         """
-        if isinstance(self.caller, Agent):
+        acting = ACTING.get()
+        if self.room is not None and (acting is None or in_room(acting)):
             kind = type(event).__name__
             message = (
                 f"`{kind}` is fired in a session's room, where no part hears it: a "
