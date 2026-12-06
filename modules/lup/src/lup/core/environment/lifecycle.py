@@ -31,7 +31,7 @@ from lup.core.running.wire import (
     Reply,
     ViewCalled,
 )
-from lup.core.shell.blocks import Blocks, Line, Span
+from lup.core.shell.blocks import Blocks, Line, Span, When
 from lup.machine.module import Hosting
 
 if TYPE_CHECKING:
@@ -62,19 +62,26 @@ def machine_line(came: Came | None) -> Line:
             id="machine",
             spans=[
                 Span(text="lup's machine", tone="strong"),
-                Span(text="  not running", tone="muted"),
+                Span(text="not running", tone="muted", apart=True),
             ],
         )
-    since = (
-        ""
-        if came.since is None
-        else f" · since {came.since.astimezone():%Y-%m-%d %H:%M}"
-    )
     return Line(
         id="machine",
         spans=[
             Span(text="lup's machine", tone="strong"),
-            Span(text=f"  running · at {came.at()}{since} · pid {came.pid}"),
+            Span(text="running", apart=True),
+            Span(text=f"at {came.at()}", apart=True),
+            *(
+                []
+                if came.since is None
+                else [
+                    Span.at(
+                        When(at=came.since, says="moment", before="since "),
+                        apart=True,
+                    )
+                ]
+            ),
+            Span(text=f"pid {came.pid}", apart=True),
         ],
     )
 

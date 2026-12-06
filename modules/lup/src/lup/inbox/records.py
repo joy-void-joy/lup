@@ -382,7 +382,7 @@ class Shown(Edge):
 
 
 class Cleared(Edge):
-    """The operator clearing something, said of it: an item, a concern, or a party's buffer whole. It stays cleared until something new happens in it."""
+    """The operator clearing something, said of it: an item, a concern, or a party's buffer whole; or lup clearing an item of a module's own kind as it's settled, by nobody. It stays cleared until something new happens in it."""
 
     kind: str = "inbox:cleared"
     newest: int = 0
@@ -419,15 +419,22 @@ class Ended(Edge):
 
 
 class Started(Edge):
-    """An agent starting again after they ended, said of the agent: what they held is theirs again."""
+    """An agent starting again after they ended, or after their session stopped under them, said of the agent: what they held is theirs again, and they read as interrupted no more."""
 
     kind: str = "inbox:started"
 
 
-type AgentState = Literal["running", "waiting", "idle", "ended"]
+class Interrupted(Edge):
+    """An agent's session stopping under them, said of the agent by lup: a turn of theirs under way, or a wait of theirs held, as their room or their session's holder went away, the machine's restart among it. They read as interrupted until the operator clears them, or they start or turn again."""
+
+    kind: str = "inbox:interrupted"
+
+
+type AgentState = Literal["running", "waiting", "idle", "interrupted", "ended"]
 """How an agent stands for the operator: at work, a turn under way; waiting on
-them; idle, a turn ended with nothing open for them; or ended, their session
-stopped."""
+them; idle, a turn ended with nothing open for them; interrupted, their session
+stopped under them as they worked or waited, not cleared since; or ended,
+their session stopped."""
 
 
 class Turning(Edge):
@@ -478,6 +485,7 @@ EDGES: list[type[Edge]] = [
     Withdrawn,
     Ended,
     Started,
+    Interrupted,
     Turning,
     Turned,
 ]

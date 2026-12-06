@@ -38,14 +38,14 @@ from lup.core.shell.blocks import (
     Markdown,
     Offer,
     Span,
-    Ticking,
     Viewing,
+    When,
 )
 from lup.core.types import Model
-from lup.gate.checking import Run, digested, keyed, last, layers, passed
+from lup.gate.checking import Run, keyed, last, passed
 from lup.gate.findings import Finding
 from lup.gate.layout import GateLayout
-from lup.gate.settings import GateSettings
+from lup.inbox.inbox import first_line
 from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
 from lup.inbox.said import FrictionSaid, Posting, Settling, Spoken
@@ -91,6 +91,10 @@ class Wanted(Model):
 
     agent: Agent
     why: str
+    item: int | None = None
+    """The number of the item asking, in the agent's conversation, which the
+    operator's Space d on accepts the branch; none for an ask kept before
+    asking posted one."""
 
 
 class Deferred(Model):
@@ -151,7 +155,7 @@ class Gated(Model):
 
 
 class Verdicts(Model):
-    """How the gate went on each merge of a project's lup ran it on itself, by what a pass is keyed on: its files and the declaration's layers outside them."""
+    """How the gate went on each merge of a project's lup ran it on itself, by what a pass is keyed on: its files and the repository's own layer of the declaration (`keyed`)."""
 
     passed: dict[str, bool] = {}
 
@@ -613,7 +617,10 @@ class Landings(
         Raise `RefusedError` where the project isn't registered, the branch is
         the integration or release branch or isn't there, the project lands
         elsewhere, it doesn't merge cleanly, or the gate didn't pass on its
-        files.
+        files: where it doesn't hold the integration branch's tip on the
+        remote, that refusal says to merge it in first, as a branch behind it
+        runs a `lup check` of its own, which may record its pass where `land`
+        doesn't look.
         """
         opening = await Projects.registered(Asking(project=project))
         git = self.repository(opening)
@@ -641,18 +648,28 @@ class Landings(
             }
         )
         tree = await git.tree(tip)
-        run = passed(
-            GateLayout(common=opening.common),
-            keyed(tree, opening.repository, opening.declaration),
-        )
+        layered = await Projects.layered(Asking(project=project))
+        run = passed(GateLayout(common=opening.common), keyed(tree, layered.own))
+        dev = await self.remote_tip(project, trial)
+        holds = await git.holds(dev, tip)
         if run is None:
+            upstream = f"{trial.remote}/{trial.integration}"
+            behind = (
+                ""
+                if holds
+                else (
+                    f"merge {upstream} in (`git merge {upstream}`), since "
+                    f"{landing.branch} is behind it and its own `lup check` may "
+                    "record a pass `land` doesn't find, then "
+                )
+            )
             message = (
-                f"the gate hasn't passed on {landing.branch}'s files at {tip}: commit "
-                "everything, run `lup check` in its worktree, and land again"
+                f"the gate hasn't passed on {landing.branch}'s files at {tip}: "
+                f"{behind}commit everything, run `lup check` in its worktree, and "
+                "land again"
             )
             raise RefusedError(message)
-        dev = await self.remote_tip(project, trial)
-        if await git.holds(dev, tip):
+        if holds:
             return Vetted(
                 opening=opening, trial=trial, tip=tip, tree=tree, onto=dev, run=run
             )
@@ -776,9 +793,10 @@ class Landings(
 
     @lup.service
     async def wants(self, wanting: Wanting, by: Codebase) -> str:
-        """Ask the operator to accept a branch on trial, saying why: it shows on the branch's line.
+        """Ask the operator to accept a branch on trial, saying why: an item of its own in the agent's conversation, opening on the branch's review, whose Space d accepts it, and the ask on the branch's line in what's on trial.
 
-        Raise `RefusedError` where the branch isn't on trial.
+        The agent asking again answers their ask before, the later one in its
+        place. Raise `RefusedError` where the branch isn't on trial.
         """
         project = by.repository
         async with self.lock(project):
@@ -787,16 +805,38 @@ class Landings(
             if not landed.on_trial():
                 message = f"{wanting.branch} isn't on trial: it waits on the operator's review"
                 raise RefusedError(message, about=[wanting.branch])
+            posted = await Inboxes.post(
+                Posting.of(
+                    WantsMerge,
+                    Merging(branch=wanting.branch, integration=trial.integration),
+                    by=wanting.agent,
+                    repository=project,
+                    text=(
+                        f"Asks to merge `{wanting.branch}` into "
+                        f"{trial.integration}: {wanting.why}"
+                    ),
+                )
+            )
+            before = [each for each in landed.wanted if each.agent == wanting.agent]
+            for each in before:
+                await self.answered_want(
+                    project, landed, each, f"asked again, @{posted.number}"
+                )
             asked = landed.model_copy(
                 update={
                     "wanted": [
-                        *landed.wanted,
-                        Wanted(agent=wanting.agent, why=wanting.why),
+                        *(each for each in landed.wanted if each not in before),
+                        Wanted(
+                            agent=wanting.agent, why=wanting.why, item=posted.number
+                        ),
                     ]
                 }
             )
             self.keep(project, trial.with_landing(asked))
-            return f"asked to accept {wanting.branch}"
+            return (
+                f"asked to merge {wanting.branch}, @{posted.number}: you're told "
+                f"once it's on {trial.integration}"
+            )
 
     @lup.command(verb="done", says="put it on trial")
     async def yes(self, reviewing: Reviewing, by: Operator) -> OnTrial:
@@ -868,6 +908,7 @@ class Landings(
             await self.settled(
                 naming.repository, landed, done, item_laid(naming.repository, dropped)
             )
+            await self.settled_wants(naming.repository, landed, done)
             return done
 
     @lup.command(verb="done", says="accept it onto the integration branch")
@@ -912,6 +953,8 @@ class Landings(
             if landed.queued is None:
                 queued = landed.model_copy(update={"queued": stamp, "refused": None})
                 self.keep(project, trial.with_landing(queued))
+                waits = Queued(branch=accepting.branch, ahead=ahead)
+                await self.settled_wants(project, landed, waits)
             if not accepting.wait:
                 self.queue(project)
                 return Queued(branch=accepting.branch, ahead=ahead)
@@ -1089,11 +1132,12 @@ class Landings(
                 opening = await Projects.registered(Asking(project=project))
                 git = self.repository(opening)
                 dev = await self.remote_tip(project, trial)
+                upstream = f"{trial.remote}/{trial.integration}"
                 if not await git.holds(landed.onto, dev):
                     message = (
                         f"{trial.integration} doesn't hold {landed.onto}, which "
-                        f"{branch}'s review was read against: merge "
-                        f"{trial.integration} in and land it again"
+                        f"{branch}'s review was read against: merge it in (`git "
+                        f"merge {upstream}`) and land {branch} again"
                     )
                     raise SentBackError(message, about=[branch])
                 merge = (
@@ -1106,8 +1150,9 @@ class Landings(
                 if not gate.passed:
                     message = (
                         f"{branch} merged onto {trial.integration} at {dev} fails "
-                        f"the gate:{gate.failed()}\nMerge {trial.integration} in, "
-                        "fix what fails, run the gate, and land it again"
+                        f"the gate:{gate.failed()}\nMerge it in (`git merge "
+                        f"{upstream}`), fix what fails, run the gate (`lup check`), "
+                        f"and land {branch} again"
                     )
                     raise SentBackError(message, about=[branch])
             async with self.lock(project):
@@ -1150,6 +1195,7 @@ class Landings(
                     **dict(effect),
                 )
                 await self.settled(project, landed, done, item_laid(project, accepted))
+                await self.settled_wants(project, landed, done)
                 return done
 
     async def refused(
@@ -1184,6 +1230,9 @@ class Landings(
                 f"{trial.integration}: {why}"
             )
             await self.settled(project, landed, said, item_laid(project, left))
+            await self.settled_wants(
+                project, landed, f"{branch} isn't on {trial.integration} yet: {why}"
+            )
 
     async def settled(
         self, project: str, landed: Landed, said: Done | str, laid: Laid
@@ -1193,6 +1242,33 @@ class Landings(
             text = said if isinstance(said, str) else said.shown().text()
             await Inboxes.settle(
                 Settling(repository=project, item=landed.item, text=text, laid=laid)
+            )
+
+    async def settled_wants(
+        self, project: str, landed: Landed, said: Done | str
+    ) -> None:
+        """Tell each agent who asked for `landed` to be accepted what came of it, `said`, answering their ask so it waits no more."""
+        for each in landed.wanted:
+            await self.answered_want(project, landed, each, said)
+
+    async def answered_want(
+        self, project: str, landed: Landed, wanted: Wanted, said: Done | str
+    ) -> None:
+        """Tell the agent who asked for `landed` to be accepted, as `wanted` says, what came of it, `said`, answering their ask, laid out from then on offering nothing; nothing where their ask has no item."""
+        if wanted.item is not None:
+            text = said if isinstance(said, str) else said.shown().text()
+            naming = Naming(repository=project, branch=landed.branch)
+            await Inboxes.settle(
+                Settling(
+                    repository=project,
+                    item=wanted.item,
+                    text=text,
+                    laid=Laid(
+                        fold="landing",
+                        summary=f"{landed.branch}: {first_line(text)}",
+                        opens=Viewing.of(Landings.review, naming, module=Landing.name),
+                    ),
+                )
             )
 
     async def held(
@@ -1238,22 +1314,27 @@ class Landings(
         """Return how the gate went on `commit`'s files, lup's merge: as lup last ran it on them, else as a room's run recorded it where `rooms` lets a room's word count, else as the gate runs in a room of the project's with no session in it (`Rooms.unattended`), on a worktree of `commit` made apart and removed after.
 
         What lup ran is kept where no room writes (`gates`), by the files and
-        the declaration's layers outside them, so a merge gated as it lands
+        the repository's own layer of the declaration (`keyed`), so a merge gated as it lands
         needs nothing more as it's accepted, where the integration branch
         hasn't moved; a room's record, which a room could write, counts as it
         lands, where the agent's own pass does, and never as it's accepted. The
         room's verdict is how `lup check` ended there, what its record says
-        read beside it. It reads the declaration's layers outside the
-        repository as the machine does, each mounted where the machine reads
-        it, so its record is keyed as `land` looks a pass up. Two looks at the
-        same files run it once. Raise `RefusedError` where the project isn't
-        running, git can't check `commit` out, or the gate couldn't run there:
-        it ended failing with no failing run recorded on those files.
+        read beside it. The room runs the branch's code, which the operator
+        hasn't approved, so it's lent the repository's own layer alone, as the
+        container planning the project is (`Projects.layered`), mounted where
+        the machine reads it, so its record is keyed as `land` looks a pass up;
+        never the machine's layer, which holds what's never lent to a
+        container (`lup.private`), nor a socket to the machine, so the gate's
+        `private` step leaves the merge to its push, which is checked as it
+        leaves. Two looks at the same files run it once. Raise `RefusedError`
+        where the project isn't running, git can't check `commit` out, or the
+        gate couldn't run there: it ended failing with no failing run recorded
+        on those files.
         """
         git = self.repository(opening)
         layout = GateLayout(common=opening.common)
-        read = layers(opening.repository, opening.declaration)
-        key = digested(await git.tree(commit), read)
+        layered = await Projects.layered(Asking(project=opening.repository))
+        key = keyed(await git.tree(commit), layered.own)
         async with self.gating(key):
             verdicts = self.verdicts(opening.repository)
             known = verdicts.passed.get(key)
@@ -1284,8 +1365,8 @@ class Landings(
                     command=command,
                     packages=located.opened.plan.packages,
                     secret_files=located.opened.plan.secret_files,
-                    read=read,
-                    env={"XDG_CONFIG_HOME": str(GateSettings().xdg_config_home)},
+                    read=[layered.own],
+                    env={"XDG_CONFIG_HOME": str(layered.configuration)},
                 )
 
             removing = [*worktree, "remove", "--force", "--force", str(place)]
@@ -1593,9 +1674,10 @@ class Landings(
         landed = trial.landing(naming.branch)
         opening = await Projects.registered(Asking(project=naming.repository))
         git = self.repository(opening)
+        layered = await Projects.layered(Asking(project=naming.repository))
         run = last(
             GateLayout(common=opening.common),
-            keyed(await git.tree(landed.tip), opening.repository, opening.declaration),
+            keyed(await git.tree(landed.tip), layered.own),
         )
         landing = LandingFiles(
             repository=naming.repository,
@@ -1775,6 +1857,36 @@ class WaitsOnReview(Item):
         )
 
 
+class Merging(Model):
+    """What an agent's ask to accept a branch says of it beyond its words: the branch, and the integration branch it's to be merged into."""
+
+    branch: str
+    integration: str
+
+
+class WantsMerge(Item):
+    """An agent asking the operator to accept a branch on trial, in their conversation: opening on its review, and offering to accept it, which Space d, or `lup done`, does, clearing it."""
+
+    kind: str = "landing:wants-merge"
+    branch: str
+    integration: str
+
+    def waits(self) -> bool:
+        """Say it waits on the operator, until what came of the branch answers it."""
+        return True
+
+    def laid(self) -> Laid:
+        """Return the branch's review under a fold of the landing kind, offering to accept it."""
+        naming = Naming(repository=self.repository, branch=self.branch)
+        accepting = Accepting(repository=self.repository, branch=self.branch)
+        return Laid(
+            fold="landing",
+            summary=f"{self.branch}: asks to merge it into {self.integration}",
+            opens=Viewing.of(Landings.review, naming, module="landing"),
+            offers=[Offer.of(Landings.accept, accepting, module="landing")],
+        )
+
+
 def standing(landed: Landed, *, left_out: bool = False) -> str:
     """Say how a landing stands, as its line in what's on trial and its item's fold say it: waiting on the operator's review or to be accepted, left out of what runs, on trial and running or not, accepted, taken off trial, or declined."""
     match landed.ended:
@@ -1798,7 +1910,7 @@ def standing(landed: Landed, *, left_out: bool = False) -> str:
 
 
 def offered(project: str, landed: Landed) -> list[Offer]:
-    """Return what can be done with a landing as it stands, one action under each verb, as its line in what's on trial and its item offer it: Space d, or `lup done`, says yes to what waits on the operator's review and accepts once nothing does, as accepting is refused till then; a toggle once it's been on trial; and taking it off trial, or declining it. Nothing once it's ended."""
+    """Return what can be done with a landing as it stands, one action under each verb, as its line in what's on trial offers it: Space d says yes to what waits on the operator's review and accepts once nothing does, as accepting is refused till then; a toggle once it's been on trial; and taking it off trial, or declining it. Nothing once it's ended."""
     if landed.ended is not None:
         return []
     naming = Naming(repository=project, branch=landed.branch)
@@ -1817,13 +1929,12 @@ def offered(project: str, landed: Landed) -> list[Offer]:
 
 
 def item_laid(project: str, landed: Landed) -> Laid:
-    """Return how a landing's item is laid out as the landing stands: a fold of the landing kind saying its branch, its tip and how it stands, opening on its review, offering what can be done with it next (`offered`)."""
+    """Return how a landing's item is laid out once what came of it settled it: a fold of the landing kind saying its branch, its tip and how it stands, opening on its review, offering nothing, as the landing lives in what's on trial from then on, which offers what can be done with it (`offered`)."""
     naming = Naming(repository=project, branch=landed.branch)
     return Laid(
         fold="landing",
         summary=f"{landed.branch} at {landed.tip}: {standing(landed)}",
         opens=Viewing.of(Landings.review, naming, module=Landing.name),
-        offers=offered(project, landed),
     )
 
 
@@ -1841,23 +1952,26 @@ def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
     """Return a landing's fold in a project's trial: its branch, how it stands, who landed it and since when, who wants it accepted, and its review under it, offering what can be done with it (`offered`); a comment on it reaches who landed it."""
     naming = Naming(repository=project, branch=landed.branch)
     wanted = [
-        Span(text=f"  wanted by {each.agent.id}: {each.why}", tone="muted")
+        Span(text=f"wanted by {each.agent.id}: {each.why}", tone="muted", apart=True)
         for each in landed.wanted
     ]
     refused = (
         []
         if landed.refused is None
-        else [Span(text=f"  not accepted: {landed.refused}", tone="muted")]
+        else [Span(text=f"not accepted: {landed.refused}", tone="muted", apart=True)]
     )
     return Fold(
         id=f"landing-{landed.branch}",
         kind="landing",
         summary=[
             Span(text=landed.branch, tone="strong"),
-            Span(text=f"  {standing(landed, left_out=left_out)}  "),
-            Span(text=landed.agent.id, tone="muted"),
-            Span(
-                text="  ", ticking=Ticking(since=landed.at, before="  ", after=" ago")
+            Span(text=standing(landed, left_out=left_out), apart=True),
+            Span(text=landed.agent.id, tone="muted", apart=True),
+            Span.at(
+                When(at=landed.at, after=" ago"),
+                datetime.now(UTC),
+                "muted",
+                apart=True,
             ),
             *wanted,
             *refused,

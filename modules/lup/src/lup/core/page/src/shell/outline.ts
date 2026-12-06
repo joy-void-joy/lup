@@ -19,7 +19,7 @@ function summaryOf(node: Node): Span[] {
     if (node.block?.block === "fold") {
         return node.block.summary;
     }
-    return [{ text: node.head[0] ?? "", tone: "plain", ticking: null, gauge: null, refers: null }];
+    return [{ text: node.head[0] ?? "", tone: "plain", when: null, apart: false, gauge: null, refers: null }];
 }
 
 /**

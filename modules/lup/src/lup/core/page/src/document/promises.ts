@@ -56,7 +56,7 @@ scenario("A view answered again with the same blocks changes the text of those t
     const text = document.text();
     const second = first.map((block, at) =>
         at % 2 === 0 && block.block === "line"
-            ? { ...block, spans: [{ text: `${block.spans[0]?.text ?? ""}!`, tone: "plain", ticking: null, gauge: null, refers: null }] }
+            ? { ...block, spans: [{ text: `${block.spans[0]?.text ?? ""}!`, tone: "plain", when: null, apart: false, gauge: null, refers: null }] }
             : block,
     );
     const unchanged = first.filter((block, at) => second[at] === block).map((block) => `root/${block.id}`);
@@ -88,7 +88,7 @@ scenario("What a fold reads as it opens stays under it while its view answers ag
         aside: [],
         home: null, beside: null,
         kind: "note",
-        summary: [{ text: "note 1", tone: "plain", ticking: null, gauge: null, refers: null }],
+        summary: [{ text: "note 1", tone: "plain", when: null, apart: false, gauge: null, refers: null }],
         open: null,
         content: reads,
     };

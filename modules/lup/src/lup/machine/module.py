@@ -24,7 +24,7 @@ from lup.core.shell.kinds import (
 )
 from lup.core.store.records import Recorded
 from lup.machine.approvals import Approvals
-from lup.machine.carrying import Carrying
+from lup.machine.carrying import Carrying, EventUnheard
 from lup.machine.containers import Containers
 from lup.machine.logins import Logins
 from lup.machine.projects import Projects
@@ -44,8 +44,12 @@ from lup.machine.promises import (
 from lup.machine.reviews import ApprovalWaits, Reviews
 from lup.machine.rooms.part import Rooms
 from lup.machine.secrets import Secrets
-from lup.machine.sessions.part import Sessions
-from lup.machine.sessions.promises import RoomedSessionsPromises, SessionsPromises
+from lup.machine.sessions.part import SessionFailed, Sessions
+from lup.machine.sessions.promises import (
+    HolderPromises,
+    RoomedSessionsPromises,
+    SessionsPromises,
+)
 from lup.machine.trees import Trees
 
 
@@ -87,6 +91,7 @@ class Hosting(Module):
         AimingPromises,
         SessionsPromises,
         RoomedSessionsPromises,
+        HolderPromises,
     )
     tones: Tones = Tones.of(
         Tone(name="up", colour="ok"),
@@ -113,9 +118,12 @@ class Hosting(Module):
     )
     """A project `status` shows, its containers under it, or the machine's own
     parts; and a commit waiting on your approval, its review under it."""
-    kinds: Recorded = Recorded.of(ApprovalWaits)
+    kinds: Recorded = Recorded.of(ApprovalWaits, SessionFailed, EventUnheard)
     """A commit waiting on your approval in its project's inbox, lup's own
-    item (`Reviews.ask`)."""
+    item (`Reviews.ask`); what lup couldn't do for a session, as starting
+    it again for a reply, in its agent's name (`Sessions.failed`); and an
+    event a project's code fired that lup refused, as a part hearing it didn't
+    hear it, lup's own news (`Carrying.tell`)."""
     verbs: Verbs = Verbs.of(
         Verb(name="spawn", says="Start a session in this project."),
         Verb(name="interrupt", says="Interrupt its turn under way."),

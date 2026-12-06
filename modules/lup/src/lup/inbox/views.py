@@ -24,8 +24,9 @@ from lup.core.shell.blocks import (
     Offer,
     Referred,
     Span,
-    Ticking,
     Viewing,
+    When,
+    counted,
 )
 from lup.core.shell.kinds import Offering
 from lup.core.store.records import Node
@@ -178,6 +179,8 @@ def stood(state: AgentState) -> str:
             return "◆ waiting on you"
         case "idle":
             return "○ idle"
+        case "interrupted":
+            return "‖ interrupted"
         case "ended":
             return "✕ ended"
 
@@ -194,13 +197,13 @@ def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
 
 
 def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
-    """Return `party` as a fold of a list: its name, how many concerns it holds that aren't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and what other modules offer on a party of its class, until it has ended."""
+    """Return `party` as a fold of a list: its name, how many concerns it holds that aren't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, clearing it while it's an agent who reads interrupted, so Space d on their line settles it, and what other modules offer on a party of its class, until it has ended."""
     reaches = reached(inbox, party)
     held = [each for each in inbox.holding(party) if not settled(inbox, each)]
     new = len(inbox.new_involving(party))
     done = sum(1 for each in held if inbox.standing(each).waits())
     counts = [
-        f"{len(held)} {'concern' if len(held) == 1 else 'concerns'}" if held else "",
+        counted(len(held), "concern") if held else "",
         f"{new} new" if new else "",
         f"{done} done, to clear" if done else "",
     ]
@@ -217,9 +220,9 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
             *(
                 []
                 if state is None
-                else [Span(text=f"  {stood(state)}", tone=f"agent-{state}")]
+                else [Span(text=stood(state), tone=f"agent-{state}", apart=True)]
             ),
-            Span(text=f"  {said}" if said else "", tone="muted"),
+            Span(text=said, tone="muted", apart=True),
         ],
         content=Viewing.of(
             shows.party,
@@ -232,6 +235,16 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
                 []
                 if reaches is None
                 else [Offer.of(shows.tell, Reached(party=reaches))]
+            ),
+            *(
+                [
+                    Offer.of(
+                        shows.clear,
+                        Clearing(repository=inbox.repository, what=inbox.called(party)),
+                    )
+                ]
+                if state == "interrupted"
+                else []
             ),
             *(
                 Offer(
@@ -362,10 +375,8 @@ def item_blocks(
     )
     first = next(iter(item.words().strip().splitlines()), "") if nested else ""
     # How long it's waited on the operator, where it waits; else how long ago it came.
-    ticking = (
-        Ticking(since=item.at, before="waiting ")
-        if waits
-        else Ticking(since=item.at, after=" ago")
+    when = (
+        When(at=item.at, before="waiting ") if waits else When(at=item.at, after=" ago")
     )
     return [
         Fold(
@@ -375,17 +386,10 @@ def item_blocks(
             summary=(
                 [
                     Span(text=inbox.writer(item), tone="strong"),
-                    Span(text=f"  {first}" if first else "", tone="operator"),
+                    Span(text=first, tone="operator", apart=True),
                 ]
                 if nested
-                else [
-                    Span(text=said, tone="strong" if at == 0 else "plain")
-                    for at, said in enumerate(
-                        inbox.heading(
-                            item, writing=among is None or item.by != among.key
-                        )
-                    )
-                ]
+                else inbox.heading(item, writing=among is None or item.by != among.key)
             ),
             aside=[
                 *(
@@ -397,11 +401,7 @@ def item_blocks(
                     else []
                 ),
                 *([] if named is None else [Span(text=f"on @{named}", tone="muted")]),
-                Span(
-                    text=ticking.saying(inbox.now()),
-                    tone="muted",
-                    ticking=ticking,
-                ),
+                Span.at(when, inbox.now(), "muted"),
             ],
             standing="waiting" if waits else "new" if new else None,
             offers=offers,

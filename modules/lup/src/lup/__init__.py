@@ -127,8 +127,9 @@ from lup.core.shell.blocks import (
     Offer,
     Referred,
     Span,
-    Ticking,
     Viewing,
+    When,
+    counted,
 )
 from lup.core.shell.draft import Commented, Commenting
 from lup.core.shell.kinds import (
@@ -163,6 +164,7 @@ from lup.gate.steps import Step, Steps
 lazy from lup.core import programs, store
 lazy from lup.core.module import Core
 lazy from lup.gate.module import Gate
+lazy from lup.inbox.module import Inbox
 lazy from lup.landing.module import Landing
 lazy from lup.review.module import Review
 lazy from lup.transcripts.module import Transcripts
@@ -208,6 +210,7 @@ __all__ = [
     "GitHubLogin",
     "GuidanceError",
     "Hidden",
+    "Inbox",
     "JsonObject",
     "Landing",
     "Layer",
@@ -277,7 +280,6 @@ __all__ = [
     "Stopping",
     "Template",
     "Templates",
-    "Ticking",
     "Tone",
     "Tones",
     "Transcripts",
@@ -289,9 +291,11 @@ __all__ = [
     "Verbs",
     "Viewed",
     "Viewing",
+    "When",
     "Words",
     "chosen",
     "command",
+    "counted",
     "guidance",
     "heeded",
     "invariant",

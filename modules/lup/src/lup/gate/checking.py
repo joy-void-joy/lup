@@ -204,7 +204,7 @@ class Gating(Part):
         )
         recorded = GateLayout(common=worktree.common)
         tree = await worktree.staged()
-        key = keyed(tree, layout.main.name, layout.declaration)
+        key = keyed(tree, layer(layout.main.name, layout.declaration))
         if not checking.again and passed(recorded, key) is not None:
             return PassedBefore(tree=tree)
 
@@ -289,19 +289,26 @@ class Gating(Part):
         )
 
 
-def keyed(tree: str, repository: str, declaration: Path) -> str:
-    """Return what a pass on files git would commit as `tree` is recorded by: those files, and the layers of the declaration outside them, which change what runs: the local layer of the repository lup names `repository`, whose declaration is `declaration`, and the machine's, each as it is where the gate runs (`digested`).
+def keyed(tree: str, own: Path) -> str:
+    """Return what a pass on files git would commit as `tree` is recorded by: those files, and the repository's own layer of the declaration at `own`, which changes what runs (`digested`), never the machine's layer.
 
-    A landing reads a branch's pass by it too, so a pass recorded in a room is
-    found wherever the same files are checked.
+    A landing reads a branch's pass by it too, and lup's run on a merge is kept
+    by it, so a pass is found wherever the same files are checked: in a room,
+    at the operator's terminal, or on a merge in a room with no session in it,
+    each lent the repository's own layer where it's lent one. The machine's
+    layer is never lent to a container (`lup.private`), so the gate that
+    decides what reaches the integration branch, on lup's merge, never runs
+    with it: keyed on it, the machine's lookups and the runs recorded in rooms
+    would never agree. At the terminal the gate still runs with it, under the
+    same key.
     """
-    return digested(tree, layers(repository, declaration))
+    return digested(tree, [own])
 
 
-def layers(repository: str, declaration: Path) -> list[Path]:
-    """Return the layers of the declaration outside a repository's files that a pass on them is keyed on, as they are where the gate runs: the local layer of the repository lup names `repository`, whose declaration is `declaration`, and the machine's."""
+def layer(repository: str, declaration: Path) -> Path:
+    """Return the local layer of the repository lup names `repository`, whose declaration is `declaration`, as the gate reads it where it runs: under `$XDG_CONFIG_HOME`, there or not."""
     machine = MachineLayout(configuration=GateSettings().xdg_config_home)
-    return [machine.local(repository, declaration), machine.layer]
+    return machine.local(repository, declaration)
 
 
 def digested(tree: str, layers: list[Path]) -> str:
@@ -316,9 +323,9 @@ def digested(tree: str, layers: list[Path]) -> str:
     False
     """
     digest = hashlib.sha256(tree.encode())
-    for layer in layers:
+    for each in layers:
         digest.update(b"\0")
-        digest.update(layer.read_bytes() if layer.is_file() else b"")
+        digest.update(each.read_bytes() if each.is_file() else b"")
     return digest.hexdigest()
 
 

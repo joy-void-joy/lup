@@ -59,7 +59,13 @@ if TYPE_CHECKING:
 
 PROJECT = "harmon"
 """The project the promises land on, as it's registered with lup."""
-HOME = """
+
+
+def declared(configuration: Path) -> str:
+    """Return the home repository's declaration, as lup's own declares it, lup's default modules and the machine's parts, the operator's configuration read in `configuration`, never where theirs is; the queue trying a branch twice rather than fifteen times, so a run of a promise where it can't stays small, `Private` dropped so its own step doesn't run, its gate one step, `checked`, which tells what it prints, as a step listing what's due does, and whose program the promises stand in for passing, saying `TOLD`: the gate as an agent runs it, on the files the promise committed."""
+    return f"""
+from pathlib import Path
+
 from lup import Gate, Landing, Modules, Project, Step, Steps
 from lup.machine.module import Hosting
 
@@ -68,16 +74,11 @@ project = Project(
     .edit(Gate(steps=Steps.of(Step(name="checked", command=["checked"], tells=True))))
     .edit(Landing(attempts=2), why="a branch the queue can't take is tried twice")
     .drop("private", why="the promises' gate runs its one step alone")
-    .add(Hosting())
+    .add(Hosting(configuration=Path({str(configuration)!r})))
 )
 """
-"""The home repository's declaration, as lup's own declares it, lup's default
-modules and the machine's parts, the queue trying a branch twice rather than
-fifteen times, so a run of a promise where it can't stays small, `Private`
-dropped so its own step doesn't run,
-its gate one step, `checked`, which tells what it prints, as a step listing what's due does, and whose program the promises
-stand in for passing, saying `TOLD`: the gate as an agent runs it, on the files
-the promise committed."""
+
+
 TOLD = "historical-voice: main.py:3"
 """What the gate's step tells where it passes."""
 
@@ -217,10 +218,11 @@ def contained_with(started: Started, variable: str) -> bool:
 
 
 class Places(Model):
-    """Where a promise's repositories are: the remote's, and the project's clone of it."""
+    """Where a promise's repositories are: the remote's, and the project's clone of it; and the operator's configuration, holding the machine's layer."""
 
     remote: Path
     project: Path
+    configuration: Path
     who: list[str] = ["-c", "user.name=Agent", "-c", "user.email=agent@localhost"]
     """Who the promise's own commits are by, as git is told it."""
 
@@ -257,13 +259,17 @@ class Places(Model):
 
 @contextmanager
 def places() -> Generator[Places]:
-    """Make a remote holding `dev` with one file, and a clone of it, the project, in a temporary directory."""
+    """Make a remote holding `dev` with one file, and a clone of it, the project, in a temporary directory, beside the operator's configuration, holding the machine's layer, which no container is to be lent."""
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         remote, project = root / "remote.git", root / "project"
+        configuration = root / "configuration"
+        machine = configuration / "lup" / "lup_project.local.py"
+        machine.parent.mkdir(parents=True)
+        machine.write_text("project = None\n")
         lup.programs.run("git", "init", "--quiet", "--bare", str(remote))
         lup.programs.run("git", "init", "--quiet", "--initial-branch=dev", str(project))
-        at = Places(remote=remote, project=project)
+        at = Places(remote=remote, project=project, configuration=configuration)
         at.git("remote", "add", "origin", str(remote))
         (project / "README.md").write_text("harmon\n")
         at.git("add", "README.md")
@@ -351,10 +357,19 @@ class Titled(Model):
 
 
 class Standing(Model):
-    """What waits on the operator in the project's inbox, by number, and its concerns, frictions among them."""
+    """What waits on the operator in the project's inbox, by number, what's cleared, and its concerns, frictions among them."""
 
     waiting: list[int] = []
+    cleared: list[int] = []
     concerns: list[Titled] = []
+
+
+class Wanting(Model):
+    """An agent asking for a branch on trial to be accepted, and why."""
+
+    agent: Agent
+    branch: str
+    why: str = "my branch needs it"
 
 
 class Ending(Model):
@@ -413,6 +428,17 @@ async def standing(started: Started) -> Standing:
     assert isinstance(read, Accepted)
     assert isinstance(read.output, Model)
     return Standing.model_validate(read.output.model_dump())
+
+
+async def wanted(started: Started, branch: str, agent: Agent) -> int:
+    """Ask, for `agent`, for `branch` on trial to be accepted, as the project's code asks, and return the number of the item asking: the one waiting on the operator that didn't before."""
+    before = await waiting(started)
+    asked = await started.serve(
+        "wants", Wanting(agent=agent, branch=branch), Codebase(repository=PROJECT)
+    )
+    assert isinstance(asked, Accepted), asked
+    [item] = [each for each in await waiting(started) if each not in before]
+    return item
 
 
 async def waiting(started: Started) -> list[int]:
@@ -494,7 +520,7 @@ async def machine(
 ) -> Started:
     """Start the machine's parts, git run for real, podman stood in for (`Podman`), with the project at `at` registered, the integration branch's tip approved, as the operator answers at its first run, and the project open, as it is while its agents land: its `remote`, which landing reaches the remote through, holding the project's git directory, ssh stood in for, never run; the gate's step `step`, or `Checked`, and podman as `podman` says, or a room's gate passing; the home repository `home`, whose dashboard the harness serves: the project itself, as lup's own repository is lup's home, where it's `PROJECT`."""
     started = await by.started(
-        Repository(declaration=HOME),
+        Repository(declaration=declared(at.configuration)),
         repository=home,
         programs={
             "git": RealGit(),
@@ -1141,10 +1167,10 @@ class LandingPromises(Part):
         assert after == "feature"
 
     @lup.scenario
-    async def a_landing_is_put_on_trial_then_accepted_from_the_command_line(
+    async def a_landings_item_is_cleared_by_its_yes_and_offers_accept_no_more(
         self, by: Testing
     ) -> None:
-        """`lup done` on a landing's item puts it on trial, and on it again accepts it, which puts it on the integration branch: the item offers what can be done with it next, and `lup show` on it says how it stands."""
+        """`lup done` on a landing's item, as Space d on it, puts the branch on trial and clears the item, which waits no more; on it again, it offers nothing of the landing's, so it accepts nothing, the landing living in what's on trial from then on, which offers its accept."""
         with places() as at:
             started = await machine(by, at)
             at.branched("feature")
@@ -1154,21 +1180,85 @@ class LandingPromises(Part):
             first = await done(started, item)
             runs = await approved(started)
             running = None if runs is None else at.file_at(runs, "feature.txt")
-            on_trial = at.remote_file("dev", "feature.txt")
+            after = await standing(started)
             second = await done(started, item)
+            on_dev = at.remote_file("dev", "feature.txt")
+            trial = await started.view("landing", "trial", TrialOf(), Operator())
+        assert first == Called(module="landing", command="yes")
+        assert running == "feature"
+        assert item in after.cleared
+        assert item not in after.waiting
+        assert second == Called(module="inbox", command="clear")
+        assert on_dev is None
+        assert isinstance(trial, Accepted)
+        assert isinstance(trial.output, Blocks)
+        assert "accept" in offered(trial.output, "feature")
+
+    @lup.scenario
+    async def an_agents_ask_to_merge_is_an_item_whose_done_accepts_the_branch(
+        self, by: Testing
+    ) -> None:
+        """An agent asking for a branch on trial to be accepted posts an item waiting on the operator; `lup done` on it, as Space d, accepts the branch, which reaches the integration branch, and clears the item, the agent who asked told."""
+        asking = Agent.of("asking")
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "feature", Agent.of("landing")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            await told(started, asking)
+            item = await wanted(started, "feature", asking)
+            ran = await done(started, item)
+            after = await standing(started)
+            heard = await told(started, asking)
             looks = 0
             while at.remote_file("dev", "feature.txt") is None and looks < 60:
                 await asyncio.sleep(60)
                 looks += 1
-            after = at.remote_file("dev", "feature.txt")
-            shown = await started.typed(["show", f"@{item}", "-r", PROJECT], Operator())
-        assert first == Called(module="landing", command="yes")
-        assert running == "feature"
-        assert on_trial is None
-        assert second == Called(module="landing", command="accept")
-        assert after == "feature"
-        assert shown.status == 0, shown.error
-        assert "accepted" in shown.output
+            on_dev = at.remote_file("dev", "feature.txt")
+        assert ran == Called(module="landing", command="accept")
+        assert item in after.cleared
+        assert item not in after.waiting
+        assert heard
+        assert on_dev == "feature"
+
+    @lup.scenario
+    async def an_ask_to_merge_clears_as_its_branch_is_accepted_or_taken_off_trial(
+        self, by: Testing
+    ) -> None:
+        """An agent's ask to accept a branch clears once the operator accepts the branch from what's on trial, or takes it off trial, the agent who asked told each time."""
+        asking = Agent.of("asking")
+        with places() as at:
+            started = await machine(by, at)
+            for branch in ["kept", "dropped"]:
+                at.branched(branch)
+                at.committed(branch, f"{branch}.txt", f"{branch}\n")
+                await gated(started, at)
+                assert isinstance(
+                    await landed(started, branch, Agent.of("landing")), Accepted
+                )
+                await started.run("landing", "yes", reviewing(at, branch), Operator())
+            await told(started, asking)
+            kept = await wanted(started, "kept", asking)
+            dropped = await wanted(started, "dropped", asking)
+            accepted = await started.run(
+                "landing", "accept", Accepting(branch="kept"), Operator()
+            )
+            taken = await started.run(
+                "landing", "drop", Naming(branch="dropped"), Operator()
+            )
+            after = await standing(started)
+            heard = await told(started, asking)
+        assert isinstance(accepted, Accepted), accepted
+        assert isinstance(taken, Accepted), taken
+        assert kept in after.cleared
+        assert dropped in after.cleared
+        assert kept not in after.waiting
+        assert dropped not in after.waiting
+        assert len(heard) >= 2
 
     @lup.scenario
     async def a_landing_is_accepted_from_whats_on_trial_under_lups_own_document(

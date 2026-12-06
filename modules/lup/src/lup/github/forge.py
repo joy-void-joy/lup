@@ -10,7 +10,7 @@ their machine as it starts). Each tool:
   `gh`;
 - **is held to the declaration's actions** (`GitHub.actions`) before `gh` runs;
 - **tells what it would post at `Publishing` first,** and posts nothing where a
-  part hearing it refuses;
+  part hearing it refuses, or one that should have didn't hear it;
 - **gives `gh` every value as `--flag=value`, a body on its input,** never
   through a shell.
 
@@ -350,10 +350,12 @@ class Forge(Part, calls=[Remotes]):
         return self.named
 
     async def published(self, what: str, parts: list[Written]) -> None:
-        """Tell what a post would publish at `Publishing`, and refuse it where a part hearing it does, in its words."""
+        """Tell what a post would publish at `Publishing`, and refuse it where a part hearing it does, in its words, or where one didn't hear it, saying which, by name, and whether to try again in a moment or that it's the operator's (`Heeded.unheard`)."""
         heeded = await lup.heeded(Publishing(published=Post(what=what, parts=parts)))
         if heeded.refused is not None:
-            raise RefusedError(heeded.refused)
+            raise RefusedError(
+                heeded.refused, about=[each.part for each in heeded.unheard]
+            )
 
     async def thread(self, repository: str, number: int) -> PullRequest | Issue:
         """Return the issue or pull request `number` of `repository`, with its comments, and a pull request's reviews and checks: `gh pr view` first, which fails on an issue's number, then `gh issue view`."""

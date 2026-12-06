@@ -13,7 +13,9 @@ which turns each batch git hands a remote helper into one call here
   one, a deletion, the integration branch, the release branch, a protected ref.
 - **What it publishes is told first** (`Publishing`): each commit the remote
   lacks, one event each, and the ref's name; a refusal there keeps it from
-  leaving.
+  leaving, and so does a part hearing it that didn't, since a check that
+  didn't run lets nothing through: the room is told which, and whether to
+  push again in a moment or that it's the operator's.
 - **It pushes by object id** from a store holding its own objects alone, never
   forcing an update git didn't force.
 """
@@ -27,6 +29,7 @@ from pydantic import AfterValidator
 
 import lup
 from lup.core.doors.door import RefusedError
+from lup.core.doors.events import Heeded
 from lup.core.doors.parties import Agent, Codebase, Machine
 from lup.core.doors.parts import Declared, GitDirectory, Part, Program, SshAgent
 from lup.core.programs.git.answers import line, nul_separated, tab_separated
@@ -415,16 +418,17 @@ class Remotes(Part):
                 return Verdict(why=why)
             if update.source is None:
                 return Verdict()
-            said = await self.published(update, updates.remote, held)
-            if said is None:
+            heeded = await self.published(update, updates.remote, held)
+            if heeded is None or heeded.refused is None:
                 return Verdict()
-            return Verdict(
-                why=(
-                    "refused by lup: it would publish what isn't published, at the "
-                    "places said above"
-                ),
-                said=said,
+            why = (
+                "refused by lup: what it would publish couldn't be checked, as said "
+                "above"
+                if heeded.unheard
+                else "refused by lup: it would publish what isn't published, at the "
+                "places said above"
             )
+            return Verdict(why=why, said=heeded.refused)
 
         verdicts = [await verdict(each) for each in updates.updates]
         refused = {
@@ -596,8 +600,8 @@ class Remotes(Part):
 
     async def published(
         self, update: Update, remote: str, held: list[Ref]
-    ) -> str | None:
-        """Tell what `update` would publish at `Publishing`, each commit the remote lacks in an event of its own, or its ref's name alone where it publishes none, and return what a part hearing it said refusing it; none where nothing refuses."""
+    ) -> Heeded | None:
+        """Tell what `update` would publish at `Publishing`, each commit the remote lacks in an event of its own, or its ref's name alone where it publishes none, and return what the parts hearing the first it refused answered: a part refusing it, or one that didn't hear it, which refuses it too (`Heeded.unheard`); none where nothing refuses."""
         store = self.store()
         asked = "".join([f"{update.source}\n", *(f"^{each.object}\n" for each in held)])
         listed = await store.done(
@@ -612,7 +616,7 @@ class Remotes(Part):
                 )
             )
             if heeded.refused is not None:
-                return heeded.refused
+                return heeded
         return None
 
     async def commit(self, store: Store, commit: str) -> Commit:

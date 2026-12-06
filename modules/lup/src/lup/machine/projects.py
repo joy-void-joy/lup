@@ -149,6 +149,18 @@ class Located(Model):
     opened: Opened
 
 
+class Layered(Model):
+    """Where the machine reads a project's own layer of its declaration from: the operator's configuration directory, and the layer's file in it, there or not."""
+
+    configuration: Path
+    """The operator's configuration directory, `$XDG_CONFIG_HOME` as the
+    machine reads it (`module.Machine.configuration`)."""
+    own: Path
+    """The repository's own layer (`MachineLayout.local`), which a container
+    running the project's code is lent where it's there; never the machine's
+    layer, which none is lent."""
+
+
 class Telling(Model):
     """A session of a project, whose guidance at its start is asked for: the project, the session's own agent, and the room it's in."""
 
@@ -812,7 +824,7 @@ class Projects(
                         text=" running" if running else " ended",
                         tone="up" if running else "down",
                     ),
-                    Span(text=f"  {self.output(name)}", tone="muted"),
+                    Span(text=str(self.output(name)), tone="muted", apart=True),
                 ],
             )
 
@@ -1155,11 +1167,25 @@ class Projects(
         (`lup.private`'s values), so what it sets, a profile among it, reaches
         `lup` at the operator's terminal and not what a project runs.
         """
-        machine = MachineLayout(
-            configuration=self.module.configuration or Configured().xdg_config_home
-        )
-        own = machine.local(opening.repository, opening.declaration)
+        own = self.layer(opening).own
         return [own] if own.is_file() else []
+
+    def layer(self, opening: Opening) -> Layered:
+        """Return where the machine reads `opening`'s own layer from: the operator's configuration directory, its setting where it's set, else `$XDG_CONFIG_HOME`, and the layer's file in it."""
+        configuration = self.module.configuration or Configured().xdg_config_home
+        machine = MachineLayout(configuration=configuration)
+        return Layered(
+            configuration=configuration,
+            own=machine.local(opening.repository, opening.declaration),
+        )
+
+    @lup.service
+    async def layered(self, asking: Asking, by: Machine) -> Layered:
+        """Say where the machine reads a registered project's own layer of its declaration from, the one layer a container running its code is lent, as the gate on a merge lup made is.
+
+        Raise `RefusedError` where no project is registered under it.
+        """
+        return self.layer(await self.registered(asking, by))
 
     async def lent(
         self, opening: Opening, part: PartPlan, secrets: dict[str, str]

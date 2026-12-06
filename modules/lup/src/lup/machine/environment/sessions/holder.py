@@ -8,7 +8,9 @@ script them (`lup.machine.sessions.part`):
 - `serve` is the holder itself: it waits for the room's first program
   to connect on the room's socket, then speaks the runtime's protocol over that
   one connection, closing the socket so nothing else connects, and does what
-  it's told on its control socket, which only the machine reaches;
+  it's told on its control socket, which only the machine reaches, from the
+  moment it listens: what it's told to write before the room connects, as a
+  turn ordered just after a start, is kept and written once it has;
 - `order <control>`, given an `Order` on its input, tells a holder to
   start a turn, interrupt one, end its session, or say where it stands, and
   prints where it stands after.
@@ -24,6 +26,7 @@ from typing import Annotated
 lazy from pathlib import Path
 
 import typer
+from pydantic import Field
 from tenacity import (
     AsyncRetrying,
     retry_if_exception_type,
@@ -54,7 +57,13 @@ class Holder(MutableModel, arbitrary_types_allowed=True):
     holds: Holds
     holding: Holding
     writer: asyncio.StreamWriter | None = None
+    kept: list[str] = []
+    """The lines given to write before the room connected, in order: written
+    once it has, after the runtime's opening lines (`connected`)."""
     ending: bool = False
+    abandoned: asyncio.Event = Field(default_factory=asyncio.Event)
+    """Set where it's told to end before the room has connected, as one whose
+    room didn't start is: it stops waiting for the room, and ends."""
 
     def standing(self) -> Standing:
         """Return where the session stands."""
@@ -68,11 +77,42 @@ class Holder(MutableModel, arbitrary_types_allowed=True):
         )
 
     async def wrote(self, lines: list[str]) -> None:
-        """Write `lines` on the runtime's input, each with its newline; nothing before the room has connected or once the session is ending."""
-        if self.writer is None or self.ending or not lines:
+        """Write `lines` on the runtime's input, each with its newline: kept until the room has connected (`connected`), and nothing once the session is ending.
+
+        Its holding counts each line as written once it makes it, a turn's as
+        under way: dropped, that turn would never start.
+        """
+        if self.ending or not lines:
+            return
+        if self.writer is None:
+            self.kept = [*self.kept, *lines]
             return
         self.writer.write("".join(f"{line}\n" for line in lines).encode())
         await self.writer.drain()
+
+    async def connected(self, writer: asyncio.StreamWriter) -> None:
+        """Take the room's connection as the runtime's input, and write on it the runtime's opening lines, then what was kept for it before, in order, once."""
+        self.writer = writer
+        kept, self.kept = self.kept, []
+        # The room's first program connects before it runs the runtime
+        # (`lup.machine.environment.sessions.connected`), so these lines wait
+        # in the connection until the runtime reads its input, as Codex's
+        # opening `initialize` does. Claude Code starts a turn on a user line
+        # read from its input (2.1.319, the second lup's `docs/field-notes.md`,
+        # *A session held with no terminal*, measured 2026-11-06 to 08, each
+        # line written once it ran). Codex keeps a turn given before its thread
+        # is open in its holding, not in a line (`CodexHolding.waiting`), so
+        # none of it is kept here.
+        await self.wrote([*self.holding.opening, *kept])
+
+    def ended(self) -> None:
+        """End the session: close the runtime's input, which it ends on once its turn is through, or, before the room has connected, stop waiting for it."""
+        self.ending = True
+        if self.writer is None:
+            self.abandoned.set()
+            return
+        if self.writer.can_write_eof():
+            self.writer.write_eof()
 
     async def ordered(self, text: bytes) -> bytes:
         """Do what one message on the control socket says, and answer where the session stands after."""
@@ -83,9 +123,7 @@ class Holder(MutableModel, arbitrary_types_allowed=True):
             case "interrupt":
                 await self.wrote(self.holding.interrupt())
             case "end":
-                self.ending = True
-                if self.writer is not None and self.writer.can_write_eof():
-                    self.writer.write_eof()
+                self.ended()
             case "standing":
                 pass
         return self.standing().model_dump_json().encode()
@@ -116,15 +154,21 @@ async def held(
     waiting = await asyncio.start_unix_server(room, path=holds.room, limit=limit)
     control = await listening(holds.control, holder.ordered, limit=limit)
     try:
+        abandoned = asyncio.ensure_future(holder.abandoned.wait())
         try:
-            connection = await asyncio.wait_for(connected, connecting.total_seconds())
-        except TimeoutError:
-            return 1
+            await asyncio.wait(
+                [connected, abandoned],
+                timeout=connecting.total_seconds(),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
         finally:
+            abandoned.cancel()
             waiting.close()
             holds.room.unlink(missing_ok=True)
-        holder.writer = connection.writer
-        await holder.wrote(holding.opening)
+        if not connected.done():
+            return 1
+        connection = connected.result()
+        await holder.connected(connection.writer)
         while True:
             try:
                 line = await connection.reader.readline()

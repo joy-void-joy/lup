@@ -1,5 +1,6 @@
 """`Inbox`: the module of parties, concerns and piles, and what's said between them, which the core requires."""
 
+from pathlib import Path
 from typing import ClassVar
 
 from lup.core.declaration.module import Module, Side
@@ -7,6 +8,7 @@ from lup.core.doors.parts import Parts
 from lup.core.shell.kinds import FoldKind, Folds, Tone, Tones
 from lup.core.store.records import Recorded
 from lup.inbox.guidance import Guide
+from lup.inbox.layout import LEDGER
 from lup.inbox.part import Inboxes, Speaking
 from lup.inbox.promises import InboxPromises
 from lup.inbox.records import EDGES, NODES
@@ -25,6 +27,12 @@ class Inbox(Module):
     side: ClassVar[Side] = "both"
     """Every session reaches the operator through it, on either side."""
     parts: Parts = Parts.of(Inboxes, Speaking, Guide, InboxPromises)
+    ledger: Path | None = LEDGER
+    """The second lup's ledger, from the operator's home with `~`, which a
+    conversion reads its frictions and concerns from (`lup inbox convert`):
+    its directory is lent read-only to the store's container, where the
+    conversion runs, and a ledger anywhere else is refused; none to lend
+    nothing, and convert nothing."""
     folds: Folds = Folds.of(
         FoldKind(
             name="concern",
@@ -62,9 +70,10 @@ class Inbox(Module):
         Tone(name="agent-running", colour="ok"),
         Tone(name="agent-waiting", colour="orange", weight="bold"),
         Tone(name="agent-idle", like="muted"),
+        Tone(name="agent-interrupted", colour="warn"),
         Tone(name="agent-ended", like="muted", weight="dim"),
     )
     """How an agent stands, as their line says it: at work, waiting on the
-    operator, idle, ended; each the state's name after `agent-`."""
+    operator, idle, interrupted, ended; each the state's name after `agent-`."""
     kinds: Recorded = Recorded.of(*NODES, *EDGES)
     """The kinds of record the inbox keeps in the store."""

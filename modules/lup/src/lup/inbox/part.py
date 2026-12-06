@@ -12,14 +12,16 @@ for the agent calling (`README.md` here, *Tools and acts*).
 import asyncio
 from contextlib import contextmanager
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
+lazy from pathlib import Path
 
 from pydantic import Field, JsonValue
 
 import lup
+from lup.core.declaration.module import Module
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Agent, Codebase, Machine, Machinewide, Operator
-from lup.core.doors.parts import Declared, Part
+from lup.core.doors.parts import Data, Declared, Part
 from lup.core.shell.blocks import Blocks
 from lup.core.shell.draft import Commented, Commenting
 from lup.core.shell.kinds import Offerings
@@ -28,6 +30,7 @@ from lup.core.store.errors import StoreError
 from lup.inbox import conversion, views
 from lup.inbox.conversion import Converted
 from lup.inbox.inbox import Inbox, InboxError, first_line
+from lup.inbox.layout import LEDGER_COPY
 from lup.inbox.parts import ItemPart
 from lup.inbox.records import (
     NODES,
@@ -41,6 +44,7 @@ from lup.inbox.records import (
 )
 from lup.inbox.said import (
     Addressing,
+    AgentNamed,
     Answering,
     Asked,
     AskSaid,
@@ -58,6 +62,7 @@ from lup.inbox.said import (
     Everywhere,
     Finishing,
     FrictionSaid,
+    Gone,
     Inboxed,
     ItemsSeen,
     Naming,
@@ -90,8 +95,10 @@ from lup.inbox.said import (
     WaitingNow,
     WaitSaid,
     WithdrawSaid,
+    Woke,
 )
 from lup.inbox.views import OfferedOn, Shows
+lazy from lup.inbox.module import Inbox as InboxModule
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -100,9 +107,15 @@ if TYPE_CHECKING:
 class Inboxes(Part):
     """Every repository's inbox, kept in the store's database, which it holds, so it runs in the store's process, one for the machine: what's said and done goes through it."""
 
+    module: Module
+    """The inbox's module, whose settings it reads (`Inbox.ledger`): typed as
+    any module, since the module's class is defined beside the parts it
+    lists, and this one's own name, `Inbox`, is the inbox it keeps."""
     declared: Declared
     """Every module of the project lup runs on the machine, for what each
     offers on the inbox's blocks."""
+    data: Data
+    """Where a conversion keeps its copy of the second lup's ledger."""
     database: Database
     """The store's database, which the inbox reads and writes directly."""
     changes: asyncio.Event = Field(default_factory=asyncio.Event)
@@ -125,6 +138,21 @@ class Inboxes(Part):
     """How long a wait holds where it says no `within`, before it says nothing
     came: shorter than a runtime holds a call to lup's tools (24 days), so the
     call answers rather than the runtime giving up on it."""
+
+    @classmethod
+    @override
+    def borrowed(cls, module: Module, declared: Declared) -> list[Path]:
+        """Return the directory of the second lup's ledger a conversion reads, lent it read-only (`Inbox.ledger`): the ledger's own, which holds its write-ahead log beside it."""
+        del declared
+        lent = cls.lent(module)
+        return [] if lent is None else [lent]
+
+    @staticmethod
+    def lent(module: Module) -> Path | None:
+        """Return the directory of the second lup's ledger `module` says a conversion reads, where it's the inbox and says one."""
+        if not isinstance(module, InboxModule) or module.ledger is None:
+            return None
+        return module.ledger.parent
 
     def changed(self) -> None:
         """Wake whatever waits on the database changing, and wait anew."""
@@ -155,21 +183,37 @@ class Inboxes(Part):
 
     @lup.service
     async def concern(self, given: Spoken[ConcernSaid], by: Codebase) -> str:
-        """Do what an agent says of a concern, and say what came of it."""
+        """Do what an agent says of a concern, and say what came of it: kept whole, or, refused, not at all.
+
+        Where `text` opens one, the rest of what they give is done to it too,
+        so `join` works in it from the start. A name that's another node's,
+        theirs among them, is refused saying whose, whether they open a concern
+        by it or say something of one (`Inbox.unheld`).
+        """
         inbox = self.inbox(by.repository)
         agent = inbox.agent(given.agent)
         said = given.said
-        with refusing():
+        with refusing(), inbox.database.writing():
             found = None if said.name is None else inbox.found_concern(said.name)
-            if found is None:
-                if said.text is None:
-                    message = f"no concern of {by.repository} is `{said.name}`: give `text` to open it"
+            if found is not None:
+                return inbox.acted(agent, found, said)
+            if said.text is None:
+                if said.name is None:
+                    message = (
+                        "give `text` to open a concern, or the `name` of one there"
+                    )
                     raise InboxError(message)
-                under = inbox.place(agent, said.under)
-                title = said.title or first_line(said.text)
-                concern = inbox.opened(agent, title, said.text, under, name=said.name)
-                return f"Opened @{concern.name or concern.number}, under {inbox.called(under)}."
-            return inbox.acted(agent, found, said)
+                name = inbox.unheld(said.name, agent)
+                message = (
+                    f"no concern of {by.repository} is `{name}`: give `text` to open it"
+                )
+                raise InboxError(message, about=[name])
+            under = inbox.place(agent, said.under)
+            title = said.title or first_line(said.text)
+            concern = inbox.opened(agent, title, said.text, under, name=said.name)
+            done = inbox.acting(agent, concern, said.model_copy(update={"text": None}))
+        opened = f"Opened {inbox.called(concern)}, under {inbox.called(under)}"
+        return f"{opened}: {'; '.join(done)}." if done else f"{opened}."
 
     @lup.service
     async def friction(
@@ -382,6 +426,23 @@ class Inboxes(Part):
         return Told(items=[inbox.told_item(each, agent) for each in inbox.taken(agent)])
 
     @lup.service
+    async def waking(self, given: Ending, by: Machine) -> Told:
+        """Return what a turn waking an agent carries, telling them nothing: each item for them not told yet, told once the turn is ordered (`woke`), so a turn that isn't leaves it for the next."""
+        del by
+        inbox = self.inbox(given.repository)
+        agent = inbox.agent(given.agent)
+        return Told(
+            items=[inbox.told_item(each, agent) for each in inbox.untold(agent)]
+        )
+
+    @lup.service
+    async def woke(self, given: Woke, by: Machine) -> None:
+        """Say a turn waking an agent was ordered: each item it carried is told them, once, never again."""
+        del by
+        inbox = self.inbox(given.repository)
+        inbox.carried(inbox.agent(given.agent), given.items)
+
+    @lup.service
     async def untold(self, given: Untelling, by: Machine) -> Untold:
         """List each agent of a repository who has something not yet told them that wakes them: whom a session wakes, or starts again."""
         del by
@@ -407,13 +468,25 @@ class Inboxes(Part):
         return f"Kept, @{item.number}."
 
     @lup.service
-    async def agent_named(self, given: Naming, by: Machine) -> None:
-        """Name an agent, as their session says its name, under the agent who spawned them where one did, in the room their session runs in where it's said."""
+    async def agent_named(self, given: Naming, by: Machine) -> AgentNamed:
+        """Name an agent, as their session says its name, under the agent who spawned them where one did, in the room their session runs in where it's said, and say the name they have.
+
+        Where another party or a concern holds the name, they're refused it,
+        or, where `free` says so, named its first variant none holds
+        (`name-2`), and the concern holding it is said, where one does.
+        """
         del by
         inbox = self.inbox(given.repository)
         spawner = None if given.spawner is None else inbox.agent(given.spawner)
         with refusing():
-            inbox.agent(given.agent, given.name, spawner, room=given.room)
+            record = inbox.agent(
+                given.agent, given.name, spawner, room=given.room, free=given.free
+            )
+            holder = None if record.name == given.name else inbox.node(given.name)
+        return AgentNamed(
+            name=record.name,
+            concern=holder.number if isinstance(holder, Concern) else None,
+        )
 
     @lup.service
     async def agent_ended(self, given: Finishing, by: Machine) -> None:
@@ -431,10 +504,20 @@ class Inboxes(Part):
 
     @lup.service
     async def agent_started(self, given: Ending, by: Machine) -> None:
-        """Say an agent started again: what they held is theirs again."""
+        """Say an agent started again: what they held is theirs again, and they read as interrupted no more."""
         del by
         inbox = self.inbox(given.repository)
         inbox.start(inbox.agent(given.agent))
+
+    @lup.service
+    async def sessions_gone(self, given: Gone, by: Machine) -> None:
+        """Say sessions stopped under their agents, as a room or a holder going away stops one: each of their agents with a turn under way, or holding on a wait, reads interrupted until the operator clears them or they start again (`Inbox.stopped_under`)."""
+        del by
+        inbox = self.inbox(given.repository)
+        with inbox.database.writing():
+            for agent in inbox.agents():
+                if agent.session in given.sessions:
+                    inbox.stopped_under(agent, self.holding)
 
     # What modules say, in their own kinds of item
 
@@ -480,7 +563,7 @@ class Inboxes(Part):
 
     @lup.service
     async def settle(self, given: Settling, by: Machine | Codebase) -> None:
-        """Say what came of an item of a module's own kind, for the operator's act: told to whoever wrote it, at their next call, and answering it, so it waits no more; laid out from then on as it says, where it says.
+        """Say what came of an item of a module's own kind, for the operator's act or for what came after it: told to whoever wrote it, at their next call, unless it says not to (`Settling.told`), answering it, so it waits no more, and clearing it, so the operator's Space d on it clears it unless what it runs refuses; laid out from then on as it says, where it says.
 
         Raise `RefusedError` where the item isn't one of a module's own kind,
         where it lays it out opening another module's view or offering another
@@ -499,7 +582,7 @@ class Inboxes(Part):
                 raise InboxError(message, about=[str(given.item)])
         owns(item.kind, given.laid)
         with refusing():
-            inbox.settled(item, given.text, given.laid)
+            inbox.settled(item, given.text, given.laid, told=given.told)
 
     # The operator's acts
 
@@ -614,7 +697,12 @@ class Inboxes(Part):
         # lup: defer(issue=13, why="the second lup's ledger is read for as long as it runs beside this lup, and the command goes with the second lup")
         inbox = self.inbox(converting.repository)
         with refusing():
-            ledger = conversion.read(converting.ledger, converting.named)
+            ledger = conversion.read(
+                converting.ledger,
+                Inboxes.lent(self.module),
+                self.data.path / LEDGER_COPY,
+                converting.named,
+            )
             return conversion.converted(inbox, ledger)
 
     @lup.command(verb="seen", says="seen")
@@ -756,6 +844,7 @@ class Speaking(Part, project=True, calls=[Inboxes]):
         of it: `text` adds your words, `body` rewrites what you understand of
         it, `join` works in it, `hold` takes it, `hand` passes it on, `move`
         puts items in it, `done` says it's done for the operator to clear.
+        Where `text` opens one, the rest is done to it too.
         """
         return await Inboxes.concern(Spoken(agent=by, said=said))
 
@@ -913,8 +1002,8 @@ def owns(kind: str, laid: Laid | None) -> None:
 
 @contextmanager
 def refusing() -> Generator[None]:
-    """Turn what the inbox can't do into a refusal of the call, said to whoever called it, rather than an error of lup's."""
+    """Turn what the inbox can't do into a refusal of the call, said to whoever called it, rather than an error of lup's, naming what it's about as the error named it."""
     try:
         yield
     except StoreError as refused:
-        raise RefusedError(str(refused)) from refused
+        raise RefusedError(str(refused), about=refused.about) from refused

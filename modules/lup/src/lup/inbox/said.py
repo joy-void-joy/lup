@@ -35,7 +35,7 @@ class ConcernSaid(Model):
     """What an agent says of a concern: one to open, or one there already."""
 
     name: str | None = None
-    """The concern: an existing one's name or number, or a name for one opened. Left out, what's opened is named after its title."""
+    """The concern: an existing one's name or number, or a name for one opened, which no party holds, yours among them. Left out, what's opened is named after its title."""
     text: str | None = None
     """Their words: with no `name`, or a `name` that isn't there, they open a concern; with one there, they go into it."""
     title: str = ""
@@ -206,7 +206,7 @@ class Addressing(Model):
 
 
 class Clearing(Model):
-    """What the operator clears: an item or a concern by its number, or a party's buffer by its name."""
+    """What the operator clears: an item or a concern by its number, or a party's buffer as the list of parties calls it."""
 
     repository: Repository
     what: str
@@ -305,6 +305,22 @@ class Naming(Model):
     room: str | None = None
     """The project's room their session runs in, by its name: the dev side's
     `dev`, or one on the project side."""
+    free: bool = False
+    """Whether, where another party or a concern holds `name`, they take the
+    first variant of it none holds (`name-2`), as a concern's title does,
+    rather than be refused it: a session started under a name a concern took
+    first starts all the same."""
+
+
+class AgentNamed(Model):
+    """An agent as the inbox named them: the name they have, and the concern holding the one asked for, where they took a variant of it since a concern held it."""
+
+    name: str | None = None
+    """Their name, as `@` cites it: the one asked for, or the first variant of
+    it free (`Naming.free`)."""
+    concern: int | None = None
+    """The number of the concern holding the name asked for, where they took a
+    variant of it since one does."""
 
 
 class Ending(Model):
@@ -331,6 +347,21 @@ class Ended(Model):
     repository: str
     agent: Agent
     text: str = ""
+
+
+class Woke(Model):
+    """A turn waking an agent of a repository, ordered: the items it carried, by their numbers, told them once it was."""
+
+    repository: str
+    agent: Agent
+    items: list[int]
+
+
+class Gone(Model):
+    """Sessions of a repository that stopped under their agents, as a room or a holder going away stops one, the machine's restart among it: by lup's id for each (`lup.Agent.session`)."""
+
+    repository: str
+    sessions: list[str]
 
 
 class Untelling(Model):
@@ -420,7 +451,7 @@ class Posted(Model):
 
 
 class Settling(Model):
-    """What came of an item of a module's own kind, said for the operator's act: told to whoever wrote it, and answering it, so it waits no more."""
+    """What came of an item of a module's own kind, said for the operator's act or for what came after it: told to whoever wrote it, unless it says not to, answering it, so it waits no more, and clearing it."""
 
     repository: str
     item: Cited
@@ -432,6 +463,10 @@ class Settling(Model):
     what can be done with it, as a branch put on trial is accepted next: its
     fold's summary, the view it opens and what it offers, of its own module
     alone; none to leave it laid out as it was."""
+    told: bool = True
+    """Whether whoever wrote it is told what came of it; not where it's
+    nothing for them, as a failure lup said in an agent's name, for the
+    operator alone, which told them would wake them for nothing."""
 
 
 # What stands, as data
@@ -491,7 +526,7 @@ class Parts(Model):
 
 
 class Inboxed(Model):
-    """A repository's inbox, as data: where each concern stands, what waits on the operator, what's new to them, what's been told, and the operator's comments."""
+    """A repository's inbox, as data: where each concern stands, what waits on the operator, what's new to them, which items are cleared and settled, what's been told, and the operator's comments."""
 
     repository: str
     concerns: list[Placed] = []
@@ -499,6 +534,12 @@ class Inboxed(Model):
     """The numbers of what waits on the operator."""
     new: list[int] = []
     """The numbers of what's new to the operator."""
+    cleared: list[int] = []
+    """The numbers of the items cleared: by the operator, or as they were
+    settled."""
+    settled: list[int] = []
+    """The numbers of the items of a module's own kind that what came of them
+    answered."""
     told: list[Telling] = []
     comments: list[Comments] = []
     parts: list[Parts] = []
@@ -574,7 +615,7 @@ class ToldItem(Model):
 
 
 class Told(Model):
-    """What's told to an agent: each item for them not told before this, by its number, who wrote it, and its words."""
+    """What's told to an agent, or what a turn waking them carries: each item for them not told before this, by its number, who wrote it, and its words."""
 
     items: list[ToldItem] = []
 
@@ -678,7 +719,7 @@ class PartiesOf(Model):
 
 
 class PartyOf(Model):
-    """A party whose buffer to show: a repository's, by its name, as `@` cites it."""
+    """A party whose buffer to show: a repository's, as the list of parties calls it: by its name, as `@` cites it, or an agent lup hasn't named yet as `agent <id>`."""
 
     repository: Repository
     name: str
@@ -691,7 +732,7 @@ class ConcernOf(Model):
 
 
 class Citing(Model):
-    """Something cited in a repository: an item or a concern by its number, a part of an item by its place in it, a party or a concern by its name."""
+    """Something cited in a repository: an item or a concern by its number, a part of an item by its place in it, a party or a concern by its name, or a party as the list of parties calls it."""
 
     cite: str
     """What's cited, as `@` cites it: `@12`, `@12.3`, `@dashboard-usable`,

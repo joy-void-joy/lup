@@ -9,7 +9,7 @@ import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { depthOf, foldKind, nodeAt, offsetOf, type Node } from "../document/tree";
 import { redrawn } from "./annotations";
 import { shells, type Shell } from "./shell";
-import { told } from "./ticking";
+import { told } from "./when";
 
 /** How many folds the stack pins at most, the innermost left out past them. */
 const ROWS = 6;
@@ -35,7 +35,7 @@ function row(shell: Shell, node: Node, now: number): HTMLElement {
     const drawn = document.createElement("div");
     drawn.className = `lup-stack-row lup-line lup-summary lup-kind-${kind}${standing === null ? "" : ` lup-stands-${standing}`}`;
     drawn.style.cssText = `--lup-depth: ${depthOf(node)};${colour === undefined ? "" : ` --lup-fold: var(--lup-${colour});`}`;
-    const spans = node.block?.block === "fold" ? node.block.summary : [{ text: node.head[0] ?? "", tone: "plain", ticking: null, gauge: null, refers: null }];
+    const spans = node.block?.block === "fold" ? node.block.summary : [{ text: node.head[0] ?? "", tone: "plain", when: null, apart: false, gauge: null, refers: null }];
     for (const span of spans) {
         const said = document.createElement("span");
         const tone = shell.kinds.colour(span.tone);

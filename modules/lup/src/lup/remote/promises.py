@@ -16,7 +16,18 @@ from pydantic import JsonValue
 
 import lup
 from lup import Agent, Machine, Model, Part
-from lup.core.testing import Accepted, RealGit, Refused, Repository, Scripted, Testing
+from lup.core.publishing import Publishing, Push
+from lup.core.testing import (
+    Accepted,
+    EventTold,
+    RealGit,
+    Refused,
+    Repository,
+    Scripted,
+    Served,
+    Step,
+    Testing,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -46,11 +57,11 @@ from lup.core.publishing.events import Publishing
 
 
 class Guard(Part, project=True):
-    '''Refuses what publishes the word `hush`.'''
+    '''Refuses what publishes the word `hush`, and fails on `boom`.'''
 
     @lup.on(Publishing)
     async def heard(self, publishing: Publishing) -> None:
-        '''Refuse a commit adding a line holding `hush`.'''
+        '''Refuse a commit adding a line holding `hush`, and fail on one holding `boom`.'''
         published = publishing.published
         commit = getattr(published, "commit", None)
         lines = [] if commit is None else [
@@ -59,6 +70,9 @@ class Guard(Part, project=True):
         if any("hush" in each for each in lines):
             message = "a line says `hush`"
             raise RefusedError(message)
+        if any("boom" in each for each in lines):
+            message = "the guard broke"
+            raise ValueError(message)
 
 
 class Guarding(lup.Module):
@@ -71,7 +85,7 @@ class Guarding(lup.Module):
 project = Project(modules=Modules.default().add(Guarding()))
 """
 """A declaration with a module hearing `Publishing`, refusing a commit adding a
-line that says `hush`."""
+line that says `hush`, and failing on one that says `boom`."""
 
 
 class Forge(Model):
@@ -106,9 +120,12 @@ def forged() -> Generator[Forge]:
 
 
 async def started_on(
-    by: Testing, forge: Forge, declaration: str | None = None
+    by: Testing,
+    forge: Forge,
+    declaration: str | None = None,
+    down: list[str] | None = None,
 ) -> Started:
-    """Start lup on lup's defaults, or `declaration`, its remote part holding the clone's git directory, git run for real and ssh stood in for."""
+    """Start lup on lup's defaults, or `declaration`, its remote part holding the clone's git directory, git run for real and ssh stood in for, the parts `down` names not running."""
     declared = (
         lup.Project(modules=lup.Modules.default())
         if declaration is None
@@ -118,6 +135,7 @@ async def started_on(
         declared,
         programs={"git": GIT, "ssh": Scripted()},
         git=forge.common(),
+        down=down,
     )
 
 
@@ -146,6 +164,21 @@ def errors(answered: Accepted) -> list[str | None]:
     ]
 
 
+class Hearing(Model):
+    """How the part hearing what a push publishes hears it: it isn't running, it fails, it refuses it, or it lets it through."""
+
+    how: Literal["down", "failing", "refusing", "through"]
+
+
+def pushed_to(told: EventTold) -> str | None:
+    """Return the ref a push told at `Publishing` updates; none for any other event."""
+    match told.event:
+        case Publishing(published=Push(ref=ref)):
+            return ref
+        case _:
+            return None
+
+
 class Destination(Model):
     """Where a room pushes a commit: a branch of its own, the integration branch, the release branch, or a tag."""
 
@@ -154,6 +187,43 @@ class Destination(Model):
 
 class RemotePromises(Part):
     """What the operator can count on of a room's push and fetch made with their credentials."""
+
+    @lup.invariant
+    def nothing_leaves_once_unheard_or_refused(self, step: Step) -> bool:
+        """A push (`pushed`) sends nothing to a ref once what it would publish there was told at `Publishing` and a part hearing it didn't hear it, or refused it: a part that isn't running, or fails as it hears it, keeps it from leaving as a refusal does."""
+        if not (isinstance(step.call, Served) and step.call.service == "pushed"):
+            return True
+        return not any(
+            each.endswith(f":{ref}")
+            for told in step.so_far.told
+            if not told.through() and (ref := pushed_to(told)) is not None
+            for run in step.so_far.ran_after(told, "git")
+            if "push" in run
+            for each in run
+        )
+
+    @lup.scenario
+    async def a_push_leaves_once_every_part_hearing_it_heard_it(
+        self, by: Testing
+    ) -> None:
+        """A push leaves once every part hearing what it publishes at `Publishing` heard it and none refused: one that isn't running, or fails as it hears it, keeps it from leaving as one refusing does, the room told why."""
+        how = by.any(Hearing).how
+        added = {"failing": "boom\n", "refusing": "hush\n"}.get(how, "fine\n")
+        with forged() as forge:
+            commit = GIT.committed(forge.work, {"b.md": added}, "b")
+            started = await started_on(
+                by, forge, GUARDED, ["guarding.Guard"] if how == "down" else None
+            )
+            pushed = await started.serve(
+                "pushed",
+                pushing({"source": commit, "destination": "refs/heads/feat"}),
+                by.any(Agent),
+            )
+            assert isinstance(pushed, Accepted)
+            [error] = errors(pushed)
+            left = how == "through"
+            assert (error is None) == left
+            assert (forge.at("refs/heads/feat") == commit) == left
 
     @lup.scenario
     async def a_room_pushes_its_own_branches_and_nothing_held(

@@ -5,6 +5,7 @@ Its reasons are in `README.md` here.
 
 from lup.inbox.records import Decision, Item, Laid, Question, Ruling
 from lup.inbox.said import (
+    AgentNamed,
     Answering,
     Asks,
     AskSaid,
@@ -19,6 +20,7 @@ from lup.inbox.said import (
     Everywhere,
     Finishing,
     FrictionSaid,
+    Gone,
     Inboxed,
     Naming,
     NoteSaid,
@@ -46,9 +48,11 @@ from lup.inbox.said import (
     WaitingNow,
     WaitSaid,
     WithdrawSaid,
+    Woke,
 )
 
 __all__ = [
+    "AgentNamed",
     "Answering",
     "AskSaid",
     "Asks",
@@ -64,6 +68,7 @@ __all__ = [
     "Everywhere",
     "Finishing",
     "FrictionSaid",
+    "Gone",
     "Inboxed",
     "Item",
     "Laid",
@@ -95,4 +100,5 @@ __all__ = [
     "Waiting",
     "WaitingNow",
     "WithdrawSaid",
+    "Woke",
 ]

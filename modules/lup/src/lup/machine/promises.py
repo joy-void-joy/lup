@@ -200,6 +200,12 @@ class Asked(Model):
         }
 
 
+class Firings(Model):
+    """How many times a part's own event is fired."""
+
+    times: int = Field(ge=1, le=3)
+
+
 class Hiding(Model):
     """What a container a promise starts hides, inside a directory it mounts: a file, a directory, a path that isn't there, and a link, each named among the paths it hides or not."""
 
@@ -421,21 +427,11 @@ class HostingPromises(Part):
         return all(each.resolve() == each for each in sources)
 
     @lup.invariant
-    def a_projects_declaration_is_read_without_the_machines_layer(
-        self, step: Step
-    ) -> bool:
-        """The machine's layer, which holds what's never lent to a container (`lup.private`'s values), is never mounted where the machine has a project's declaration read: the container planning it, or rendering a session's guidance."""
-        reading = [
-            each
-            for each in step.ran("podman", "run")
-            if any(
-                option.startswith(("--name=lup-plan-", "--name=lup-told-"))
-                for option in each
-            )
-        ]
+    def no_container_is_lent_the_machines_layer(self, step: Step) -> bool:
+        """The machine's layer, which holds what's never lent to a container (`lup.private`'s values), is mounted in no container lup starts: each runs a project's code, or reads its declaration, as a session's room, a room running the gate on a merge lup made with no session in it, the container planning a project, or the one rendering a session's guidance."""
         return not any(
             machine_layer(Path(field.removeprefix("destination=")))
-            for each in reading
+            for each in step.ran("podman", "run")
             for option in each
             if option.startswith("--mount=")
             for field in next(csv.reader([option.removeprefix("--mount=")]))
@@ -805,6 +801,37 @@ class HostingPromises(Part):
             "fired", {"directory": "/srv/nowhere", **told}, Machine()
         )
         assert isinstance(stray, Refused)
+
+    @lup.scenario
+    async def a_part_hearing_an_event_that_isnt_running_refuses_it(
+        self, by: Testing
+    ) -> None:
+        """A part's own event that a part of its project hearing it can't hear, as one waiting on a secret no container runs, is refused, naming that part, however often it's fired, and the operator is told once, in their project's inbox."""
+        fired = by.any(Firings).times
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        plan = plan_of(
+            Planned(module="notes", part="Notes"),
+            Planned(
+                module="guard", part="Guard", secrets=["key"], hears=["Publishing"]
+            ),
+        )
+        own = await placed(started, "harmon", plan, ["notes.Notes"])
+        told: JsonValue = {"directory": own, "event": "Publishing", "given": {}}
+        for _ in range(fired):
+            answered = await started.serve("fired", told, Machine())
+            assert isinstance(answered, Accepted), answered
+            heeded = lup.core.testing.Heeded.model_validate_json(answered.answer())
+            assert heeded.refused is not None
+            assert [each.part for each in heeded.unheard] == ["guard.Guard"]
+        standing = await started.serve(
+            "standing", Nothing(), Codebase(repository="harmon")
+        )
+        assert isinstance(standing, Accepted), standing
+        assert len(Inboxed.model_validate_json(standing.answer()).new) == 1
 
     @lup.scenario
     async def a_call_from_a_room_is_by_its_session(self, by: Testing) -> None:

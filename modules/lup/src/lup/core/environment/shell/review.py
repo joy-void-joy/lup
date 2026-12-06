@@ -113,5 +113,8 @@ def reviewed(draft: Draft, going: list[Going]) -> Blocks:
     count = f"{goes}" if goes == len(parts) else f"{goes} of {len(parts)}"
     return Blocks(
         blocks=[*places, *marked],
-        summary=[Span(text=f"draft · {count} to send", tone="strong")],
+        summary=[
+            Span(text="draft", tone="strong"),
+            Span(text=f"{count} to send", tone="strong", apart=True),
+        ],
     )

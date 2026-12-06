@@ -2,6 +2,7 @@
 
 from lup.core.store.records import Node
 from lup.core.types import Model
+from lup.inbox.records import Item
 
 
 class FileWrite(Model):
@@ -73,3 +74,9 @@ class Mark(Node):
     marked the file's removal."""
     text: str | None = None
     """Its text, where it's text; none where it's removed or binary."""
+
+
+class WritesUnkept(Item):
+    """What lup couldn't keep of a session's writes for the operator's review, and why: said in the session's agent's name, beside their work, as news, since there's nothing for the operator to answer, and never told to the agent, whose failure it isn't."""
+
+    kind: str = "review:unkept"

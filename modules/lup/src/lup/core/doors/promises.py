@@ -917,6 +917,64 @@ class Belfry(Module):
     parts: Parts = Parts.of(Bells)
 
 
+class Chimed(lup.Event):
+    """A chime a part's own code fires, which its project's parts hear, failing where it says so."""
+
+    answered: ClassVar[bool] = True
+    fired: ClassVar[bool] = True
+    failing: bool = False
+
+
+class Chiming(Model):
+    """A chime to fire, failing where it says so."""
+
+    failing: bool = False
+
+
+class Chimes(Model):
+    """What came of a chime: whether it's refused, and the parts that didn't hear it, by name."""
+
+    refused: bool
+    unheard: list[str]
+
+
+class Chimer(Part, project=True):
+    """A part firing a chime."""
+
+    @lup.tool
+    async def chime(self, chiming: Chiming) -> Chimes:
+        """Fire a chime, saying what came of it."""
+        heeded = await lup.heeded(Chimed(failing=chiming.failing))
+        return Chimes(
+            refused=heeded.refused is not None,
+            unheard=[each.part for each in heeded.unheard],
+        )
+
+
+class Listener(Part, project=True):
+    """A part hearing a chime, failing where it says so."""
+
+    @lup.on(Chimed)
+    async def heard(self, chimed: Chimed) -> None:
+        """Hear a chime, failing where it says so."""
+        if chimed.failing:
+            message = "the listener broke"
+            raise ValueError(message)
+
+
+class Belltower(Module):
+    """A chime, and a part hearing it."""
+
+    name = "belltower"
+    parts: Parts = Parts.of(Chimer, Listener)
+
+
+class ChimeHeard(Model):
+    """How the part hearing a chime hears it: it isn't running, it fails, or it hears it."""
+
+    how: Literal["down", "failing", "hearing"]
+
+
 class EventsPromises(Part):
     """What a module can count on of an event its methods run at."""
 
@@ -930,6 +988,23 @@ class EventsPromises(Part):
         heeded = await started.happened(Rang(refuse=refuse))
         assert heeded.told == (["first"] if refuse else ["first", "after"])
         assert heeded.refused == ("refused" if refuse else None)
+
+    @lup.scenario
+    async def an_event_a_part_fires_goes_through_once_every_part_hearing_it_heard_it(
+        self, by: Testing
+    ) -> None:
+        """An event a part's code fires goes through only where every part of its project hearing it heard it and none refused: one that isn't running, or fails as it hears it, refuses it, named among those that didn't hear it, since a check that didn't run lets nothing through."""
+        how = by.any(ChimeHeard).how
+        down = ["belltower.Listener"] if how == "down" else None
+        started = await by.started(declared(Belltower()), down=down)
+        chimed = await started.call(
+            "chime", Chiming(failing=how == "failing"), by.any(Agent)
+        )
+        assert isinstance(chimed, Accepted), chimed
+        heard = how == "hearing"
+        assert chimed.output == Chimes(
+            refused=not heard, unheard=[] if heard else ["belltower.Listener"]
+        )
 
 
 class Whom(Model):

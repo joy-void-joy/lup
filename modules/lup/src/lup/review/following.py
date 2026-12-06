@@ -1,5 +1,6 @@
 """`Following`: the review's views and the operator's marks, read from what the rooms' parts kept and from git's objects, each checked against its id, never from a worktree."""
 
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import ClassVar
 
@@ -18,7 +19,8 @@ from lup.core.shell.blocks import (
     Line,
     Offer,
     Span,
-    Ticking,
+    When,
+    counted,
 )
 from lup.core.store import door as store
 from lup.core.types import Model, MutableModel
@@ -157,11 +159,15 @@ class Following(Part):
                         id=f"call:{version.call}",
                         spans=[
                             Span(text=version.tool or "a call", tone="strong"),
-                            Span(text=f"  {len(version.changed)} files  "),
                             Span(
-                                text="",
-                                tone="muted",
-                                ticking=Ticking(since=version.at, after=" ago"),
+                                text=counted(len(version.changed), "file"),
+                                apart=True,
+                            ),
+                            Span.at(
+                                When(at=version.at, after=" ago"),
+                                datetime.now(UTC),
+                                "muted",
+                                apart=True,
                             ),
                         ],
                     ),
