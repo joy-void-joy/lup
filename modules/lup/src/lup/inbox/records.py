@@ -296,7 +296,8 @@ class Outcome(Item):
     relaid: Laid | None = None
     """How the item it answers is laid out from then on, as the module says
     what came of it changes that: what the item offers follows what can be
-    done with it; none to leave it as it was (`Inbox.laid`)."""
+    done with it; none to lay it out as its kind does, offering nothing
+    (`Inbox.laid`)."""
 
 
 class Comment(Item):

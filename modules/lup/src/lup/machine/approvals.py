@@ -11,6 +11,14 @@ object's own bytes, the files of a part holding something and the
 dependencies called out, as a review highlights what's held; the whole diff
 comes from both commits written out, so what's shown is what would run
 (`README.md` here, *Approvals*).
+
+What runs is the last approval kept, whichever approved it: a landing's
+records what the trial composes, which is the integration branch's tip again
+where every branch is taken off trial, so the commit approved last is the last
+recorded, never the newest. The operator's approval never rolls what runs
+back: approving again a commit approved before, where a later commit was
+approved after it, is refused (`replacing`), however it's reached, an item
+answered before or the command typed.
 """
 
 from pathlib import PurePosixPath
@@ -22,6 +30,7 @@ from pydantic import TypeAdapter
 import lup
 from lup.core.command_line.filled import Repository
 from lup.core.doors.done import Done
+from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.parts import Data, Part
 from lup.core.running.plan import Name, Plan
@@ -117,6 +126,27 @@ def holding_of(changes: list[Change], plan: Plan | None) -> list[Change]:
     ]
 
 
+def replacing(kept: list[Approval], commit: Commit) -> Commit | None:
+    """Return the later commit approved since `commit` was last, one first approved after it was, which approving `commit` again would roll back; none where none was, as for a commit never approved, or for one approved again since every later one.
+
+    >>> a, b = "a" * 40, "b" * 40
+    >>> kept = [Approval(commit=a, how="asked"), Approval(commit=b, how="asked")]
+    >>> replacing(kept, a) == b, replacing(kept, b)
+    (True, None)
+    >>> replacing([*kept, Approval(commit=a, how="landing")], b)
+    """
+    firsts = list(dict.fromkeys(each.commit for each in kept))
+    if commit not in firsts:
+        return None
+    last = max(at for at, each in enumerate(kept) if each.commit == commit)
+    later = [
+        each.commit
+        for each in kept[last + 1 :]
+        if firsts.index(each.commit) > firsts.index(commit)
+    ]
+    return later[-1] if later else None
+
+
 class Approvals(Part, machine=True, shared=True, calls=[Trees]):
     """The machine's part keeping which commit of each project the operator approved to run, and what to ask them before another does."""
 
@@ -136,6 +166,24 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
         kept = [*self.kept(approving.repository), approval]
         file.write_bytes(APPROVALS.dump_json(kept))
 
+    def rolling_back(self, approving: Approving) -> None:
+        """Refuse approving `approving`'s commit again where a later commit was approved after it (`replacing`), which approving it would roll back.
+
+        Raise `RefusedError` saying so, and what to do to run its code again.
+        """
+        kept = self.kept(approving.repository)
+        later = replacing(kept, approving.commit)
+        if later is None:
+            return
+        message = (
+            f"{approving.commit:.12} of {approving.repository} was approved before "
+            f"{later:.12}, a later commit approved after it: approving it again "
+            f"would roll {approving.repository} back, so {kept[-1].commit:.12} "
+            "runs on. To run its code again, revert what came after it on the "
+            "running branch, and approve that commit"
+        )
+        raise RefusedError(message, about=[approving.commit])
+
     @lup.service
     async def landed(self, approving: Approving, by: Machine) -> None:
         """Approve the commit a landing lands, as the operator's yes to its review says: the machine's code that lands it records it here."""
@@ -144,23 +192,31 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
 
     @lup.service
     async def granted(self, approving: Approving, by: Machine) -> None:
-        """Approve a commit as the operator did, answering its question where it waited on them (`Reviews.yes`): the machine's code offering it records it here."""
+        """Approve a commit as the operator did, answering its question where it waited on them (`Reviews.yes`): the machine's code offering it records it here.
+
+        Raise `RefusedError` where a later commit was approved after it, which
+        approving it again would roll back.
+        """
         del by
+        self.rolling_back(approving)
         self.kept_with(approving, Approval(commit=approving.commit, how="asked"))
 
     @lup.command
     async def approve(self, approving: Approving, by: Operator) -> CommitApproved:
         """Approve a commit of a project to run.
 
-        As you answer the question asked before it runs.
+        As you answer the question asked before it runs. Refused where a
+        later commit was approved after it: approving it again would roll back
+        what runs.
         """
         del by
+        self.rolling_back(approving)
         self.kept_with(approving, Approval(commit=approving.commit, how="asked"))
         return CommitApproved(commit=approving.commit, repository=approving.repository)
 
     @lup.service
     async def approval(self, asking: Asking, by: Machine) -> Approved:
-        """Return the commit of a project the operator approved last, which is what of it runs; none before their first approval."""
+        """Return the commit of a project the operator approved last, the last of its approvals kept, which is what of it runs; none before their first approval."""
         del by
         kept = self.kept(asking.project)
         return Approved(commit=kept[-1].commit if kept else None)

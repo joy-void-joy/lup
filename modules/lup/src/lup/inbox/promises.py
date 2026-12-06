@@ -1768,7 +1768,7 @@ class InboxPromises(Part):
     async def a_modules_own_item_waits_until_the_module_settles_it(
         self, by: Testing
     ) -> None:
-        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, in a fold of its own module's kind under the inbox's view, until the module settles it, which clears it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
+        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, in a fold of its own module's kind under the inbox's view, until the module settles it, which clears it and, where what came of it lays it out no other way, leaves it offering nothing of its kind's, so `lup done` on it clears it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
         started = await by.started(reviewing())
         agent = by.any(Agent)
         kind = by.any(Declaring).kind
@@ -1813,6 +1813,11 @@ class InboxPromises(Part):
         assert after.new == [each for each in new if each != number]
         assert itself or any(
             each.text == "accepted" for each in (await told(started, agent)).items
+        )
+        done = await started.typed(["done", f"@{number}"], Operator())
+        assert done.call is not None
+        assert Ran.model_validate(done.call.model_dump()) == Ran(
+            module="inbox", command="clear"
         )
         question = Posting.of(Question, by=agent, repository="harness", text="may I?")
         refused = await started.serve("post", question, Machine())

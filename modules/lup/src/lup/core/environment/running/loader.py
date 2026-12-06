@@ -576,7 +576,7 @@ class Loader(Model):
         return registration.opening.common
 
     async def answered(self, running: Running, repository: Repository) -> Decided:
-        """Return what runs of `repository`, the home repository: the commit approved last, or its tip where the operator, asked here, approves it; and, where its tip waits on them, as they asked to review it in the dashboard or weren't here to be asked, the approval to ask in its inbox once the machine's up.
+        """Return what runs of `repository`, the home repository: the commit approved last, or its tip where the operator, asked here, approves it and the approval is kept, the commit approved last where it's refused, saying why; and, where its tip waits on them, as they asked to review it in the dashboard or weren't here to be asked, the approval to ask in its inbox once the machine's up.
 
         Raise `LoaderError` where its approval can't be read, or what to ask
         can't be.
@@ -608,12 +608,15 @@ class Loader(Model):
         self.saying.finished()
         match await answer(Question.model_validate(question.output), Questioning()):
             case "yes":
-                await running.run(
+                approved = await running.run(
                     "machine",
                     "approve",
                     {"repository": repository.name, "commit": repository.tip},
                     Operator(),
                 )
+                if not isinstance(approved, Accepted):
+                    self.saying.step(approved.rejection.reason)
+                    return Decided(commit=commit)
                 return Decided(commit=repository.tip)
             case "keep":
                 return Decided(commit=commit)

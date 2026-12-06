@@ -1421,25 +1421,62 @@ class Approved(Model):
     answering the question asked."""
 
 
+class Settles(Model):
+    """How a promise settles an approval's item: approving it, keeping what runs, or asking again of a later commit."""
+
+    how: Literal["yes", "keep_running", "later"]
+
+
+class Ran(Model):
+    """A command the command line ran, by its module and its name."""
+
+    module: str
+    command: str
+
+
+class Runs(Model):
+    """The commit of a project approved last, as a promise reads it: what of it runs; none before its first approval."""
+
+    commit: str | None = None
+
+
+def numbered(at: int) -> Listed:
+    """Return a file numbered `at`, which a promise puts at a commit's root, so each commit it writes is another."""
+    content = str(at).encode()
+    return Listed(mode="100644", name="order", object=Stored.of("blob", content))
+
+
+async def approved_last(started: Started) -> str | None:
+    """Return the commit of harmon approved last, which is what of it runs; none before its first approval."""
+    approval = await started.serve("approval", {"project": "harmon"}, Machine())
+    assert isinstance(approval, Accepted), approval
+    return Runs.model_validate_json(approval.answer()).commit
+
+
 class ApprovalsPromises(Part):
     """What the operator can count on of what runs: nothing they haven't approved, and what they're asked before it does."""
 
     @lup.scenario
     async def what_runs_is_what_was_approved_last(self, by: Testing) -> None:
-        """A project runs the commit approved last, by a landing's review or by the operator answering the question asked, and nothing before its first approval."""
+        """A project runs the commit approved last, by a landing's review or by the operator answering the question asked, where their approval isn't refused, and nothing before its first approval."""
         approvals = by.any(list[Approved])
         started = await by.started(
             lup.core.testing.Repository(declaration=HOME), machine=True
         )
+        kept: list[str] = []
         for each in approvals:
             asked = {"repository": "harmon", "commit": each.commit}
             if each.landing:
-                await started.serve("landed", asked, Machine())
+                recorded = await started.serve("landed", asked, Machine())
             else:
-                await started.run("machine", "approve", asked, lup.Operator())
+                recorded = await started.run(
+                    "machine", "approve", asked, lup.Operator()
+                )
+            if isinstance(recorded, Accepted):
+                kept = [*kept, each.commit]
         approval = await started.serve("approval", {"project": "harmon"}, Machine())
         assert isinstance(approval, Accepted)
-        last = approvals[-1].commit if approvals else None
+        last = kept[-1] if kept else None
         assert json.loads(approval.answer())["commit"] == last
 
     @lup.scenario
@@ -1558,6 +1595,103 @@ class ApprovalsPromises(Part):
         runs = after.commit if approving else before.commit
         assert json.loads(approval.answer())["commit"] == runs
         assert item not in await waiting()
+
+    @lup.scenario
+    async def an_approval_answered_offers_nothing_more(self, by: Testing) -> None:
+        """An approval's item answered, approved or kept, or asked again of a later commit, offers neither approving it nor keeping what runs: Space d on it, as `lup done`, clears it and approves nothing, and either, reached on it another way, is refused, what runs as it was."""
+        how = by.any(Settles).how
+        before, after, latest = (
+            Committed.of(by.any(Files), [numbered(at)]) for at in range(3)
+        )
+        store = Store(
+            objects=[
+                *before.store.objects,
+                *after.store.objects,
+                *latest.store.objects,
+            ]
+        )
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"git": store},
+            machine=True,
+        )
+        operator = lup.Operator()
+        approve = {"repository": "harmon", "commit": before.commit}
+        await started.run("machine", "approve", approve, operator)
+        questioned = {
+            "project": "harmon",
+            "common": "/srv/harmon.git",
+            "tip": after.commit,
+        }
+        asked = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(asked, Accepted), asked
+        item: int = json.loads(asked.answer())["item"]
+        waits = {**questioned, "before": before.commit, "item": item}
+        match how:
+            case "later":
+                again = {**questioned, "tip": latest.commit}
+                settled = await started.run("machine", "ask", again, operator)
+            case "yes" | "keep_running":
+                settled = await started.run("machine", how, waits, operator)
+        assert isinstance(settled, Accepted), settled
+        runs = await approved_last(started)
+        cited = {"cite": f"@{item}", "repository": "harmon"}
+        shown = await started.view("inbox", "cited", cited, operator)
+        assert isinstance(shown, Accepted), shown
+        assert isinstance(shown.output, lup.Blocks)
+        offers = [(each.module, each.command) for each in shown.output.blocks[0].offers]
+        assert ("machine", "yes") not in offers
+        assert ("machine", "keep_running") not in offers
+        done = await started.typed(["done", f"@{item}", "-r", "harmon"], operator)
+        assert done.status == 0, done.error
+        assert done.call is not None
+        ran = Ran.model_validate(done.call.model_dump())
+        assert ran == Ran(module="inbox", command="clear")
+        for each in ["yes", "keep_running"]:
+            stale = await started.run("machine", each, waits, operator)
+            assert isinstance(stale, Refused), stale
+        assert await approved_last(started) == runs
+
+    @lup.scenario
+    async def approving_what_a_later_approval_replaced_is_refused(
+        self, by: Testing
+    ) -> None:
+        """Approving again a commit approved before a later one is refused, typed or answering an item asking about it, and what runs stays the commit approved last; where a trial approves the earlier one again after the later one, approving the later one again isn't refused, and runs it."""
+        first, second = (Committed.of(by.any(Files), [numbered(at)]) for at in range(2))
+        store = Store(objects=[*first.store.objects, *second.store.objects])
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"git": store},
+            machine=True,
+        )
+        operator = lup.Operator()
+        older = {"repository": "harmon", "commit": first.commit}
+        later = {"repository": "harmon", "commit": second.commit}
+        await started.run("machine", "approve", older, operator)
+        if by.any(bool):
+            await started.serve("landed", later, Machine())
+        else:
+            await started.run("machine", "approve", later, operator)
+        typed = await started.run("machine", "approve", older, operator)
+        assert isinstance(typed, Refused), typed
+        assert first.commit in typed.rejection.about
+        assert await approved_last(started) == second.commit
+        questioned = {
+            "project": "harmon",
+            "common": "/srv/harmon.git",
+            "tip": first.commit,
+        }
+        asked = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(asked, Accepted), asked
+        item: int = json.loads(asked.answer())["item"]
+        waits = {**questioned, "before": second.commit, "item": item}
+        answered = await started.run("machine", "yes", waits, operator)
+        assert isinstance(answered, Refused), answered
+        assert await approved_last(started) == second.commit
+        await started.serve("landed", older, Machine())
+        back = await started.run("machine", "approve", later, operator)
+        assert isinstance(back, Accepted), back
+        assert await approved_last(started) == second.commit
 
     @lup.scenario
     async def the_whole_diff_is_of_what_would_run(self, by: Testing) -> None:

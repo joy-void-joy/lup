@@ -459,10 +459,11 @@ class Settling(Model):
     text: str
     """What came of it, in words: `on trial at 4f2a1c0`, or the operator's own."""
     laid: Laid | None = None
-    """How the item is laid out from then on, where what came of it changes
-    what can be done with it, as a branch put on trial is accepted next: its
+    """How the item is laid out from then on, where what came of it leaves
+    something to do with it, as a branch put on trial is accepted next: its
     fold's summary, the view it opens and what it offers, of its own module
-    alone; none to leave it laid out as it was."""
+    alone; none to lay it out as its kind does, offering nothing, since
+    nothing's left to do on it (`Inbox.laid`)."""
     told: bool = True
     """Whether whoever wrote it is told what came of it; not where it's
     nothing for them, as a failure lup said in an agent's name, for the
