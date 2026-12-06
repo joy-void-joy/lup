@@ -1600,3 +1600,38 @@ class LandingPromises(Part):
         assert runs == ["own", None]
         [cite] = cited(asking)
         assert int(cite.removeprefix("@")) in waits
+
+    @lup.scenario
+    async def approving_a_new_tip_of_the_integration_branch_keeps_whats_on_trial_running(
+        self, by: Testing
+    ) -> None:
+        """Approving a new tip of the integration branch through the machine's question, its item's done as the terminal's yes, runs that tip with every branch on trial merged in, approved the same way, and what's on trial waits on nothing more."""
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "feature", Agent.of("landing")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            tip = at.committed("dev", "own.txt", "own\n")
+            asked = await started.run(
+                "machine",
+                "ask",
+                Questioned(common=at.project / ".git", tip=tip),
+                Operator(),
+            )
+            assert isinstance(asked, Accepted), asked
+            assert isinstance(asked.output, Model)
+            item = Asked.model_validate(asked.output.model_dump()).item
+            answered = await done(started, item)
+            runs = await approved(started)
+            running = held(at, runs, ["own.txt", "feature.txt"])
+            after = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+        assert answered == Called(module="machine", command="yes")
+        assert runs != tip
+        assert running == ["own", "feature"]
+        assert cited(after) == []

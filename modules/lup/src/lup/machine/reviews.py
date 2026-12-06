@@ -50,6 +50,7 @@ from lup.machine.approvals import (
     Approving,
     Asking,
     CommitApproved,
+    CommitDecided,
     Question,
     Questioning,
     compared,
@@ -419,9 +420,10 @@ class Reviews(
     ) -> ApprovedRunning | ApprovedForTheMachine | CommitApproved:
         """Approve a commit waiting on you, and run it.
 
-        Its project runs it from now, where it's open; the home repository's,
-        the machine's own parts too, from `lup restart`. The item asking is
-        answered. Refused where it asks nothing more, or where approving it
+        Its project runs it from now, where it's open, with what's on trial
+        merged in (`lup.landing`, told as `Approvals` records it); the home
+        repository's, the machine's own parts too, from `lup restart`. The
+        item asking is answered. Refused where it asks nothing more, or where approving it
         would roll back what runs: what runs holds it, or a later commit was
         approved after it.
         """
@@ -445,12 +447,17 @@ class Reviews(
     async def keep_running(self, waiting: Waiting, by: Operator) -> CommitKept:
         """Keep what runs of a project, not the commit waiting on you.
 
-        The item asking is answered; the question comes again as the
-        project's running branch moves. Refused where it asks nothing more.
+        The item asking is answered, and the machine's parts hearing it are
+        told (`CommitDecided`), as what's on trial waiting on it is; the
+        question comes again as the project's running branch moves. Refused
+        where it asks nothing more.
         """
         del by
         self.still_asked(waiting)
         await self.answered(waiting, f"kept what runs, not {waiting.tip:.12}")
+        await lup.heeded(
+            CommitDecided(project=waiting.project, commit=waiting.tip, approved=False)
+        )
         return CommitKept(commit=waiting.tip, repository=waiting.project)
 
     def home(self) -> Path | None:

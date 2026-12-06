@@ -57,7 +57,13 @@ from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
 from lup.inbox.said import Citing, FrictionSaid, Posting, Settling, Spoken
 from lup.landing.merging import Composed, Unmerged, apart
-from lup.machine.approvals import Approvals, Approved, Approving, Asking
+from lup.machine.approvals import (
+    Approvals,
+    Approved,
+    Approving,
+    Asking,
+    CommitDecided,
+)
 from lup.machine.projects import Locating, Opening, Projects
 from lup.machine.reviews import Questioned, Reviews
 from lup.machine.rooms.part import Rooms, Unattended, mounted
@@ -260,9 +266,9 @@ class Trial(Model):
     this part last pushed where `base` doesn't hold it, and each branch on
     trial picked merged in; none before the first yes. `ran` approves it, as
     it's made of what the operator approved and reviewed alone. What runs is
-    the commit they approved last (`Approvals.approval`), which is this but
-    where they approved a commit themselves since, through the machine's
-    question."""
+    the commit they approved last (`Approvals.approval`), which is this: a
+    commit they approve themselves, through the machine's question, is built
+    on as this part hears it (`Landings.decided`), with what's on trial."""
     out: list[Unmerged] = []
     """Each branch on trial and picked that `live` leaves out, as it doesn't
     merge with what's before it."""
@@ -876,6 +882,29 @@ class Landings(
                 f"asked to merge {wanting.branch}, @{posted.number}: you're told "
                 f"once it's on {trial.integration}"
             )
+
+    @lup.on(CommitDecided)
+    async def decided(self, decided: CommitDecided) -> None:
+        """Hear the operator approve a commit of a project to run: what's on trial runs on it, composed as `composed` does and approved the same way, the project opened by whoever approved it.
+
+        What's approved is read from `Approvals`, never from the event, which
+        says only when to look. A project with nothing on trial composes
+        nothing, the commit approved running as it stands; one whose trial
+        can't be composed, git failing say, runs it alone until its trial
+        next changes, which composes it again.
+        """
+        project = decided.project
+        if not decided.approved:
+            return
+        async with self.lock(project):
+            trial = self.kept(project)
+            if not any(each.on_trial() for each in trial.landings):
+                return
+            try:
+                opening = await Projects.registered(Asking(project=project))
+                await self.composed(project, trial, opening)
+            except RefusedError:
+                return
 
     @lup.command(verb="done", says="put it on trial")
     async def yes(self, reviewing: Reviewing, by: Operator) -> OnTrial:
@@ -1768,10 +1797,9 @@ class Landings(
         (`Landing.panes`).
 
         What runs and what waits are the machine's word, read as it's shown,
-        never this part's record: the integration branch moves by a push of
-        your own too, and you approve its tip through the machine's question
-        (`lup.machine.reviews`), neither of which this part hears, so what it
-        last computed (`Trial.live`) may be older than what you approved.
+        never this part's record: you approve a tip of the integration branch
+        through the machine's question too (`lup.machine.reviews`), which
+        this part composes what's on trial on as it hears it (`decided`).
         """
         del by
         self.lock(of.repository)

@@ -37,6 +37,7 @@ import lup
 from lup.core.command_line.filled import Common, Repository
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
+from lup.core.doors.events import Event
 from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.parts import Data, Part
 from lup.core.running.plan import Name, Plan
@@ -59,6 +60,21 @@ class CommitApproved(Done):
     line: ClassVar[str] = "approved {commit:.12} of {repository} to run"
     commit: Commit
     repository: str
+
+
+class CommitDecided(Event):
+    """The operator's answer on running a commit of a project: approved to run, or what runs kept rather than it.
+
+    Told to the machine's own parts hearing it as the operator answers, so one
+    composing what runs on what they approve composes it on this, as what's
+    on trial does (`lup.landing`). A part hearing it reads what's approved
+    from `Approvals` itself, never from this, which says only when to look.
+    """
+
+    fired: ClassVar[bool] = True
+    project: Name
+    commit: Commit
+    approved: bool
 
 
 class Approval(Model):
@@ -238,8 +254,7 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
         approved after it, which approving it would roll back.
         """
         del by
-        await self.rolling_back(approving)
-        self.kept_with(approving, Approval(commit=approving.commit, how="asked"))
+        await self.approved_by_them(approving)
 
     @lup.command
     async def approve(self, approving: Approving, by: Operator) -> CommitApproved:
@@ -251,9 +266,23 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
         on the running branch, and approve that.
         """
         del by
+        await self.approved_by_them(approving)
+        return CommitApproved(commit=approving.commit, repository=approving.repository)
+
+    async def approved_by_them(self, approving: Approving) -> None:
+        """Keep the operator's own approval of `approving`'s commit, where it doesn't roll what runs back (`rolling_back`), and tell the machine's parts hearing it (`CommitDecided`), as what's on trial composes on it.
+
+        What they make of it is theirs: the approval stands whatever they
+        answer, and one that can't be told, as where the loader approves
+        before the machine's up, reads it from here as it next composes.
+        """
         await self.rolling_back(approving)
         self.kept_with(approving, Approval(commit=approving.commit, how="asked"))
-        return CommitApproved(commit=approving.commit, repository=approving.repository)
+        await lup.heeded(
+            CommitDecided(
+                project=approving.repository, commit=approving.commit, approved=True
+            )
+        )
 
     @lup.service
     async def approval(self, asking: Asking, by: Machine) -> Approved:
