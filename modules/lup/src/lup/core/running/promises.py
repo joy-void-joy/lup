@@ -5,6 +5,7 @@ plan as lup reads a declaration's, and a message crossing to its parts as a
 container's socket would get it (`README.md` here, *Promises*).
 """
 
+import asyncio
 import json
 from typing import ClassVar, Literal
 
@@ -44,6 +45,16 @@ class Noted(Model):
     text: str
 
 
+class Nothing(Model):
+    """Nothing: what reading what's held takes."""
+
+
+class Held(Model):
+    """The notes calls hold, while each is held."""
+
+    notes: list[str] = []
+
+
 class Vault(Part):
     """The courier's part holding a secret: it runs apart, from approved code."""
 
@@ -59,10 +70,33 @@ class Vault(Part):
 class Ledger(Part, project=True, calls=[Vault]):
     """The courier's part holding nothing: it runs in the project's own container."""
 
+    holding: list[str] = []
+    """The note each call holding one holds, while it's held."""
+
     @lup.tool
     async def jot(self, note: Note) -> Noted:
         """Note something."""
         return Noted(text=note.text)
+
+    @lup.tool
+    async def hold(self, note: Note) -> Noted:
+        """Hold a note until the call's cut.
+
+        As a wait on the operator holds its agent's call.
+        """
+        self.holding = [*self.holding, note.text]
+        try:
+            await asyncio.Event().wait()
+        finally:
+            at = self.holding.index(note.text)
+            self.holding = [*self.holding[:at], *self.holding[at + 1 :]]
+        return Noted(text=note.text)
+
+    @lup.tool(reads=True)
+    async def held(self, nothing: Nothing) -> Held:
+        """Say which notes calls hold."""
+        del nothing
+        return Held(notes=self.holding)
 
     @lup.tool
     async def forwarded(self, note: Note) -> Noted:
@@ -312,6 +346,38 @@ class RunningPromises(Part):
             if hearing
             else []
         )
+
+    @lup.scenario
+    async def a_held_call_ends_as_its_caller_hangs_up(self, by: Testing) -> None:
+        """A call held however long, as a wait on the operator is, ends as soon as its caller hangs up, as a session stopping under it does: what it held is let go then, rather than when it would have answered, and nothing's written to a caller gone."""
+        note = by.any(Note)
+        agent = by.any(Agent)
+        started = await by.started(couriered(), secrets={"key": by.any(str)})
+        sent = {
+            "format": 1,
+            "kind": "tool",
+            "tool": "hold",
+            "given": note.model_dump(mode="json"),
+            "by": agent.model_dump(mode="json"),
+        }
+        hung_up = asyncio.Event()
+        call = asyncio.ensure_future(
+            started.crossed(json.dumps(sent).encode(), hung_up)
+        )
+
+        async def held() -> list[str]:
+            read = await started.call("held", Nothing(), agent)
+            assert isinstance(read, Accepted), read
+            assert isinstance(read.output, Held)
+            return read.output.notes
+
+        while note.text not in await held() and not call.done():
+            await asyncio.wait([call], timeout=60)
+        assert not call.done()
+        hung_up.set()
+        written = await call
+        assert not written
+        assert note.text not in await held()
 
     @lup.scenario
     async def nothing_crossing_makes_a_container_fail(self, by: Testing) -> None:

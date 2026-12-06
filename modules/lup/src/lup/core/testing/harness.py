@@ -8,6 +8,7 @@ nor the environment, and another harness, driving real agents, could check the
 same promises (`README.md` here, *The harness*).
 """
 
+import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from pathlib import Path
@@ -304,8 +305,8 @@ class Crossing(ABC):
     """A started lup's parts, as a message crossing to their container reaches them: what the program on the operator's machine sends."""
 
     @abstractmethod
-    async def crossed(self, text: bytes) -> bytes:
-        """Answer one message that crossed to the container running the parts, as it would: its call through a door answered, or why it's refused, after what's said as it's answered where it asks to be heard, a line each, as the connection carries them."""
+    async def crossed(self, text: bytes, hung_up: asyncio.Event | None = None) -> bytes:
+        """Answer one message that crossed to the container running the parts, as it would: its call through a door answered, or why it's refused, after what's said as it's answered where it asks to be heard, a line each, as the connection carries them; where `hung_up` is given, its caller hangs up once it's set, and nothing's written after."""
 
 
 class Happening(ABC):
@@ -401,9 +402,14 @@ class Started(Model, arbitrary_types_allowed=True):
     happening: Happening
     """Its methods run at an event, as lup runs them where they run."""
 
-    async def crossed(self, text: bytes) -> bytes:
-        """Answer one message as the container running its parts would: a call through a door, carrying the version of its shape (`lup.core.running.wire`); what it writes on the connection, what's said as it's answered where the call asks to be heard, a line each, then the reply."""
-        return await self.crossing.crossed(text)
+    async def crossed(self, text: bytes, hung_up: asyncio.Event | None = None) -> bytes:
+        """Answer one message as the container running its parts would: a call through a door, carrying the version of its shape (`lup.core.running.wire`); what it writes on the connection, what's said as it's answered where the call asks to be heard, a line each, then the reply.
+
+        Where `hung_up` is given, the caller hangs up once it's set, as a
+        session stopping under a call it holds does: what answers it is cut
+        then, and no reply is written.
+        """
+        return await self.crossing.crossed(text, hung_up)
 
     def ran(self, program: str) -> list[list[str]]:
         """Return the arguments of each run of the program named `program` its parts asked for, in order, as the harness's stand-in heard them."""
