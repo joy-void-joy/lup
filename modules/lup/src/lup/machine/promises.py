@@ -421,21 +421,11 @@ class HostingPromises(Part):
         return all(each.resolve() == each for each in sources)
 
     @lup.invariant
-    def a_projects_declaration_is_read_without_the_machines_layer(
-        self, step: Step
-    ) -> bool:
-        """The machine's layer, which holds what's never lent to a container (`lup.private`'s values), is never mounted where the machine has a project's declaration read: the container planning it, or rendering a session's guidance."""
-        reading = [
-            each
-            for each in step.ran("podman", "run")
-            if any(
-                option.startswith(("--name=lup-plan-", "--name=lup-told-"))
-                for option in each
-            )
-        ]
+    def no_container_is_lent_the_machines_layer(self, step: Step) -> bool:
+        """The machine's layer, which holds what's never lent to a container (`lup.private`'s values), is mounted in no container lup starts: each runs a project's code, or reads its declaration, as a session's room, a room running the gate on a merge lup made with no session in it, the container planning a project, or the one rendering a session's guidance."""
         return not any(
             machine_layer(Path(field.removeprefix("destination=")))
-            for each in reading
+            for each in step.ran("podman", "run")
             for option in each
             if option.startswith("--mount=")
             for field in next(csv.reader([option.removeprefix("--mount=")]))

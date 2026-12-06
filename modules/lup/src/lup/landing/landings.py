@@ -42,10 +42,9 @@ from lup.core.shell.blocks import (
     When,
 )
 from lup.core.types import Model
-from lup.gate.checking import Run, digested, keyed, last, layers, passed
+from lup.gate.checking import Run, keyed, last, passed
 from lup.gate.findings import Finding
 from lup.gate.layout import GateLayout
-from lup.gate.settings import GateSettings
 from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
 from lup.inbox.said import FrictionSaid, Posting, Settling, Spoken
@@ -151,7 +150,7 @@ class Gated(Model):
 
 
 class Verdicts(Model):
-    """How the gate went on each merge of a project's lup ran it on itself, by what a pass is keyed on: its files and the declaration's layers outside them."""
+    """How the gate went on each merge of a project's lup ran it on itself, by what a pass is keyed on: its files and the repository's own layer of the declaration (`keyed`)."""
 
     passed: dict[str, bool] = {}
 
@@ -641,10 +640,8 @@ class Landings(
             }
         )
         tree = await git.tree(tip)
-        run = passed(
-            GateLayout(common=opening.common),
-            keyed(tree, opening.repository, opening.declaration),
-        )
+        layered = await Projects.layered(Asking(project=project))
+        run = passed(GateLayout(common=opening.common), keyed(tree, layered.own))
         if run is None:
             message = (
                 f"the gate hasn't passed on {landing.branch}'s files at {tip}: commit "
@@ -1238,22 +1235,25 @@ class Landings(
         """Return how the gate went on `commit`'s files, lup's merge: as lup last ran it on them, else as a room's run recorded it where `rooms` lets a room's word count, else as the gate runs in a room of the project's with no session in it (`Rooms.unattended`), on a worktree of `commit` made apart and removed after.
 
         What lup ran is kept where no room writes (`gates`), by the files and
-        the declaration's layers outside them, so a merge gated as it lands
+        the repository's own layer of the declaration (`keyed`), so a merge gated as it lands
         needs nothing more as it's accepted, where the integration branch
         hasn't moved; a room's record, which a room could write, counts as it
         lands, where the agent's own pass does, and never as it's accepted. The
         room's verdict is how `lup check` ended there, what its record says
-        read beside it. It reads the declaration's layers outside the
-        repository as the machine does, each mounted where the machine reads
-        it, so its record is keyed as `land` looks a pass up. Two looks at the
+        read beside it. The room runs the branch's code, which the operator
+        hasn't approved, so it's lent the repository's own layer alone, as the
+        container planning the project is (`Projects.layered`), mounted where
+        the machine reads it, so its record is keyed as `land` looks a pass up;
+        never the machine's layer, which holds what's never lent to a
+        container (`lup.private`). Two looks at the
         same files run it once. Raise `RefusedError` where the project isn't
         running, git can't check `commit` out, or the gate couldn't run there:
         it ended failing with no failing run recorded on those files.
         """
         git = self.repository(opening)
         layout = GateLayout(common=opening.common)
-        read = layers(opening.repository, opening.declaration)
-        key = digested(await git.tree(commit), read)
+        layered = await Projects.layered(Asking(project=opening.repository))
+        key = keyed(await git.tree(commit), layered.own)
         async with self.gating(key):
             verdicts = self.verdicts(opening.repository)
             known = verdicts.passed.get(key)
@@ -1284,8 +1284,8 @@ class Landings(
                     command=command,
                     packages=located.opened.plan.packages,
                     secret_files=located.opened.plan.secret_files,
-                    read=read,
-                    env={"XDG_CONFIG_HOME": str(GateSettings().xdg_config_home)},
+                    read=[layered.own],
+                    env={"XDG_CONFIG_HOME": str(layered.configuration)},
                 )
 
             removing = [*worktree, "remove", "--force", "--force", str(place)]
@@ -1593,9 +1593,10 @@ class Landings(
         landed = trial.landing(naming.branch)
         opening = await Projects.registered(Asking(project=naming.repository))
         git = self.repository(opening)
+        layered = await Projects.layered(Asking(project=naming.repository))
         run = last(
             GateLayout(common=opening.common),
-            keyed(await git.tree(landed.tip), opening.repository, opening.declaration),
+            keyed(await git.tree(landed.tip), layered.own),
         )
         landing = LandingFiles(
             repository=naming.repository,
