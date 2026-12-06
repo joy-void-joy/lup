@@ -45,7 +45,11 @@ from lup.machine.reviews import ApprovalWaits, Reviews
 from lup.machine.rooms.part import Rooms
 from lup.machine.secrets import Secrets
 from lup.machine.sessions.part import SessionFailed, Sessions
-from lup.machine.sessions.promises import RoomedSessionsPromises, SessionsPromises
+from lup.machine.sessions.promises import (
+    HolderPromises,
+    RoomedSessionsPromises,
+    SessionsPromises,
+)
 from lup.machine.trees import Trees
 
 
@@ -87,6 +91,7 @@ class Hosting(Module):
         AimingPromises,
         SessionsPromises,
         RoomedSessionsPromises,
+        HolderPromises,
     )
     tones: Tones = Tones.of(
         Tone(name="up", colour="ok"),

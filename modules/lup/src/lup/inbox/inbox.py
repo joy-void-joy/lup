@@ -245,18 +245,18 @@ class Inbox(Model, arbitrary_types_allowed=True):
         name: str | None = None,
         spawner: AgentRecord | None = None,
         room: str | None = None,
+        *,
+        free: bool = False,
     ) -> AgentRecord:
         """Return the record of `agent`, lup knowing them by their id, under `spawner` where they have one, in the project's room `room` where it's given: made the first time, and named `name` where a name is given, renamed where it changed.
 
         An agent lup hasn't named yet, as one whose session hasn't said its
-        name, has none, and is found by their id. Raise `InboxError` where
-        `name` isn't one a node can take, or another node holds it.
+        name, has none, and is found by their id. Where another node holds
+        `name`, they're named the first variant of it no node holds (`free`)
+        where `free` says so. Raise `InboxError` where `name`, or that variant,
+        isn't one a node can take, or, where `free` doesn't say so, another
+        node holds it.
         """
-        if name is not None:
-            try:
-                named(name)
-            except ValueError as wrong:
-                raise InboxError(str(wrong), about=[name]) from wrong
         known = next(
             (
                 each
@@ -265,6 +265,15 @@ class Inbox(Model, arbitrary_types_allowed=True):
             ),
             None,
         )
+        if name is not None and free:
+            holder = self.database.named(self.repository, name)
+            if holder is not None and (known is None or holder.key != known.key):
+                name = self.free(name)
+        if name is not None:
+            try:
+                named(name)
+            except ValueError as wrong:
+                raise InboxError(str(wrong), about=[name]) from wrong
         if known is not None:
             renamed = name is not None and known.name != name
             moved = room is not None and known.room != room
@@ -1226,8 +1235,10 @@ class Inbox(Model, arbitrary_types_allowed=True):
             self.edge(In, concern, kept, by)
         return kept
 
-    def settled(self, item: Item, text: str, laid: Laid | None = None) -> Outcome:
-        """Keep what came of `item`, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it, clearing it, and laying it out as `laid` says from then on, where it says (`laid`).
+    def settled(
+        self, item: Item, text: str, laid: Laid | None = None, *, told: bool = True
+    ) -> Outcome:
+        """Keep what came of `item`, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it where `told` says so, answering it, clearing it, and laying it out as `laid` says from then on, where it says (`laid`).
 
         A settled item is done with, whatever settled it: the operator's act
         on it, which their Space d or `lup done` runs, so the key clears the
@@ -1240,7 +1251,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 repository=self.repository,
                 by=None,
                 at=self.now(),
-                to=[] if item.by is None else [item.by],
+                to=[] if item.by is None or not told else [item.by],
                 text=text,
                 relaid=laid,
             )

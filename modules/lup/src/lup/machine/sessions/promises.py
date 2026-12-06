@@ -24,10 +24,12 @@ import sys
 import tarfile
 import tempfile
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Literal, get_args
-lazy from collections.abc import AsyncGenerator
+lazy from collections.abc import AsyncGenerator, Coroutine
 
 from pydantic import Field, JsonValue
 
@@ -541,12 +543,19 @@ class Concerned(Model):
 
 
 class Inboxed(Model):
-    """The project's inbox as data, of which the promises read what waits on the operator, what's new to them, what's been told whom, and who holds each concern."""
+    """The project's inbox as data, of which the promises read what waits on the operator, what's new to them, what's been settled, what's been told whom, and who holds each concern."""
 
     waiting: list[int] = []
     new: list[int] = []
+    settled: list[int] = []
     told: list[Telling] = []
     concerns: list[Concerned] = []
+
+
+class Untold(Model):
+    """Each agent of the project with something not yet told them, as the inbox lists them for the sweep to wake."""
+
+    agents: list[Agent] = []
 
 
 class Inside(Model):
@@ -803,6 +812,14 @@ class Machined(Model, arbitrary_types_allowed=True):
             (each.tone for each in line.summary if each.tone.startswith("agent-")),
             None,
         )
+
+    async def untold(self) -> list[Agent]:
+        """Return each agent of the project with something not yet told them, whom the sweep wakes."""
+        listed = await self.started.serve(
+            "untold", {"repository": REPOSITORY}, Machine()
+        )
+        assert isinstance(listed, Accepted), listed
+        return Untold.model_validate_json(listed.answer()).agents
 
     async def times(self, name: str, item: int) -> int:
         """Return how many times the item numbered `item` was told to the agent called `name`."""
@@ -1313,6 +1330,39 @@ class SessionsPromises(Part):
                 each.text for each in machine.holder.orders if each.order == "turn"
             ]
             assert turns == ([words] if prompted else [])
+
+    @lup.scenario
+    async def a_session_under_a_name_taken_starts_called_a_variant_of_it(
+        self, by: Testing
+    ) -> None:
+        """A session started under a name its project's inbox holds already, as a concern's, starts all the same, its agent called the first variant of it no party or concern holds (`name-2`): it's listed so, its agent is told so once, at the first hook of theirs telling them anything, and what's said to that name reaches them."""
+        named, words = by.any(Named).name, by.any(Words).text
+        async with machined(by) as machine:
+            watcher = Agent.of(str(uuid.uuid4())).model_dump(mode="json")
+            opened = await machine.started.serve(
+                "concern",
+                {"agent": watcher, "said": {"text": "watch it", "name": named}},
+                Codebase(repository=REPOSITORY),
+            )
+            assert isinstance(opened, Accepted), opened
+            started = await machine.session(named)
+            assert isinstance(started, Accepted), started
+            [listed] = await machine.listed()
+            assert listed.name == f"{named}-2"
+            first = await machine.hooked(
+                listed.session, "SessionStart", {"source": "startup"}
+            )
+            assert f"`@{listed.name}`" in (spoken(first).told or "")
+            item = await machine.told(listed.name, words)
+            await machine.holder.told("turn")
+            turns = [
+                each.text for each in machine.holder.orders if each.order == "turn"
+            ]
+            assert any(f'item="{item}"' in each for each in turns)
+            then = await machine.hooked(
+                listed.session, "UserPromptSubmit", {"prompt": turns[-1]}
+            )
+            assert f"`@{listed.name}`" not in (spoken(then).told or "")
 
     @lup.invariant
     def only_the_operator_takes_a_conversation_over(self, step: Step) -> bool:
@@ -2191,6 +2241,24 @@ class SessionsPromises(Part):
             assert any(f'item="{item}"' in each for each in turns)
             assert await machine.times(named, item) == 1
 
+    @lup.scenario
+    async def a_failure_a_later_turn_gets_past_waits_no_more(self, by: Testing) -> None:
+        """A turn waking a session that its holder doesn't answer tells the operator so once, in an item waiting on them; once a later turn carries what waits for the session, that item waits on them no more, settled telling nobody: nothing of it is left to wake the session's agent."""
+        named, words = by.any(Named).name, by.any(Words).text
+        holder = Refusing()
+        async with machined(by, holder=holder) as machine:
+            session = await machine.begun(named)
+            before = (await machine.inboxed()).waiting
+            holder.refusing = ["turn"]
+            await machine.told(named, words)
+            await holder.refused_one("turn")
+            await holder.told("turn")
+            await holder.looked(1)
+            inbox = await machine.inboxed()
+            assert len(inbox.settled) == 1
+            assert [each for each in inbox.waiting if each not in before] == []
+            assert Agent.of(session) not in await machine.untold()
+
 
 def tool_spec(name: str) -> JsonValue:
     """Return what a session is told of a tool named `name`, taking nothing."""
@@ -2523,3 +2591,150 @@ class RoomedSessionsPromises(Part):
                 each.text for each in machine.holder.orders if each.order == "turn"
             ]
             assert turns == [words, words]
+
+
+PROBE = "probe"
+"""The id of a request the room makes of its holder, as a runtime asking
+something of lup, which answers none: the holder refuses it under that id."""
+
+
+class Content(Model):
+    """A user turn as Claude Code reads one, of which the promises read its words."""
+
+    content: str = ""
+
+
+class Response(Model):
+    """A response as Claude Code reads one, of which the promises read the request it answers."""
+
+    request_id: str = ""
+
+
+class ClaudeLine(Model):
+    """A line a holder writes on Claude Code's input, of which the promises read its type, a user turn's words, and the request a response answers."""
+
+    type: str = ""
+    message: Content | None = None
+    response: Response | None = None
+
+
+class Input(Model):
+    """Words a Codex turn starts on, as its request carries them."""
+
+    text: str = ""
+
+
+class Params(Model):
+    """What a request a holder writes to Codex carries, of which the promises read a turn's input."""
+
+    input: list[Input] = []
+
+
+class CodexLine(Model):
+    """A line a holder writes on Codex's input, of which the promises read its id, its method, and a turn's input."""
+
+    id: int | str | None = None
+    method: str | None = None
+    params: Params | None = None
+
+
+def looped[T](story: Coroutine[None, None, T]) -> T:
+    """Run `story` on an event loop of asyncio's own, in a thread of its own, and return what it gives: the harness's loop runs no I/O and starts no process (`lup/core/testing/README.md`, *Time and order*)."""
+    with ThreadPoolExecutor(max_workers=1) as apart:
+        return apart.submit(asyncio.run, story).result()
+
+
+async def holder_ran(arguments: list[str], given: JsonValue) -> None:
+    """Run the holder's command `arguments` for real, with the machine's own Python as the machine runs it, given `given` as JSON on its input, which must end well."""
+    await lup.programs.awaited(
+        sys.executable,
+        "-I",
+        "-m",
+        HOLDER,
+        *arguments,
+        stdin=json.dumps(given),
+        within=timedelta(minutes=2),
+    )
+
+
+async def as_claude(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> list[str]:
+    """Play Claude Code on a holder's connection: make it one request, and return the words of each user turn it writes before it answers that."""
+    asking: JsonValue = {"type": "control_request", "request_id": PROBE, "request": {}}
+    writer.write(json.dumps(asking).encode() + b"\n")
+    await writer.drain()
+    turns: list[str] = []
+    async for written in reader:
+        line = ClaudeLine.model_validate_json(written)
+        if line.type == "user" and line.message is not None:
+            turns = [*turns, line.message.content]
+        if line.response is not None and line.response.request_id == PROBE:
+            break
+    return turns
+
+
+async def as_codex(
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+) -> list[str]:
+    """Play Codex on a holder's connection: answer its initializing and its thread's opening, then make it one request, and return the words of each turn it starts before it answers that."""
+    turns: list[str] = []
+    async for written in reader:
+        line = CodexLine.model_validate_json(written)
+        answers: list[JsonValue] = []
+        match line.method:
+            case "initialize":
+                answers = [{"id": line.id, "result": {}}]
+            case "thread/start":
+                opened: JsonValue = {"thread": {"id": "thread-1"}}
+                asking: JsonValue = {
+                    "id": PROBE,
+                    "method": "item/tool/requestUserInput",
+                }
+                answers = [{"id": line.id, "result": opened}, asking]
+            case "turn/start" if line.params is not None:
+                turns = [*turns, "".join(part.text for part in line.params.input)]
+            case None if line.id == PROBE:
+                break
+            case _:
+                pass
+        writer.write(b"".join(json.dumps(each).encode() + b"\n" for each in answers))
+        await writer.drain()
+    return turns
+
+
+async def turned_before_connecting(runtime: str, words: str) -> list[str]:
+    """Start a holder of a session on `runtime` for real, tell it to start a turn on `words` before its room connects, then connect as the room's first program does and play the runtime, and return the words of each turn it starts before it answers the runtime's first request."""
+    with tempfile.TemporaryDirectory(prefix="lup-holder-") as directory:
+        place = Path(directory)
+        session = str(uuid.uuid4())
+        room, control = place / "session.sock", place / "control.sock"
+        holds: JsonValue = {
+            "session": session,
+            "runtime": runtime,
+            "begin": {"begun": "start", "session": session},
+            "worktree": str(place),
+            "room": str(room),
+            "control": str(control),
+        }
+        await holder_ran(["start", "--log", str(place / "holder.log")], holds)
+        await holder_ran(["order", str(control)], {"order": "turn", "text": words})
+        reader, writer = await asyncio.open_unix_connection(room)
+        try:
+            if runtime == "codex":
+                return await as_codex(reader, writer)
+            return await as_claude(reader, writer)
+        finally:
+            writer.close()
+
+
+class HolderPromises(Part):
+    """What the machine can count on of a session's holder, run for real: how it holds a runtime over the room's connection, which the stand-in the other promises run in its place can't show."""
+
+    @lup.scenario
+    async def a_turn_ordered_before_the_room_connects_reaches_it_once(
+        self, by: Testing
+    ) -> None:
+        """A turn a holder is told to start before its room has connected, as one ordered right after a session starts, reaches its runtime once the room connects, after what opens the session, once, on either runtime."""
+        runtime, words = by.any(Runtimed).runtime, "fix the tabs"
+        assert looped(turned_before_connecting(runtime, words)) == [words]
