@@ -12,6 +12,10 @@ ignored and what could run code turned off; never as `git archive`, which
 applies the tree's `.gitattributes`, so its copy could differ from what the
 operator approved (`README.md` here, *Trees*).
 
+It also says whether one commit's history holds another (`in_history`), git pinned
+as above, so approving a commit what runs already holds is refused as the
+rollback it would be (`Approvals`).
+
 Carried over from the second lup's `Git.export` (`lup-legacy-2`'s
 `packages/lup-dev/src/lup_dev/git.py`), reading its objects through the part's
 `git` rather than in-process.
@@ -32,6 +36,7 @@ import lup
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine
 from lup.core.doors.parts import Data, Part, Program
+from lup.core.programs.git import Git
 from lup.core.running.plan import Name
 from lup.core.types import Model
 
@@ -106,6 +111,22 @@ class Diffed(Model):
     """Two commits' whole diff, as git shows one, from their files written out."""
 
     text: str
+
+
+class Holding(Model):
+    """Two commits of a repository, asked whether one's history holds the other: the repository, its common git directory, the commit asked about, and the one whose history is read."""
+
+    repository: Name
+    common: Path
+    """The repository's common git directory."""
+    ancestor: Commit
+    commit: Commit
+
+
+class Held(Model):
+    """Whether a commit's history holds another: none where the store doesn't hold the commit whose history is read, so nothing of its history can be said."""
+
+    held: bool | None = None
 
 
 def named_by(object_id: str, kind: Kind, content: bytes) -> bool:
@@ -398,6 +419,21 @@ class Trees(Part, machine=True, shared=True):
             message = f"git couldn't compare the two commits: {ran.said()}"
             raise TreeError(message)
         return Diffed(text=ran.text())
+
+    @lup.service
+    async def in_history(self, holding: Holding, by: Machine) -> Held:
+        """Say whether a commit's history holds another, its parents read from each commit, never from a graft, a replace ref or a commit-graph (`lup.core.programs.git.Store.holds`): no where the store doesn't hold the other, and nothing where it doesn't hold the commit whose history is read, as a commit lup made that git has since pruned, which no ref keeps.
+
+        Raise `GitError` where git can't say.
+        """
+        del by
+        store = Git.pinned(holding.common, through=self.git)
+        there = await store.holding([holding.ancestor, holding.commit])
+        if holding.commit not in there:
+            return Held()
+        if holding.ancestor not in there:
+            return Held(held=False)
+        return Held(held=await store.holds(holding.ancestor, holding.commit))
 
 
 class Objects(Model):

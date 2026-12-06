@@ -12,8 +12,9 @@ commit, it's the same item; of a later one, the earlier is answered, saying the
 later waits (`README.md` here, *Approvals*). An item answered offers neither
 from then on, so the operator's Space d on it clears it (`Inbox.laid`), and
 either, reached on it another way, is refused (`still_asked`): only the item
-waiting answers for its project, and a yes to a commit a later one replaced
-would roll back what runs.
+waiting answers for its project. A yes to a commit what runs holds, or one a
+later approval replaced, would roll back what runs, and is refused
+(`Approvals`).
 """
 
 from pathlib import PurePosixPath
@@ -397,12 +398,15 @@ class Reviews(
 
         Its project runs it from now, where it's open; the home repository's,
         the machine's own parts too, from `lup restart`. The item asking is
-        answered. Refused where it asks nothing more, or a later commit was
-        approved after this one, which approving it would roll back.
+        answered. Refused where it asks nothing more, or where approving it
+        would roll back what runs: what runs holds it, or a later commit was
+        approved after it.
         """
         del by
         self.still_asked(waiting)
-        approving = Approving(commit=waiting.tip, repository=waiting.project)
+        approving = Approving(
+            commit=waiting.tip, repository=waiting.project, common=waiting.common
+        )
         await Approvals.granted(approving)
         await self.answered(waiting, f"approved {waiting.tip:.12}")
         try:

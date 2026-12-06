@@ -335,9 +335,10 @@ class Approving(Model):
 
 
 class Approval(Model):
-    """A commit of the repository the operator approves to run."""
+    """A commit of the repository the operator approves to run, and where git keeps it."""
 
     repository: str = PROJECT
+    common: Path
     commit: str
 
 
@@ -538,7 +539,10 @@ async def machine(
         "machine", "register", Registering(common=at.project / ".git"), Operator()
     )
     first = await started.run(
-        "machine", "approve", Approval(commit=at.git("rev-parse", "dev")), Operator()
+        "machine",
+        "approve",
+        Approval(common=at.project / ".git", commit=at.git("rev-parse", "dev")),
+        Operator(),
     )
     opened = await started.run(
         "machine", "open", Registering(common=at.project / ".git"), Operator()

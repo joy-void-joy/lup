@@ -1560,7 +1560,9 @@ class Landings(
                 left_out=out,
             )
         if approved.commit != live.commit:
-            await Approvals.landed(Approving(repository=project, commit=live.commit))
+            await Approvals.landed(
+                Approving(repository=project, common=opening.common, commit=live.commit)
+            )
         try:
             await Projects.opened(opening)
         except RefusedError as unopened:

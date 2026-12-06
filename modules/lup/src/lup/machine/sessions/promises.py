@@ -903,7 +903,7 @@ async def machined(
         approved = await started.run(
             "machine",
             "approve",
-            {"repository": REPOSITORY, "commit": COMMIT.id},
+            {"repository": REPOSITORY, "common": str(common), "commit": COMMIT.id},
             Operator(),
         )
         assert isinstance(approved, Accepted), approved

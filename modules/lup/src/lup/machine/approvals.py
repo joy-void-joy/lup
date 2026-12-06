@@ -16,9 +16,15 @@ What runs is the last approval kept, whichever approved it: a landing's
 records what the trial composes, which is the integration branch's tip again
 where every branch is taken off trial, so the commit approved last is the last
 recorded, never the newest. The operator's approval never rolls what runs
-back: approving again a commit approved before, where a later commit was
-approved after it, is refused (`replacing`), however it's reached, an item
-answered before or the command typed.
+back, however it's reached, an item answered, the command typed or the
+loader's question at their terminal: approving a commit what runs holds in its
+history, as git reads it (`Trees.in_history`), is refused, as is approving again a
+commit approved before where a later commit was approved after it
+(`replacing`), held or not. What runs goes back on purpose by a revert on the
+running branch, approved as any change is. So an approval names the
+repository's common git directory beside the commit, the one lup registered
+for it where the machine's code approves, and the one the command line is
+typed in for the operator's own (`Common`).
 """
 
 from pathlib import PurePosixPath
@@ -28,21 +34,23 @@ lazy from pathlib import Path
 from pydantic import TypeAdapter
 
 import lup
-from lup.core.command_line.filled import Repository
+from lup.core.command_line.filled import Common, Repository
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.parts import Data, Part
 from lup.core.running.plan import Name, Plan
 from lup.core.types import Model
-from lup.machine.trees import Change, Commit, Comparing, Trees
+from lup.machine.trees import Change, Commit, Comparing, Holding, Trees
 
 
 class Approving(Model):
-    """A commit of a repository's to approve to run."""
+    """A commit of a repository's to approve to run, and where git keeps the repository, whose history says whether what runs holds it already."""
 
     commit: Commit
     repository: Repository
+    common: Common
+    """The repository's common git directory."""
 
 
 class CommitApproved(Done):
@@ -166,27 +174,56 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
         kept = [*self.kept(approving.repository), approval]
         file.write_bytes(APPROVALS.dump_json(kept))
 
-    def rolling_back(self, approving: Approving) -> None:
-        """Refuse approving `approving`'s commit again where a later commit was approved after it (`replacing`), which approving it would roll back.
+    async def rolling_back(self, approving: Approving) -> None:
+        """Refuse approving `approving`'s commit where it would roll what runs back: what runs holds it in its history, other than being it, or a later commit was approved after it (`replacing`), held or not.
 
-        Raise `RefusedError` saying so, and what to do to run its code again.
+        Where the store no longer holds what runs, as a commit lup made that
+        git pruned, its history can't be read, and `replacing` alone says.
+        Raise `RefusedError` saying so, and how to go back on purpose: revert
+        on the running branch, and approve that; `GitError` where git can't
+        say whether what runs holds it.
         """
         kept = self.kept(approving.repository)
-        later = replacing(kept, approving.commit)
-        if later is None:
+        if not kept:
             return
+        runs = kept[-1].commit
+        later = replacing(kept, approving.commit)
+        held = (
+            runs != approving.commit
+            and (
+                await Trees.in_history(
+                    Holding(
+                        repository=approving.repository,
+                        common=approving.common,
+                        ancestor=approving.commit,
+                        commit=runs,
+                    )
+                )
+            ).held
+            is True
+        )
+        if later is None and not held:
+            return
+        why = (
+            f"{runs:.12}, which runs, holds it already"
+            if held
+            else f"it was approved before {later:.12}, a later commit approved after it"
+        )
         message = (
-            f"{approving.commit:.12} of {approving.repository} was approved before "
-            f"{later:.12}, a later commit approved after it: approving it again "
-            f"would roll {approving.repository} back, so {kept[-1].commit:.12} "
-            "runs on. To run its code again, revert what came after it on the "
-            "running branch, and approve that commit"
+            f"{approving.commit:.12} of {approving.repository} is behind what runs: "
+            f"{why}, so approving it would roll {approving.repository} back, and "
+            f"{runs:.12} runs on. To go back to its code, revert what came after "
+            "it on the running branch, and approve that commit"
         )
         raise RefusedError(message, about=[approving.commit])
 
     @lup.service
     async def landed(self, approving: Approving, by: Machine) -> None:
-        """Approve the commit a landing lands, as the operator's yes to its review says: the machine's code that lands it records it here."""
+        """Approve the commit a landing lands, as the operator's yes to its review says: the machine's code that lands it records it here.
+
+        Never refused as a rollback: what the trial composes goes back where
+        the operator takes a branch out of it, as their own act.
+        """
         del by
         self.kept_with(approving, Approval(commit=approving.commit, how="landing"))
 
@@ -194,23 +231,24 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
     async def granted(self, approving: Approving, by: Machine) -> None:
         """Approve a commit as the operator did, answering its question where it waited on them (`Reviews.yes`): the machine's code offering it records it here.
 
-        Raise `RefusedError` where a later commit was approved after it, which
-        approving it again would roll back.
+        Raise `RefusedError` where what runs holds it, or a later commit was
+        approved after it, which approving it would roll back.
         """
         del by
-        self.rolling_back(approving)
+        await self.rolling_back(approving)
         self.kept_with(approving, Approval(commit=approving.commit, how="asked"))
 
     @lup.command
     async def approve(self, approving: Approving, by: Operator) -> CommitApproved:
         """Approve a commit of a project to run.
 
-        As you answer the question asked before it runs. Refused where a
-        later commit was approved after it: approving it again would roll back
-        what runs.
+        As you answer the question asked before it runs. Refused where what
+        runs holds it in its history, or a later commit was approved after it:
+        approving it would roll back what runs. To go back on purpose, revert
+        on the running branch, and approve that.
         """
         del by
-        self.rolling_back(approving)
+        await self.rolling_back(approving)
         self.kept_with(approving, Approval(commit=approving.commit, how="asked"))
         return CommitApproved(commit=approving.commit, repository=approving.repository)
 
