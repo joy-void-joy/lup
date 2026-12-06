@@ -24,6 +24,7 @@ from typing import Annotated
 lazy from pathlib import Path
 
 import typer
+from pydantic import Field
 from tenacity import (
     AsyncRetrying,
     retry_if_exception_type,
@@ -55,6 +56,9 @@ class Holder(MutableModel, arbitrary_types_allowed=True):
     holding: Holding
     writer: asyncio.StreamWriter | None = None
     ending: bool = False
+    abandoned: asyncio.Event = Field(default_factory=asyncio.Event)
+    """Set where it's told to end before the room has connected, as one whose
+    room didn't start is: it stops waiting for the room, and ends."""
 
     def standing(self) -> Standing:
         """Return where the session stands."""
@@ -74,6 +78,15 @@ class Holder(MutableModel, arbitrary_types_allowed=True):
         self.writer.write("".join(f"{line}\n" for line in lines).encode())
         await self.writer.drain()
 
+    def ended(self) -> None:
+        """End the session: close the runtime's input, which it ends on once its turn is through, or, before the room has connected, stop waiting for it."""
+        self.ending = True
+        if self.writer is None:
+            self.abandoned.set()
+            return
+        if self.writer.can_write_eof():
+            self.writer.write_eof()
+
     async def ordered(self, text: bytes) -> bytes:
         """Do what one message on the control socket says, and answer where the session stands after."""
         order = Order.model_validate_json(text)
@@ -83,9 +96,7 @@ class Holder(MutableModel, arbitrary_types_allowed=True):
             case "interrupt":
                 await self.wrote(self.holding.interrupt())
             case "end":
-                self.ending = True
-                if self.writer is not None and self.writer.can_write_eof():
-                    self.writer.write_eof()
+                self.ended()
             case "standing":
                 pass
         return self.standing().model_dump_json().encode()
@@ -116,13 +127,20 @@ async def held(
     waiting = await asyncio.start_unix_server(room, path=holds.room, limit=limit)
     control = await listening(holds.control, holder.ordered, limit=limit)
     try:
+        abandoned = asyncio.ensure_future(holder.abandoned.wait())
         try:
-            connection = await asyncio.wait_for(connected, connecting.total_seconds())
-        except TimeoutError:
-            return 1
+            await asyncio.wait(
+                [connected, abandoned],
+                timeout=connecting.total_seconds(),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
         finally:
+            abandoned.cancel()
             waiting.close()
             holds.room.unlink(missing_ok=True)
+        if not connected.done():
+            return 1
+        connection = connected.result()
         holder.writer = connection.writer
         await holder.wrote(holding.opening)
         while True:
