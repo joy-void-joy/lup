@@ -291,12 +291,25 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return made
 
     def party(self, name: str) -> PartyRecord:
-        """Return the party named `name`, `@` before it or not; raise `InboxError` where none is."""
-        found = self.database.named(self.repository, name.removeprefix("@"))
-        if not isinstance(found, PartyRecord):
+        """Return the party `name` names as the list of parties calls it (`listed`); raise `InboxError` where none is."""
+        found = self.listed(name)
+        if found is None:
             message = f"no party of {self.repository} is named `{name}`"
             raise InboxError(message, about=[name])
         return found
+
+    def listed(self, shown: str) -> PartyRecord | None:
+        """Return the party the list of parties shows as `shown` (`called`): by its name, `@` before it or not, or an agent lup hasn't named yet by lup's id for them, `agent <id>`; none where none is.
+
+        So whatever the list shows of a party opens it, the line of an agent
+        whose session hasn't said its name among it.
+        """
+        found = self.database.named(self.repository, shown.removeprefix("@"))
+        if isinstance(found, PartyRecord):
+            return found
+        return next(
+            (each for each in self.parties() if self.called(each) == shown), None
+        )
 
     def pile(self, path: str, by: PartyRecord | None = None) -> PileRecord:
         """Return the pile at `path` (`frictions/dashboard/keys`), making it, and each pile above it that isn't there yet, under its parent.
@@ -566,13 +579,15 @@ class Inbox(Model, arbitrary_types_allowed=True):
         raise InboxError(message, about=[f"{item.number}.{place}"])
 
     def node(self, what: str) -> Node:
-        """Return the node `what` names: an item or a concern by its number, or a party or a concern by its name; raise `InboxError` where nothing is."""
+        """Return the node `what` names: an item or a concern by its number, a party or a concern by its name, or a party as the list of parties calls it (`listed`); raise `InboxError` where nothing is."""
         bare = what.removeprefix("@")
         found = (
             self.database.numbered(int(bare))
             if bare.isascii() and bare.isdigit()
             else self.database.named(self.repository, bare)
         )
+        if found is None:
+            found = self.listed(what)
         if found is None:
             message = f"nothing of {self.repository} is `{what}`"
             raise InboxError(message, about=[what])

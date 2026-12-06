@@ -1527,6 +1527,31 @@ class InboxPromises(Part):
         assert any("it hung twice" in line for line in words.text().splitlines())
 
     @lup.scenario
+    async def a_party_opens_as_the_list_calls_it(self, by: Testing) -> None:
+        """Each party opens as the list of parties calls it, an agent lup hasn't named yet among them: their line opens on their buffer, holding what they said, and so does `lup inbox party` given what the line says, and `lup tell` given it reaches them."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        await said(started, "note", NoteSaid(remark="before my name"), agent)
+        [number] = (await inboxed(started)).new
+        listed = folds(
+            await viewed(started, "parties", PartiesOf(repository="harness"))
+        )
+        [line] = [each for each in listed if each.reaches == agent]
+        assert isinstance(line.content, Viewing)
+        opened = await started.view(
+            "inbox", line.content.view, line.content.given, Operator()
+        )
+        assert isinstance(opened, Accepted), opened
+        assert isinstance(opened.output, Blocks)
+        assert f"item-{number}" in [each.id for each in opened.output.every()]
+        called = line.summary[0].text
+        typed = await started.typed(["inbox", "party", called], Operator())
+        assert typed.status == 0, typed.error
+        told_them = await started.typed(["tell", called, "and now?"], Operator())
+        assert told_them.status == 0, told_them.error
+        assert "and now?" in [each.text for each in (await told(started, agent)).items]
+
+    @lup.scenario
     async def what_waits_is_shown_as_waiting(self, by: Testing) -> None:
         """What waits on the operator is in their view of what waits, and leaves it once they answer it."""
         started = await by.started(project())

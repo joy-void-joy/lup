@@ -206,7 +206,7 @@ class Addressing(Model):
 
 
 class Clearing(Model):
-    """What the operator clears: an item or a concern by its number, or a party's buffer by its name."""
+    """What the operator clears: an item or a concern by its number, or a party's buffer as the list of parties calls it."""
 
     repository: Repository
     what: str
@@ -684,7 +684,7 @@ class PartiesOf(Model):
 
 
 class PartyOf(Model):
-    """A party whose buffer to show: a repository's, by its name, as `@` cites it."""
+    """A party whose buffer to show: a repository's, as the list of parties calls it: by its name, as `@` cites it, or an agent lup hasn't named yet as `agent <id>`."""
 
     repository: Repository
     name: str
@@ -697,7 +697,7 @@ class ConcernOf(Model):
 
 
 class Citing(Model):
-    """Something cited in a repository: an item or a concern by its number, a part of an item by its place in it, a party or a concern by its name."""
+    """Something cited in a repository: an item or a concern by its number, a part of an item by its place in it, a party or a concern by its name, or a party as the list of parties calls it."""
 
     cite: str
     """What's cited, as `@` cites it: `@12`, `@12.3`, `@dashboard-usable`,
