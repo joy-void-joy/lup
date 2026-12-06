@@ -543,12 +543,19 @@ class Concerned(Model):
 
 
 class Inboxed(Model):
-    """The project's inbox as data, of which the promises read what waits on the operator, what's new to them, what's been told whom, and who holds each concern."""
+    """The project's inbox as data, of which the promises read what waits on the operator, what's new to them, what's been settled, what's been told whom, and who holds each concern."""
 
     waiting: list[int] = []
     new: list[int] = []
+    settled: list[int] = []
     told: list[Telling] = []
     concerns: list[Concerned] = []
+
+
+class Untold(Model):
+    """Each agent of the project with something not yet told them, as the inbox lists them for the sweep to wake."""
+
+    agents: list[Agent] = []
 
 
 class Inside(Model):
@@ -786,6 +793,14 @@ class Machined(Model, arbitrary_types_allowed=True):
             each for each in (await self.inboxed()).concerns if each.title == title
         ]
         return found.holder
+
+    async def untold(self) -> list[Agent]:
+        """Return each agent of the project with something not yet told them, whom the sweep wakes."""
+        listed = await self.started.serve(
+            "untold", {"repository": REPOSITORY}, Machine()
+        )
+        assert isinstance(listed, Accepted), listed
+        return Untold.model_validate_json(listed.answer()).agents
 
     async def times(self, name: str, item: int) -> int:
         """Return how many times the item numbered `item` was told to the agent called `name`."""
@@ -2173,6 +2188,24 @@ class SessionsPromises(Part):
             turns = [each.text for each in holder.orders if each.order == "turn"]
             assert any(f'item="{item}"' in each for each in turns)
             assert await machine.times(named, item) == 1
+
+    @lup.scenario
+    async def a_failure_a_later_turn_gets_past_waits_no_more(self, by: Testing) -> None:
+        """A turn waking a session that its holder doesn't answer tells the operator so once, in an item waiting on them; once a later turn carries what waits for the session, that item waits on them no more, settled telling nobody: nothing of it is left to wake the session's agent."""
+        named, words = by.any(Named).name, by.any(Words).text
+        holder = Refusing()
+        async with machined(by, holder=holder) as machine:
+            session = await machine.begun(named)
+            before = (await machine.inboxed()).waiting
+            holder.refusing = ["turn"]
+            await machine.told(named, words)
+            await holder.refused_one("turn")
+            await holder.told("turn")
+            await holder.looked(1)
+            inbox = await machine.inboxed()
+            assert len(inbox.settled) == 1
+            assert [each for each in inbox.waiting if each not in before] == []
+            assert Agent.of(session) not in await machine.untold()
 
 
 def tool_spec(name: str) -> JsonValue:

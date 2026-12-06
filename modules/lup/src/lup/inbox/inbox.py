@@ -1208,8 +1208,10 @@ class Inbox(Model, arbitrary_types_allowed=True):
             self.edge(In, concern, kept, by)
         return kept
 
-    def settled(self, item: Item, text: str, laid: Laid | None = None) -> Outcome:
-        """Keep what came of `item`, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it, clearing it, and laying it out as `laid` says from then on, where it says (`laid`).
+    def settled(
+        self, item: Item, text: str, laid: Laid | None = None, *, told: bool = True
+    ) -> Outcome:
+        """Keep what came of `item`, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it where `told` says so, answering it, clearing it, and laying it out as `laid` says from then on, where it says (`laid`).
 
         A settled item is done with, whatever settled it: the operator's act
         on it, which their Space d or `lup done` runs, so the key clears the
@@ -1222,7 +1224,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 repository=self.repository,
                 by=None,
                 at=self.now(),
-                to=[] if item.by is None else [item.by],
+                to=[] if item.by is None or not told else [item.by],
                 text=text,
                 relaid=laid,
             )

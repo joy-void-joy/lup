@@ -13,9 +13,9 @@ something told for it is woken with a turn; one idle past its profile's idle
 time is ended, its room stopped; and one not running with something for it is
 started again, its whole conversation resumed, so a reply always reaches it
 (`README.md` here). Where lup can't, the operator is told why once, in an item
-in the agent's name that waits on them until the session runs again
-(`SessionFailed`); what fails for one session never stops the sweep for the
-others.
+in the agent's name that waits on them until lup gets past it, the session
+started again or a later turn carrying what waits for it (`SessionFailed`);
+what fails for one session never stops the sweep for the others.
 
 A conversation lup didn't start, as one the second lup ran, goes on in a
 session of lup's where the operator takes it over (`lup spawn NAME --resume
@@ -116,7 +116,7 @@ class Stretch(Model):
 
 
 class SessionFailed(Item):
-    """Something lup couldn't do for a session, as starting it again for a reply to it, said in its agent's name: it waits on the operator until lup does it, which settles it."""
+    """Something lup couldn't do for a session, as starting it again for a reply to it, said in its agent's name: it waits on the operator until lup gets past it, starting the session again or ordering a later turn carrying what waits for it, which settles it, telling nobody (`Sessions.recovered`)."""
 
     kind: str = "machine:session-failed"
 
@@ -197,8 +197,8 @@ class Session(Model):
     stretches: list[Stretch] = []
     """Each stretch it ran, in order."""
     failed: Failed | None = None
-    """Why lup couldn't start it again, or look at it, as the operator was
-    told once (`Sessions.failed`), until it runs again."""
+    """Why lup last couldn't do something for it, as the operator was told
+    once (`Sessions.failed`), until lup gets past it (`Sessions.recovered`)."""
 
 
 class Known(Model):
@@ -1265,7 +1265,9 @@ class Sessions(
         What waits is told once the turn carrying it is ordered, never
         before: a start or a turn that fails leaves it untold, for the next
         turn that starts to carry, once. Until then its own agent's hooks
-        tell none of it (`waking`), the turn's own start among them.
+        tell none of it (`waking`), the turn's own start among them. Once it's
+        ordered, what told the operator lup couldn't reach the session is
+        settled (`recovered`): what it was about reaches it.
 
         Raise `RefusedError` where it can't be started again, or its holder
         doesn't answer the turn.
@@ -1301,11 +1303,12 @@ class Sessions(
                     items=[each.number for each in waiting.items],
                 )
             )
+            await self.recovered(session, f"woke {session.name}")
         finally:
             self.waking = [each for each in self.waking if each != session.session]
 
     async def resumed(self, session: Session) -> None:
-        """Start a session that isn't running again, its whole conversation resumed: what told the operator it couldn't be is settled.
+        """Start a session that isn't running again, its whole conversation resumed: what told the operator it couldn't be is settled (`recovered`).
 
         Raise `RefusedError` where its runtime never said its id for it, so
         there's no conversation to resume, past the limits on sessions
@@ -1323,21 +1326,14 @@ class Sessions(
             Begin(begun="resume", session=session.session, known_as=session.known_as),
         )
         started = self.kept().get(session.session, session)
-        self.keep(started.model_copy(update={"ended": False, "failed": None}))
-        if started.failed is not None:
-            await Inboxes.settle(
-                Settling(
-                    repository=session.repository,
-                    item=started.failed.item,
-                    text=f"started {session.name} again",
-                )
-            )
+        self.keep(started.model_copy(update={"ended": False}))
+        await self.recovered(started, f"started {session.name} again")
         await Inboxes.agent_started(
             Ending(repository=session.repository, agent=Agent.of(session.session))
         )
 
     async def failed(self, session: Session, doing: str, why: str) -> None:
-        """Tell the operator lup couldn't `doing` for a session, and `why`, once: in an item in its agent's name, waiting on them, which a later cause settles, and so does the session running again (`resumed`)."""
+        """Tell the operator lup couldn't `doing` for a session, and `why`, once: in an item in its agent's name, waiting on them, which a later cause settles, and so does lup getting past it (`recovered`), each telling nobody."""
         now = self.kept().get(session.session, session)
         told = f"lup couldn't {doing}: {why}"
         if now.failed is not None and now.failed.why == told:
@@ -1359,8 +1355,29 @@ class Sessions(
                     repository=session.repository,
                     item=now.failed.item,
                     text=f"a later cause, @{posted.number}",
+                    told=False,
                 )
             )
+
+    async def recovered(self, session: Session, text: str) -> None:
+        """Settle what told the operator lup couldn't do something for a session, where it did, now lup has got past it, saying `text`: it started the session again, or ordered a turn carrying what waits for it.
+
+        It's settled telling nobody (`Settling.told`): its agent never read
+        the item, which was the operator's, and what came of it, told them,
+        would wake them for nothing.
+        """
+        now = self.kept().get(session.session, session)
+        if now.failed is None:
+            return
+        self.keep(now.model_copy(update={"failed": None}))
+        await Inboxes.settle(
+            Settling(
+                repository=session.repository,
+                item=now.failed.item,
+                text=text,
+                told=False,
+            )
+        )
 
     async def gone(self, session: Session) -> None:
         """Take a session whose holder is gone for stopped: its room stopped, where it still runs, and calls from it refused from then on."""

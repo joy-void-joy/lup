@@ -444,7 +444,7 @@ class Posted(Model):
 
 
 class Settling(Model):
-    """What came of an item of a module's own kind, said for the operator's act or for what came after it: told to whoever wrote it, answering it, so it waits no more, and clearing it."""
+    """What came of an item of a module's own kind, said for the operator's act or for what came after it: told to whoever wrote it, unless it says not to, answering it, so it waits no more, and clearing it."""
 
     repository: str
     item: Cited
@@ -456,6 +456,10 @@ class Settling(Model):
     what can be done with it, as a branch put on trial is accepted next: its
     fold's summary, the view it opens and what it offers, of its own module
     alone; none to leave it laid out as it was."""
+    told: bool = True
+    """Whether whoever wrote it is told what came of it; not where it's
+    nothing for them, as a failure lup said in an agent's name, for the
+    operator alone, which told them would wake them for nothing."""
 
 
 # What stands, as data
