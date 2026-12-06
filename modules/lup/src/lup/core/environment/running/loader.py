@@ -5,8 +5,8 @@ starts the machine, detached, so it outlives the command (`Loader.ensured`). The
 machine's parts run from the home repository the machine's layer names
 (`Core.home`), at the commit the operator approved; with none named, from the
 installed `lup` itself, installing being the approval. Where the home
-repository's running branch moved since the commit approved, the operator is
-asked at the terminal: a summary of what changed, read from each object's own
+repository's running branch moved past the commit approved, to a tip that
+commit doesn't hold, the operator is asked at the terminal: a summary of what changed, read from each object's own
 bytes, never the diff, then whether to approve it, keep what runs, the
 default, or review it in the dashboard. Kept, the commit approved before runs;
 sent to the dashboard, or with no terminal to ask at, it runs too, and the
@@ -69,7 +69,7 @@ from lup.machine.carrying import Carrying
 from lup.machine.module import Hosting
 from lup.machine.projects import Opening, Registration
 from lup.machine.reviews import ApprovalAsked, Questioned, Waiting
-from lup.machine.trees import Exported
+from lup.machine.trees import Exported, Held, Holding
 lazy from lup.core.environment.doors import Running, Serves
 lazy from lup.core.programs import Apart
 
@@ -197,6 +197,30 @@ class Repository(Model):
         # lup: defer(issue=10, why="the running commit computed from `dev` and the branches the operator picked to run, rather than `dev`'s tip")
         tip = await store.branch("dev")
         return cls(name=main.name, common=common, tip=tip)
+
+
+async def holds(running: Running, repository: Repository, approved: str | None) -> bool:
+    """Say whether what runs of `repository`, `approved`, is its running branch's tip or holds it, as `Trees` reads its history in `running`: nothing to ask, since approving a commit what runs holds would roll it back, and is refused (`Approvals.approve`).
+
+    Raise `LoaderError` where git can't say.
+    """
+    if approved is None:
+        return False
+    if approved == repository.tip:
+        return True
+    held = await running.serve(
+        "in_history",
+        Holding(
+            repository=repository.name,
+            common=repository.common,
+            ancestor=repository.tip,
+            commit=approved,
+        ).model_dump(mode="json"),
+        Machine(),
+    )
+    if not isinstance(held, Accepted):
+        raise LoaderError(held.rejection.reason)
+    return Held.model_validate(held.output).held is True
 
 
 async def answering(socket: Path) -> bool:
@@ -424,7 +448,9 @@ class Loader(Model):
         room rewrote would lead it, nothing is asked, and that's said. One
         that isn't registered yet is read where the worktree's git leads, as
         `lup init` registers one, and asking registers it. Asks nothing where
-        the worktree holds no declaration: its project isn't one lup runs. Nor
+        what runs holds the tip, which approving would roll back (`holds`),
+        nor where the worktree holds no declaration: its project isn't one lup
+        runs. Nor
         where the machine running keeps what its parts keep under names they
         had before (`unmoved`): asking would read what's approved where nothing
         is yet, and start keeping it there.
@@ -446,15 +472,17 @@ class Loader(Model):
             approval = await running.serve(
                 "approval", {"project": repository.name}, Machine()
             )
+            before = (
+                Approved.model_validate(approval.output).commit
+                if isinstance(approval, Accepted)
+                else None
+            )
+            if await holds(running, repository, before):
+                return None
+        except LoaderError as unread:
+            return str(unread)
         finally:
             await running.stopped()
-        before = (
-            Approved.model_validate(approval.output).commit
-            if isinstance(approval, Accepted)
-            else None
-        )
-        if before == repository.tip:
-            return None
         calling = Calling(socket=socket)
         opening = Opening(
             repository=repository.name,
@@ -576,7 +604,7 @@ class Loader(Model):
         return registration.opening.common
 
     async def answered(self, running: Running, repository: Repository) -> Decided:
-        """Return what runs of `repository`, the home repository: the commit approved last, or its tip where the operator, asked here, approves it and the approval is kept, the commit approved last where it's refused, saying why; and, where its tip waits on them, as they asked to review it in the dashboard or weren't here to be asked, the approval to ask in its inbox once the machine's up.
+        """Return what runs of `repository`, the home repository: the commit approved last, where it's its running branch's tip or holds it (`holds`), or that tip where the operator, asked here, approves it and the approval is kept, the commit approved last where it's refused, saying why; and, where its tip waits on them, as they asked to review it in the dashboard or weren't here to be asked, the approval to ask in its inbox once the machine's up.
 
         Raise `LoaderError` where its approval can't be read, or what to ask
         can't be.
@@ -587,7 +615,7 @@ class Loader(Model):
         if not isinstance(approval, Accepted):
             raise LoaderError(approval.rejection.reason)
         commit = Approved.model_validate(approval.output).commit
-        if commit == repository.tip:
+        if await holds(running, repository, commit):
             return Decided(commit=commit)
         asked = Questioned(
             project=repository.name, common=repository.common, tip=repository.tip
@@ -611,7 +639,11 @@ class Loader(Model):
                 approved = await running.run(
                     "machine",
                     "approve",
-                    {"repository": repository.name, "commit": repository.tip},
+                    {
+                        "repository": repository.name,
+                        "common": str(repository.common),
+                        "commit": repository.tip,
+                    },
                     Operator(),
                 )
                 if not isinstance(approved, Accepted):
