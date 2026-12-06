@@ -67,8 +67,13 @@ class Page(Module):
             name="pnpm",
             why="installs the page's packages from its lockfile, and runs its gate",
         ),
+        Package(
+            name="chromium",
+            why="shows the built page headless, through the page's `playwright-core`, "
+            "so a session changing how it looks sees it as the operator will",
+        ),
     )
-    """What a room needs to run the page's step."""
+    """What a room needs to run the page's step, and to see the page."""
 
 
 class Briefing(Part):
