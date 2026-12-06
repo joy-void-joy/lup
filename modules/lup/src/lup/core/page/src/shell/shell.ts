@@ -673,6 +673,27 @@ class Marking extends WidgetType {
     }
 }
 
+/** What a verb marked on a block will do at the send, after its first line, and why the last send kept it, where it did: drawn apart from the line, so its striking through doesn't reach it. */
+class Acting extends WidgetType {
+    constructor(
+        readonly does: string,
+        readonly reason: string | null,
+    ) {
+        super();
+    }
+
+    override eq(other: Acting): boolean {
+        return other.does === this.does && other.reason === this.reason;
+    }
+
+    override toDOM(): HTMLElement {
+        const said = document.createElement("span");
+        said.className = this.reason === null ? "lup-acting" : "lup-acting lup-acting-kept";
+        said.textContent = `  ${this.does}${this.reason === null ? "" : `  ◂ ${this.reason}`}`;
+        return said;
+    }
+}
+
 class Aside extends WidgetType {
     constructor(readonly text: string) {
         super();
@@ -810,6 +831,7 @@ const drawing = ViewPlugin.fromClass(
                             attributes["data-said"] = verb.reason;
                         }
                         ranges.push(Decoration.widget({ widget: new Marking(glyphOf(verb.offer.verb)), side: -1 }).range(line.from));
+                        ranges.push(Decoration.widget({ widget: new Acting(attributes["data-verb"], verb.reason), side: 2 }).range(line.to));
                     }
                     const look = node.block?.block === "diff" || node.block?.block === "code" ? fileLook(node, line.from) : null;
                     if (look !== null && look.change !== "same") {
@@ -1003,8 +1025,8 @@ export const look = EditorView.theme(
         // A verb marked on a block, as the second lup drew one: its glyph at the line's start and what the send will
         // do at its end, in what the operator does' colour; the line between struck through and set back, in the error
         // colour where it's declined; held back, dotted and dimmer.
-        ".lup-verb::after": { content: '"  " attr(data-verb)', color: "var(--lup-comment)", fontWeight: "700", display: "inline-block", textDecoration: "none" },
-        ".lup-verb[data-said]::after": { content: '"  " attr(data-verb) "  ◂ " attr(data-said)', color: "var(--lup-trouble)", fontWeight: "700" },
+        ".lup-acting": { color: "var(--lup-comment)", fontWeight: "700", display: "inline-block", textDecoration: "none", whiteSpace: "pre" },
+        ".lup-acting.lup-acting-kept": { color: "var(--lup-trouble)" },
         ".lup-line.lup-verb": { textDecoration: "line-through 2px var(--lup-muted)" },
         ".lup-line.lup-verb-decline": { textDecorationColor: "var(--lup-err)" },
         ".lup-line.lup-verb-held": { textDecorationStyle: "dotted", opacity: "0.5" },
@@ -1024,7 +1046,7 @@ export const look = EditorView.theme(
         ".lup-window-body": { flex: "1", minHeight: "0" },
         ".cm-panels": { background: "var(--lup-float)", color: "var(--lup-fg)" },
         ".cm-panels-bottom": { borderTop: "0" },
-        ".lup-placeholder": { border: "1px solid currentColor", padding: "0 0.5ch", marginLeft: "1ch", cursor: "pointer" },
+        ".lup-placeholder": { border: "1px solid currentColor", padding: "0 0.5ch", marginLeft: "1ch", cursor: "pointer", display: "inline-block", textDecoration: "none" },
     },
     { dark: true },
 );
