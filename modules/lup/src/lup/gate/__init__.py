@@ -33,6 +33,7 @@ code's checks out, a playground's, drops it. Its decisions:
 """
 
 from lup.gate.findings import Finding, tell
+from lup.gate.layout import GateLayout
 from lup.gate.steps import Step, Steps
 
-__all__ = ["Finding", "Step", "Steps", "tell"]
+__all__ = ["Finding", "GateLayout", "Step", "Steps", "tell"]

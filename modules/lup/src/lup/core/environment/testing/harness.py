@@ -265,6 +265,10 @@ class Stating(ABC):
     def where(self) -> str:
         """Name where it's read, alike for every invariant reading it there, so it's read once a slice however many do."""
 
+    @abstractmethod
+    def here(self, running: Running) -> bool:
+        """Say whether it's read on lup as it runs: nowhere, or on a part made there."""
+
 
 class Held(Model, Stating, arbitrary_types_allowed=True):
     """A part's field typed `State[…]`, read as the part made here holds it, a copy, so what a slice changes in place leaves the state read before it as it was."""
@@ -293,6 +297,11 @@ class Held(Model, Stating, arbitrary_types_allowed=True):
     def where(self) -> str:
         """Name the field: `counter.CounterPart.tally`."""
         return f"{self.serves.named()}.{self.name}"
+
+    @override
+    def here(self, running: Running) -> bool:
+        """Say whether the part holding the field is made on lup as it runs."""
+        return self.serves.named() in running.parts
 
 
 class Answered(Model, Stating, arbitrary_types_allowed=True):
@@ -332,6 +341,11 @@ class Answered(Model, Stating, arbitrary_types_allowed=True):
         """Name the door: `inbox.InboxPart.everywhere`."""
         return f"{self.entry.serves.named()}.{self.entry.name}"
 
+    @override
+    def here(self, running: Running) -> bool:
+        """Say whether the part behind the door is made on lup as it runs."""
+        return running.instance(self.entry) is not None
+
 
 class Stateless(Model, Stating):
     """Nowhere: an invariant over a plain `Step` or `Settled` reads no state, only what calls do."""
@@ -345,6 +359,12 @@ class Stateless(Model, Stating):
     def where(self) -> str:
         """Name nowhere, every stateless invariant's."""
         return ""
+
+    @override
+    def here(self, running: Running) -> bool:
+        """Say it's read wherever lup runs, as it reads nothing."""
+        del running
+        return True
 
 
 class Invariant(Model, arbitrary_types_allowed=True):
@@ -362,6 +382,10 @@ class Invariant(Model, arbitrary_types_allowed=True):
     def said(self) -> str:
         """Name the invariant, as a broken one is named: `CounterPromises.never_goes_back`."""
         return self.method.taken.qualified
+
+    def here(self, running: Running) -> bool:
+        """Say whether it can be checked on lup as it runs: its own part made there, and the state it reads read there, as a run making only the parts holding nothing (`alone`) may not."""
+        return running.instance(self.entry) is not None and self.state.here(running)
 
     def holds(
         self,
@@ -1033,8 +1057,9 @@ class Harness(Testing, arbitrary_types_allowed=True):
         machine: bool = False,
         room: str | None = None,
         git: Path | None = None,
+        alone: bool = False,
     ) -> Started:
-        """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class made once and started.
+        """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class made once and started, or, where `alone`, each holding nothing.
 
         Raise `ProjectError` where it doesn't load or resolve, where a secret a
         class holds isn't given, or where an invariant its modules hold has nowhere to
@@ -1048,7 +1073,14 @@ class Harness(Testing, arbitrary_types_allowed=True):
         heard = Heard()
         stand = StandIn(scripts=dict(programs or {}), heard=heard)
         reached = await self.reached(
-            project, secrets, repository, stand, machine=machine, room=room, git=git
+            project,
+            secrets,
+            repository,
+            stand,
+            machine=machine,
+            room=room,
+            git=git,
+            alone=alone,
         )
         planner = Planner(project=project)
         return Started(
@@ -1080,6 +1112,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
         machine: bool = False,
         room: str | None = None,
         git: Path | None = None,
+        alone: bool = False,
     ) -> Reached:
         """Start lup on `project`, as the code of `repository`, or as the parts of the room of the session `room` names, and return its doors as this harness reaches them, every invariant its modules hold checked over each call.
 
@@ -1089,7 +1122,11 @@ class Harness(Testing, arbitrary_types_allowed=True):
         checked once: the operator's GitHub login, `secrets`' where they give
         it, else a token nothing takes; the project's git directory, `git`, or
         an empty directory where it's left out, as a law's runs give none; and
-        the operator's SSH agent, a socket nothing answers on.
+        the operator's SSH agent, a socket nothing answers on. Where `alone`,
+        only the classes holding nothing are made, as `lup` typed with no
+        socket to the operator's machine makes them, with nothing carrying a
+        call beyond them, and an invariant is checked only where its class and
+        its state are made here (`Invariant.here`).
         """
         resolved = self.resolving.resolved(project)
         held = [
@@ -1114,6 +1151,15 @@ class Harness(Testing, arbitrary_types_allowed=True):
         running = await resolved.doors.started(
             repository,
             given,
+            only=(
+                [
+                    each.named()
+                    for each in resolved.doors.served
+                    if not each.part.holds().anything()
+                ]
+                if alone
+                else None
+            ),
             data=Path(kept.name),
             runtime=Path(lasting.name),
             runs=stand,
@@ -1123,7 +1169,11 @@ class Harness(Testing, arbitrary_types_allowed=True):
             ssh=SshAgent(socket=Path(lent.name) / "agent.sock", home=Path(lent.name)),
         )
         self.run.started.append(running)
-        held = invariants(running.doors)
+        held = [
+            each
+            for each in invariants(running.doors)
+            if not alone or each.here(running)
+        ]
         settling = Settling(
             running=running,
             invariants=[each for each in held if each.settled],

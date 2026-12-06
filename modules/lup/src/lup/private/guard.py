@@ -9,10 +9,13 @@ from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Agent, Operator
 from lup.core.doors.parts import Part, Program
+from lup.core.doors.service import UnreachedError
 from lup.core.programs.git.answers import tab_separated
 from lup.core.programs.git.running import Git
+from lup.core.programs.git.worktrees import Worktree
 from lup.core.publishing.events import Changed, Commit, Line, Post, Publishing, Push
 from lup.core.types import Model
+from lup.gate.layout import GateLayout
 from lup.private.checking import Binary, Checked, Checking, Text
 from lup.private.withholding import Withholding
 
@@ -101,7 +104,10 @@ class Guard(Part, project=True, calls=[Withholding]):
 
 
 class Unchecked(Model):
-    """Asking the gate's check, giving nothing: it reads the worktree it's typed in."""
+    """A worktree to check: the one it's typed in, or the one `directory` is in."""
+
+    directory: Path | None = None
+    """A directory in the worktree to check; left out, where it's typed."""
 
 
 class NothingPrivate(Done):
@@ -115,6 +121,25 @@ class NothingPrivate(Done):
     commits: int
 
 
+class CheckedAsPushed(Done):
+    """lup's own merge, gated where the machine's list isn't reached, so unchecked there: what lup pushes of it is checked as it leaves (`Guard`)."""
+
+    line: ClassVar[str] = (
+        "nothing checked: the machine's list isn't reached where lup gates its "
+        "merge {merge}, which is checked as lup pushes it"
+    )
+    merge: str
+
+
+async def merged_apart(worktree: Worktree) -> str | None:
+    """Return the commit `worktree` has checked out where it's lup's merge, checked out where the machine checks a commit out to run the gate on it apart from every worktree (`GateLayout.apart`); none for a worktree anywhere else."""
+    head = await worktree.head()
+    if head is None:
+        return None
+    place = GateLayout(common=worktree.common).apart(head)
+    return head if worktree.root.resolve() == place.resolve() else None
+
+
 class Checker(Part, calls=[Withholding]):
     """The gate's `private` step: the worktree's files, and the commits the remotes lack, checked as `Withholding` checks what's about to leave."""
 
@@ -126,14 +151,23 @@ class Checker(Part, calls=[Withholding]):
     )
 
     @lup.command(here=True)
-    async def check(self, unchecked: Unchecked, by: Agent | Operator) -> NothingPrivate:
+    async def check(
+        self, unchecked: Unchecked, by: Agent | Operator
+    ) -> NothingPrivate | CheckedAsPushed:
         """Check a worktree for what never leaves under your name.
 
         Its files, and the messages of the commits its remotes lack; refused
-        where any holds one, saying where, never what.
+        where any holds one, saying where, never what, and where the machine's
+        list isn't reached, since a check that didn't run lets nothing
+        through. lup's own merge, gated in a room reaching nothing of the
+        machine's, is the exception: checked out where the gate checks a
+        commit out apart (`merged_apart`), it passes unchecked, saying so, as
+        what lup pushes of it is checked as it leaves (`Guard`). A session's
+        room reaches the list, so its check runs wherever it's typed.
         """
-        del unchecked, by
-        worktree = await Git.located(Path.cwd(), through=self.git)
+        del by
+        within = unchecked.directory or Path.cwd()
+        worktree = await Git.located(within, through=self.git)
         if worktree is None:
             message = "`lup private check` runs in a worktree, and this is none"
             raise RefusedError(message)
@@ -162,13 +196,19 @@ class Checker(Part, calls=[Withholding]):
             )
             for each in commits
         ]
-        checked: Checked = await Withholding.checked(
-            Checking(
-                texts=[*texts, *messages],
-                binaries=binaries,
-                repository=worktree.main.name,
+        try:
+            checked: Checked = await Withholding.checked(
+                Checking(
+                    texts=[*texts, *messages],
+                    binaries=binaries,
+                    repository=worktree.main.name,
+                )
             )
-        )
+        except UnreachedError:
+            merge = await merged_apart(worktree)
+            if merge is None:
+                raise
+            return CheckedAsPushed(merge=merge)
         if checked.places:
             raise RefusedError(checked.told("this worktree"))
         return NothingPrivate(files=len(files), commits=len(commits))
