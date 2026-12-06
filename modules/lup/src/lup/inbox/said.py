@@ -420,7 +420,7 @@ class Posted(Model):
 
 
 class Settling(Model):
-    """What came of an item of a module's own kind, said for the operator's act: told to whoever wrote it, and answering it, so it waits no more."""
+    """What came of an item of a module's own kind, said for the operator's act or for what came after it: told to whoever wrote it, answering it, so it waits no more, and clearing it."""
 
     repository: str
     item: Cited
@@ -491,7 +491,7 @@ class Parts(Model):
 
 
 class Inboxed(Model):
-    """A repository's inbox, as data: where each concern stands, what waits on the operator, what's new to them, what's been told, and the operator's comments."""
+    """A repository's inbox, as data: where each concern stands, what waits on the operator, what's new to them, which items are cleared and settled, what's been told, and the operator's comments."""
 
     repository: str
     concerns: list[Placed] = []
@@ -499,6 +499,12 @@ class Inboxed(Model):
     """The numbers of what waits on the operator."""
     new: list[int] = []
     """The numbers of what's new to the operator."""
+    cleared: list[int] = []
+    """The numbers of the items cleared: by the operator, or as they were
+    settled."""
+    settled: list[int] = []
+    """The numbers of the items of a module's own kind that what came of them
+    answered."""
     told: list[Telling] = []
     comments: list[Comments] = []
     parts: list[Parts] = []
