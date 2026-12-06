@@ -611,6 +611,27 @@ def offered(shown: Blocks, branch: str) -> list[str]:
     ]
 
 
+def live_line(shown: Accepted | Refused) -> Line:
+    """Return the line of what's on trial saying what the project runs, which it must have."""
+    assert isinstance(shown, Accepted), shown
+    assert isinstance(shown.output, Blocks)
+    [found] = [
+        each
+        for each in shown.output.blocks
+        if isinstance(each, Line) and each.id == "live"
+    ]
+    return found
+
+
+def cited(line: Line) -> list[str]:
+    """Return what `line` cites of the inbox, as `@` cites it, each by the view its span refers to; none where it cites nothing."""
+    return [
+        str(each.refers.given.get("cite"))
+        for each in line.spans
+        if each.refers is not None
+    ]
+
+
 class LandingPromises(Part):
     """What an agent landing a branch, and the operator putting it on trial and accepting it, can count on."""
 
@@ -1454,3 +1475,75 @@ class LandingPromises(Part):
         assert before is None
         assert on_trial is None
         assert after == "feature"
+
+    @lup.scenario
+    async def a_push_of_the_operators_own_they_approved_waits_no_more_and_an_accept_merges_onto_it(
+        self, by: Testing
+    ) -> None:
+        """Where the integration branch moved by a push of the operator's own, outside the queue, what's on trial names as waiting on their approval the commit the machine's item asks about, citing the item, and once they approve it there, nothing waits, nor is anything lup ran before named; an accept then merges onto that tip on the remote, and what runs is that merge, holding the push."""
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("first")
+            at.committed("first", "first.txt", "first\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "first", Agent.of("first")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "first"), Operator())
+            await started.run(
+                "landing", "accept", Accepting(branch="first"), Operator()
+            )
+            ran = await approved(started)
+            assert ran is not None
+            at.git("fetch", "--quiet", "origin")
+            at.git("checkout", "--quiet", "dev")
+            at.git("merge", "--quiet", "--ff-only", "origin/dev")
+            at.branched("second")
+            pushed = at.committed("dev", "outside.txt", "outside\n")
+            at.git("push", "--quiet", "origin", "dev")
+            asked = await started.run(
+                "machine",
+                "ask",
+                Questioned(common=at.project / ".git", tip=pushed),
+                Operator(),
+            )
+            assert isinstance(asked, Accepted), asked
+            assert isinstance(asked.output, Model)
+            item = Asked.model_validate(asked.output.model_dump()).item
+            asking = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+            answered = await done(started, item)
+            after = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+            at.committed("second", "second.txt", "second\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "second", Agent.of("second")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "second"), Operator())
+            accepted = await started.run(
+                "landing", "accept", Accepting(branch="second"), Operator()
+            )
+            at.git("fetch", "--quiet", "origin")
+            tip = at.git("rev-parse", "origin/dev")
+            runs = await approved(started)
+            running = None if runs is None else at.file_at(runs, "outside.txt")
+            on_dev = [
+                at.remote_file("dev", each) for each in ["outside.txt", "second.txt"]
+            ]
+            settled = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+        assert answered == Called(module="machine", command="yes")
+        assert ran[:12] not in after.said()
+        assert cited(after) == []
+        assert pushed[:12] in after.said()
+        assert cited(asking) == [f"@{item}"]
+        assert pushed[:12] in asking.said()
+        assert isinstance(accepted, Accepted), accepted
+        assert on_dev == ["outside", "second"]
+        assert runs == tip
+        assert running == "outside"
+        assert cited(settled) == []

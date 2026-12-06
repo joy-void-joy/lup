@@ -23,7 +23,7 @@ lazy from pathlib import Path
 import lup
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
-from lup.core.doors.parties import Operator
+from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.parts import Data, Declared, Part
 from lup.core.module import Core
 from lup.core.running.plan import Name
@@ -110,6 +110,12 @@ class Waited(Model):
 
     tip: Commit
     item: int
+
+
+class Awaiting(Model):
+    """What of a project waits on the operator's approval in its inbox: the commit and the item asking; none where nothing does."""
+
+    waited: Waited | None = None
 
 
 class Questioned(Model):
@@ -225,6 +231,17 @@ class Reviews(
         )
         message = f"@{waiting.item} asks nothing more of {waiting.project}: {since}"
         raise RefusedError(message, about=[waiting.project])
+
+    @lup.service
+    async def approval_waiting(self, asking: Asking, by: Machine) -> Awaiting:
+        """Return the commit of a project whose approval waits on the operator in its inbox, and the item asking; none where none does.
+
+        What another part's view names as waiting on the operator's approval,
+        as what's on trial does (`lup.landing`), so it names the commit the item
+        asks about, and nothing once the item is answered.
+        """
+        del by
+        return Awaiting(waited=self.waited(asking.project))
 
     async def answered(self, waiting: Waiting, text: str) -> None:
         """Answer the item asking for `waiting`'s approval in `text`, and keep that none waits for its project, where it was that one."""

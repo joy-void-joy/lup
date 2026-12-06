@@ -48,10 +48,11 @@ from lup.gate.layout import GateLayout
 from lup.inbox.inbox import first_line
 from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
-from lup.inbox.said import FrictionSaid, Posting, Settling, Spoken
+from lup.inbox.said import Citing, FrictionSaid, Posting, Settling, Spoken
 from lup.landing.merging import Composed, Unmerged, apart
 from lup.machine.approvals import Approvals, Approving, Asking
 from lup.machine.projects import Locating, Opening, Projects
+from lup.machine.reviews import Reviews
 from lup.machine.rooms.part import Rooms, Unattended, mounted
 from lup.machine.trees import Commit
 from lup.remote import remotes
@@ -243,8 +244,14 @@ class Trial(Model):
     """The integration branch's tip this part last pushed, which the operator
     accepted; none before their first accept."""
     live: Commit | None = None
-    """What the project runs: the integration branch with each branch on trial
-    picked merged in; none before the first yes."""
+    """What lup last computed for the project to run: the integration branch's
+    tip on the remote as it read it then, with each branch on trial picked
+    merged in; none before the first yes. It runs once approved, as `ran`
+    approves it where it's made of what the operator accepted and reviewed.
+    What runs is the commit they approved last (`Approvals.approval`), which
+    moves past this where the integration branch moves by a push of their
+    own and they approve its tip through the machine's question, neither of
+    which this part hears."""
     out: list[Unmerged] = []
     """Each branch on trial and picked that `live` leaves out, as it doesn't
     merge with what's before it."""
@@ -478,7 +485,7 @@ class Landings(
     Part,
     machine=True,
     shared=True,
-    calls=[Approvals, Following, Inboxes, Projects, Remotes, Rooms],
+    calls=[Approvals, Following, Inboxes, Projects, Remotes, Reviews, Rooms],
 ):
     """The machine's part keeping each project's landings and what's on trial, computing what it runs, and accepting a branch onto its integration branch."""
 
@@ -1617,18 +1624,28 @@ class Landings(
     async def trial(self, of: TrialOf, by: Operator) -> Blocks:
         """Show what a project runs, and what's on trial.
 
-        What runs first: the integration branch and each branch on trial
-        merged into it, where it's what lup computed. Then each landing
-        waiting on you or on trial, with who landed it, since when, who wants
-        it accepted, and its review under it. The dashboard shows it under
-        lup's own document, for the project whose dashboard it is
+        What runs first: the commit you approved last, the integration branch
+        and each branch on trial merged into it where it's what lup computed;
+        then the commit lup asks your approval of in the project's inbox,
+        where one waits there and isn't what runs, citing its item. Then each
+        landing waiting on you or on trial, with who landed it, since when,
+        who wants it accepted, and its review under it. The dashboard shows it
+        under lup's own document, for the project whose dashboard it is
         (`Landing.panes`).
+
+        What runs and what waits are the machine's word, read as it's shown,
+        never this part's record: the integration branch moves by a push of
+        your own too, and you approve its tip through the machine's question
+        (`lup.machine.reviews`), neither of which this part hears, so what it
+        last computed (`Trial.live`) may be older than what you approved.
         """
         del by
         self.lock(of.repository)
         trial = self.kept(of.repository)
         out = [each.branch for each in trial.out]
-        approved = await Approvals.approval(Asking(project=of.repository))
+        asking = Asking(project=of.repository)
+        approved = await Approvals.approval(asking)
+        asked = (await Reviews.approval_waiting(asking)).waited
         merged = [
             each.branch
             for each in trial.landings
@@ -1643,13 +1660,22 @@ class Landings(
             else f"{of.repository} runs {approved.commit}"
         )
         waiting = (
-            f"; {trial.live} waits on your approval, as {trial.integration} moved "
-            "without your review"
-            if trial.live is not None and trial.live != approved.commit
-            else ""
+            []
+            if asked is None or asked.tip == approved.commit
+            else [
+                Span(
+                    text=f"{asked.tip} waits on your approval, @{asked.item}",
+                    refers=Viewing.of(
+                        Inboxes.cited,
+                        Citing(cite=f"@{asked.item}", repository=of.repository),
+                        module="inbox",
+                    ),
+                    apart=True,
+                )
+            ]
         )
         return Blocks.of(
-            Line.of("live", f"{running}{waiting}"),
+            Line(id="live", spans=[Span(text=running), *waiting]),
             *(
                 landing_fold(of.repository, each, left_out=each.branch in out)
                 for each in trial.landings
