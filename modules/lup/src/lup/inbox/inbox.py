@@ -49,6 +49,7 @@ from lup.inbox.records import (
     Filed,
     Friction,
     In,
+    Interrupted,
     Item,
     Laid,
     LupRecord,
@@ -405,8 +406,8 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
 
     def start(self, agent: AgentRecord) -> None:
-        """Say `agent` started again, where they'd ended: what they held is theirs again."""
-        if self.ended(agent):
+        """Say `agent` started again, where they'd ended or been interrupted: what they held is theirs again, and they read as interrupted no more."""
+        if self.ended(agent) or self.interrupted(agent):
             self.edge(Started, agent, None, None)
 
     def turning(self, agent: AgentRecord) -> None:
@@ -418,13 +419,37 @@ class Inbox(Model, arbitrary_types_allowed=True):
         self.edge(Turned, agent, None, None)
 
     def at_work(self, agent: AgentRecord) -> bool:
-        """Say whether `agent` has a turn under way: their latest turn's start or end is a start, and they haven't ended."""
+        """Say whether `agent` has a turn under way: their latest turn's start, end or interruption is a start, and they haven't ended."""
         marks = [
             each
             for each in self.database.drawn_to(agent.key, Edge)
-            if isinstance(each, Turning | Turned)
+            if isinstance(each, Turning | Turned | Interrupted)
         ]
         return bool(marks) and isinstance(marks[-1], Turning) and not self.ended(agent)
+
+    def stopped_under(self, agent: AgentRecord, holding: list[int]) -> None:
+        """Say `agent`'s session stopped under them, `holding` the keys of the agents holding on a wait: where a turn of theirs was under way, or they held, they read as interrupted (`interrupted`); where neither, or they've ended, nothing's said, so saying it again of a session long stopped changes nothing."""
+        if self.ended(agent) or self.interrupted(agent):
+            return
+        if self.at_work(agent) or agent.key in holding:
+            self.edge(Interrupted, agent, None, None)
+
+    def interrupted(self, agent: AgentRecord) -> bool:
+        """Say whether `agent` reads as interrupted: their session stopped under them, and since, they haven't turned, started again nor ended, nor has the operator cleared them, as their line's Space d does.
+
+        The operator's clearing settles it, their buffer cleared whole with
+        it: they read as idle after, or ended, until something new happens,
+        since only a session stopping under a turn of theirs, or a wait,
+        draws it again (`stopped_under`).
+        """
+        marks = [
+            each
+            for each in self.database.drawn_to(agent.key, Edge)
+            if isinstance(
+                each, Interrupted | Turning | Turned | Started | Ended | Cleared
+            )
+        ]
+        return bool(marks) and isinstance(marks[-1], Interrupted)
 
     def open_for_operator(self, agent: AgentRecord) -> list[Item]:
         """Return what `agent` said to the operator that's still open: not cleared, answered nor withdrawn, oldest first."""
@@ -443,7 +468,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def state(self, agent: AgentRecord, holding: list[int]) -> AgentState:
-        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle."""
+        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): interrupted, their session stopped under them and not cleared since, whatever they were doing; at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle."""
+        if self.interrupted(agent):
+            return "interrupted"
         if self.ended(agent):
             return "waiting" if self.open_for_operator(agent) else "ended"
         if agent.key in holding:

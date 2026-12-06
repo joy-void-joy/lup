@@ -74,6 +74,7 @@ from lup.inbox import (
     Everywhere,
     Finishing,
     FrictionSaid,
+    Gone,
     Inboxed,
     Item,
     Laid,
@@ -950,6 +951,79 @@ class InboxPromises(Part):
         shown = await viewed(started, "parties", PartiesOf(repository="harness"))
         [aside] = [each for each in folds(shown) if each.kind == "cleared"]
         assert aside is shown.blocks[-1]
+
+    @lup.scenario
+    async def an_agent_stopped_under_reads_interrupted_until_cleared(
+        self, by: Testing
+    ) -> None:
+        """An agent whose session stopped under them, a turn of theirs under way or a wait of theirs held, reads interrupted, rather than at work or waiting, and one doing neither reads as before; `lup done` on them, as Space d on their line, clears it, after which they read idle, a wait they held let go as its caller hung up, and their session said to stop again doesn't bring it back; their session starting again ends it too, and so does their next turn."""
+        started = await by.started(project())
+        working, holding, clearing = by.any(bool), by.any(bool), by.any(bool)
+        [agent] = await named(started, "builder")
+        on = Ending(repository="harness", agent=agent)
+        gone = Gone(repository="harness", sessions=[agent.session])
+
+        async def stands() -> str | None:
+            """Return the tone the agent's line says how they stand in, wherever the list of parties shows it."""
+            shown = await viewed(started, "parties", PartiesOf(repository="harness"))
+            [line] = [
+                block
+                for block in shown.every()
+                if isinstance(block, Fold)
+                and block.kind == "party"
+                and any(each.text == "@builder" for each in block.summary)
+            ]
+            return next(
+                (each.tone for each in line.summary if each.tone.startswith("agent-")),
+                None,
+            )
+
+        async def cleared() -> bool:
+            """Say whether `lup done` on the agent ran, as Space d on their line does."""
+            done = await started.typed(["done", "@builder"], Operator())
+            return done.status == 0
+
+        if working:
+            await started.serve("turn_started", on, Machine())
+        hung_up = asyncio.Event()
+        held: asyncio.Future[bytes] | None = None
+        if holding:
+            call = {
+                "format": 1,
+                "kind": "tool",
+                "tool": "wait_inbox",
+                "given": {},
+                "by": agent.model_dump(mode="json"),
+            }
+            held = asyncio.ensure_future(
+                started.crossed(json.dumps(call).encode(), hung_up)
+            )
+            while await stands() != "agent-waiting" and not held.done():
+                await asyncio.wait([held], timeout=60)
+        assert not await cleared()
+        await started.serve("sessions_gone", gone, Machine())
+        after = await stands()
+        if not working and after != "agent-interrupted":
+            # Neither at work nor holding as their session stopped: a wait of
+            # theirs may have ended by its time first, wherever the harness's
+            # clock moved, answering that nothing came.
+            assert after == "agent-idle"
+            assert held is None or await held
+            return
+        assert after == "agent-interrupted"
+        hung_up.set()
+        if held is not None:
+            await held
+        if clearing:
+            assert await cleared()
+            assert await stands() == "agent-idle"
+            await started.serve("sessions_gone", gone, Machine())
+        else:
+            await started.serve("agent_started", on, Machine())
+        assert await stands() == "agent-idle"
+        assert not await cleared()
+        await started.serve("turn_started", on, Machine())
+        assert await stands() == "agent-running"
 
     @lup.scenario
     async def the_parties_given_agents_show_those_alone(self, by: Testing) -> None:

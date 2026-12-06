@@ -61,6 +61,7 @@ from lup.inbox.said import (
     Everywhere,
     Finishing,
     FrictionSaid,
+    Gone,
     Inboxed,
     ItemsSeen,
     Naming,
@@ -490,10 +491,20 @@ class Inboxes(Part):
 
     @lup.service
     async def agent_started(self, given: Ending, by: Machine) -> None:
-        """Say an agent started again: what they held is theirs again."""
+        """Say an agent started again: what they held is theirs again, and they read as interrupted no more."""
         del by
         inbox = self.inbox(given.repository)
         inbox.start(inbox.agent(given.agent))
+
+    @lup.service
+    async def sessions_gone(self, given: Gone, by: Machine) -> None:
+        """Say sessions stopped under their agents, as a room or a holder going away stops one: each of their agents with a turn under way, or holding on a wait, reads interrupted until the operator clears them or they start again (`Inbox.stopped_under`)."""
+        del by
+        inbox = self.inbox(given.repository)
+        with inbox.database.writing():
+            for agent in inbox.agents():
+                if agent.session in given.sessions:
+                    inbox.stopped_under(agent, self.holding)
 
     # What modules say, in their own kinds of item
 

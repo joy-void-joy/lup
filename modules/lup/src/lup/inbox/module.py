@@ -70,9 +70,10 @@ class Inbox(Module):
         Tone(name="agent-running", colour="ok"),
         Tone(name="agent-waiting", colour="orange", weight="bold"),
         Tone(name="agent-idle", like="muted"),
+        Tone(name="agent-interrupted", colour="warn"),
         Tone(name="agent-ended", like="muted", weight="dim"),
     )
     """How an agent stands, as their line says it: at work, waiting on the
-    operator, idle, ended; each the state's name after `agent-`."""
+    operator, idle, interrupted, ended; each the state's name after `agent-`."""
     kinds: Recorded = Recorded.of(*NODES, *EDGES)
     """The kinds of record the inbox keeps in the store."""

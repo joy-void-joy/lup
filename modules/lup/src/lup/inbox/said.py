@@ -341,6 +341,13 @@ class Woke(Model):
     items: list[int]
 
 
+class Gone(Model):
+    """Sessions of a repository that stopped under their agents, as a room or a holder going away stops one, the machine's restart among it: by lup's id for each (`lup.Agent.session`)."""
+
+    repository: str
+    sessions: list[str]
+
+
 class Untelling(Model):
     """A repository whose agents to list, by what's untold for them."""
 
