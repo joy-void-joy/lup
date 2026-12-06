@@ -16,7 +16,7 @@ Sessions on two lups read this file until the switch (#13), and a session tells 
 
 - **The second lup** (`joy-void-joy/lup-legacy-2`; where the operator relates it, a room mounts it read-only beside this one) has working code for most pieces. For a piece, read its doc there first (`docs/`, a screen or two each), then its code and its tests, which show how it behaves. Carry over what fits this repository's shape (a module in its own directory, nothing outside the contract, a page that knows no module), and rewrite what doesn't. Its files of thousands of lines are the shape to leave behind, not to copy.
 - **Its docs, issues and design texts were written by sessions.** They say what was built and how it was reasoned, not what the operator decided, its roadmap and its design issues included. Where one bears on the shape of your piece, put it to the operator rather than taking it as settled.
-- **`docs/field-notes.md` came over whole:** what was measured of each runtime and of git, with its version. Where a note names a path, a command or an issue, it's the second lup's.
+- **Its `docs/field-notes.md`** is what was measured of each runtime and of git, with each version. Where your piece relies on a note, say its fact above the code relying on it, citing the note, as `docs/` below says.
 - **The first lup** (`joy-void-joy/lup-legacy`) is evidence only: how something behaved, what a measurement found.
 
 ## Landing work
@@ -39,8 +39,8 @@ Beside the code rules every project gets:
 
 ## Tests
 
-A test is a promise, a method behind `@lup.promise` (`modules/core/src/lup/testing/README.md`):
-- **Start from the invariants:** what always holds of a module, or never happens, said over the state its part keeps (`State`), which every run of every promise then checks. A scenario is for what only a story shows: that something can happen at all, or where several steps end up.
+A test is a promise, a method behind `@lup.invariant` or `@lup.scenario` (`lup docs testing`):
+- **Start from the invariants:** what always holds of a module, or never happens, said over the state its part keeps (`State`) or what a call runs (`step.ran`), which every run of every promise then checks. A scenario is for what only a story shows: that something can happen at all, or where several steps end up.
 - **A piece's proposal names its invariants,** so the operator reads its rules before its code.
 - **It checks what someone relies on,** said in its docstring, through the module's doors, never its internal types, so a change inside the module leaves its promises alone.
 - **Properties, not the whole output:** one field, membership, what holds of all, with ids read from what the promise made. A refusal's or a message's words aren't asserted: check its `about`, or the structured result behind it.
@@ -48,4 +48,11 @@ A test is a promise, a method behind `@lup.promise` (`modules/core/src/lup/testi
 
 ## docs/
 
-`docs/README.md` lists the docs, a line each. Each module's doc describes it as built: what it's for, how to use it, and the reasons that aren't obvious, each beside the fact it explains, in a screen or two, kept true as the code changes. Details go in docstrings beside the code, future work in issues, and what was measured in `docs/field-notes.md`, with its version and date. No history: what was tried, when, and who decided stays out.
+A package's doc is its page, `lup docs <package>`, read from its code each time: the package's `__init__.py` docstring, then everything it offers, each by its docstring's first line. A README beside the code grew a sentence with each fix and rarely lost one, so:
+- **The package's docstring** says what someone needs before opening the code: what the package is for, how to use it, with an example the gate runs where one helps, and the decisions across it, each with its reason. How each case is handled goes in the docstring of the code handling it, rewritten as that code changes rather than added to.
+- **A first line says the thing on its own,** since the page lists it by that line.
+- **A fact about another program** the code relies on, as what a runtime's hook does or what git reads, is a comment above the code relying on it, with the version and the date it was seen on; how it was learned goes in the commit's message.
+- **A guide** (Markdown in a package's `guides/`) is for a way through several modules, written for whoever uses lup, in a session spawned for it. Outside one, leave guides as they are, but for an example of one the gate fails on.
+- **Future work goes in issues.** No history: what was tried, when, and who decided stays out.
+
+A README still beside a module is being moved into its docstrings: leave it as it is, and say what your change makes different in the docstring of what it changes.
