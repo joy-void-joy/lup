@@ -1266,8 +1266,8 @@ class Inbox(Model, arbitrary_types_allowed=True):
         What its kind offers is what can be done with it while it waits on
         the operator: once its module settled it, nothing is left to do on it
         but what came of it says, so the key on it clears it, and no command
-        offered on it acts on what no longer stands, as a yes to a commit a
-        later one replaced would roll back what runs. Only a module's own kind
+        offered on it acts on what was answered already, as a yes to a commit
+        a later one replaced would roll back what runs. Only a module's own kind
         of item is settled, so only such an item's answers are read: the
         inbox's own kinds, each named `inbox:`, are laid out as their kind
         says, with no read of the store each.
