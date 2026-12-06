@@ -1007,6 +1007,8 @@ export const look = EditorView.theme(
         ".cm-panels": { background: "var(--lup-float)", color: "var(--lup-fg)" },
         ".cm-panels-bottom": { borderTop: "0" },
         ".lup-placeholder": { border: "1px solid currentColor", padding: "0 0.5ch", marginLeft: "1ch", cursor: "pointer" },
+        // What a click opens says so under the pointer, as the second lup's did.
+        ".lup-placeholder:hover, .lup-letter:hover": { textDecoration: "underline", background: "var(--lup-float)" },
     },
     { dark: true },
 );

@@ -67,9 +67,41 @@ body {
     min-height: calc(var(--lup-lh) + 1px);
 }
 
+/* The top line, as the second lup's bar: lup's name in orange, the tabs, then at the end how much waits on the
+   operator and is new to them, and whether the page is live. */
+.lup-brand {
+    color: var(--lup-orange);
+    font-weight: 700;
+}
+
+.lup-tabs-line {
+    display: flex;
+    gap: 0 2ch;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.lup-tally {
+    color: var(--lup-waiting);
+}
+
+.lup-live {
+    color: var(--lup-ok);
+}
+
+.lup-live.lup-live-lost {
+    color: var(--lup-err);
+    font-weight: 700;
+}
+
 .lup-tab {
     color: var(--lup-muted);
     text-decoration: none;
+}
+
+.lup-tab:hover {
+    text-decoration: underline;
 }
 
 .lup-tab-shown {

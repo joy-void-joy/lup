@@ -13,7 +13,8 @@
 import type { Extension } from "@codemirror/state";
 
 import type { Elsewhere, Layout, Looks, OwnedLayout, Pane, Viewing } from "../generated/read";
-import { nodeAt, viewKey, type Node } from "../document/tree";
+import { every, nodeAt, viewKey, type Node } from "../document/tree";
+import { standings } from "./palette";
 import { Panes } from "./panes";
 import { Shell, type Source, type Tabbing } from "./shell";
 
@@ -241,23 +242,70 @@ interface Body {
     laid: Laid | null;
 }
 
-/** The dashboard: a tab line along its top, one tab for each layout of each project it serves, and the layout of the tab shown under it. */
+/** How often, in milliseconds, the top line counts again what waits and what's new. */
+const COUNTED = 2_000;
+
+/** The dashboard: a line along its top, as the second lup's bar was, saying it's lup's, one tab for each layout of each project it serves, whether the page is live, and how much of what the tab shown holds waits on the operator and is new to them; and the layout of the tab shown under it. */
 export class Dashboard implements Tabbing {
     readonly element: HTMLElement;
     readonly #tabs: readonly Tab[];
     readonly #line: HTMLElement;
+    readonly #tally: HTMLElement;
+    readonly #live: HTMLElement;
     readonly #bodies = new Map<string, Body>();
     readonly #make: Making;
+    readonly #counting: ReturnType<typeof setInterval>;
     #shown = 0;
 
     /** Draw `tabs` in `parent`, showing the one at `address`, else the first, each layout drawn as `make` draws it the first time it shows. */
     constructor(parent: HTMLElement, tabs: readonly Tab[], address: string, make: Making) {
         this.#tabs = tabs;
         this.#make = make;
-        this.#line = made("div", "lup-tabs");
-        this.element = made("div", "lup-dashboard", this.#line);
+        this.#line = made("div", "lup-tabs-line");
+        this.#tally = made("span", "lup-tally");
+        this.#live = made("span", "lup-live");
+        const brand = made("span", "lup-brand");
+        brand.textContent = "lup";
+        this.element = made("div", "lup-dashboard", made("div", "lup-tabs", brand, this.#line, this.#tally, this.#live));
         parent.append(this.element);
+        this.connected(true);
         this.show(Math.max(0, tabs.findIndex((each) => each.address === address)));
+        // How much waits and is new is counted again every so often, from what the tab shown's documents hold.
+        this.#counting = setInterval(() => {
+            this.#counted();
+        }, COUNTED);
+        this.#counted();
+    }
+
+    /** Say on the top line whether the page is live: its socket to lup open, or lost. */
+    connected(live: boolean): void {
+        this.#live.textContent = live ? "live" : "not live";
+        this.#live.classList.toggle("lup-live-lost", !live);
+    }
+
+    /** Count what the tab shown's documents hold that waits on the operator, and what's new to them, each block once, and say it on the top line. */
+    #counted(): void {
+        const stands = new Map<string, string>();
+        for (const shell of this.shown()?.shells() ?? []) {
+            if (shell.owner !== null) {
+                continue;
+            }
+            for (const node of every(shell.document.root)) {
+                const standing = node.block?.standing ?? null;
+                if (node.block !== null && standing !== null) {
+                    stands.set(node.block.id, standing);
+                }
+            }
+        }
+        const waiting = [...stands.values()].filter((each) => each === "waiting").length;
+        const fresh = [...stands.values()].filter((each) => each === "new").length;
+        const said = [
+            ...(waiting > 0 ? [`${standings.waiting} ${waiting} waiting on you`] : []),
+            ...(fresh > 0 ? [`${standings.new} ${fresh} new`] : []),
+        ].join(" · ");
+        if (this.#tally.textContent !== said) {
+            this.#tally.textContent = said;
+        }
     }
 
     /** Return the layout drawn under the tab shown; none where there's no tab, or it isn't drawn yet. */
@@ -332,6 +380,7 @@ export class Dashboard implements Tabbing {
 
     /** Stop reading every view, and leave the page. */
     destroy(): void {
+        clearInterval(this.#counting);
         for (const laid of this.drawn()) {
             laid.destroy();
         }
