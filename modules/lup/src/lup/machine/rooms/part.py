@@ -27,6 +27,7 @@ from pydantic import Field
 
 import lup
 from lup.core.command_line.filled import Repository
+from lup.core.declaration.layout import MachineLayout
 from lup.core.declaration.profiles import DirectoryName, Lend
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Machine, Operator
@@ -296,6 +297,25 @@ def replaced(path: Path, text: str) -> None:
     path.write_text(text)
 
 
+def own_layer(own: Path, reads: Path) -> list[Bind]:
+    """Return the operator's own layer of the repository's declaration at `own`, where they keep one, mounted read-only at `reads`, where the room's `lup` reads it; none where they keep none.
+
+    A room's `lup` reads it under `$HOME/.config`, since a room sets `HOME`
+    and no `XDG_CONFIG_HOME`. The gate keys a pass on that layer (`lup.gate.checking.keyed`), and `land`
+    looks a pass up on the machine with the operator's own: lent where the
+    room reads it, a pass recorded in a room is found as the branch lands. It
+    holds the operator's settings for the repository, which the container
+    planning the project and the gate on a merge are lent too; the machine's
+    layer, which holds `lup.private`'s values, is never lent. Nothing on the
+    machine makes its mount point: the room writes its home, where a link it
+    left would lead a write astray.
+    """
+    # podman 6.2.0, seen 2026-12-06: a file mounted at a path under a directory
+    # mounted before it, the path not there yet, makes its parents and an empty
+    # file there, and refuses a write to it inside.
+    return [Bind(source=own, target=reads)] if own.is_file() else []
+
+
 class Fresh(Model):
     """A runtime's CLI as last fetched: its version, and when its vendor was last asked for the newest."""
 
@@ -501,6 +521,12 @@ class Rooms(Part, machine=True, shared=True, calls=[Carrying, Containers, Projec
             ),
             Bind(source=history, read_only=False),
             *([] if room.code is None else [Bind(source=room.code)]),
+            *own_layer(
+                (await Projects.layered(Asking(project=room.repository))).own,
+                MachineLayout(configuration=home / ".config").local(
+                    room.repository, room.declaration
+                ),
+            ),
         ]
         for each in loans:
             apart(each, binds)
