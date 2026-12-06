@@ -28,8 +28,9 @@ from lup import (
     Project,
     SessionStarted,
 )
-from lup.core.testing import Accepted, RealGit, Started, Testing
-from lup.review import LandingFiles, Marking, WritesOf
+from lup.core.testing import Accepted, Heeded, RealGit, Refused, Started, Testing
+from lup.inbox import Ending, Everywhere, Nothing, Told
+from lup.review import LandingFiles, LastWrites, Marking, Snapshot, WritesIn, WritesOf
 
 GIT = RealGit()
 
@@ -49,9 +50,9 @@ class Session(lup.Model):
     agent: Agent
     root: Path
 
-    async def begun(self, started: Started) -> None:
-        """Start the session in its worktree, as its runtime's first hook says."""
-        await started.happened(
+    async def begun(self, started: Started) -> Heeded:
+        """Start the session in its worktree, as its runtime's first hook says, and return what the hook said to its agent."""
+        return await started.happened(
             SessionStarted(
                 agent=self.agent,
                 begun="start",
@@ -68,8 +69,8 @@ class Session(lup.Model):
         files: dict[str, str | None],
         *,
         by: Agent | None = None,
-    ) -> None:
-        """Make a call writing each of `files` by its path from the root, removing those whose text is none, as a command would, by the session's agent or by `by`."""
+    ) -> Heeded:
+        """Make a call writing each of `files` by its path from the root, removing those whose text is none, as a command would, by the session's agent or by `by`, and return what its end's hook said to them."""
         for path, text in files.items():
             file = self.root / path
             if text is None:
@@ -77,7 +78,7 @@ class Session(lup.Model):
             else:
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(text)
-        await started.happened(
+        return await started.happened(
             CallFinished(agent=by or self.agent, call=call, tool="Bash")
         )
 
@@ -143,14 +144,24 @@ async def changes(started: Started, agent: Agent) -> Changes:
     )
 
 
+def unreadable(root: Path) -> None:
+    """Break the index of the scratch repository at `root`, so git can't say what its worktree holds."""
+    (root / ".git" / "index").write_bytes(b"not an index")
+
+
 def text(side: FileText | FileBytes | None) -> str | None:
     """Return a side of a change's text; none where the file isn't there on it."""
     return side.text if isinstance(side, FileText) else None
 
 
-async def reviewing(by: Testing, root: Path) -> Started:
-    """Start lup on the scratch repository at `root`, git run for real, the review reading its git directory."""
-    return await by.started(project(), programs={"git": RealGit()}, git=root / ".git")
+async def reviewing(by: Testing, root: Path, agent: Agent) -> Started:
+    """Start lup on the scratch repository at `root` as `agent`'s session's room, git run for real, the review reading its git directory: the room's part snapshots each call as the agent's own code, and the project's own parts keep and read what it hands them, as they do in their containers."""
+    return await by.started(
+        project(),
+        programs={"git": RealGit()},
+        room=agent.session,
+        git=root / ".git",
+    )
 
 
 class ReviewPromises(Part):
@@ -160,27 +171,30 @@ class ReviewPromises(Part):
     async def each_call_changing_files_is_kept_with_the_files_it_changed(
         self, by: Testing
     ) -> None:
-        """A call that adds, changes or removes files in an agent's worktree, a command's as a file tool's, is listed among their writes, newest first, with each file it changed; a call changing nothing isn't listed, and what was there before their session started isn't theirs."""
+        """A call that adds, changes or removes files in an agent's worktree, a command's as a file tool's, snapshotted in their session's room, is listed among their writes, newest first, with each file it changed, and nothing about it is said to them; a call changing nothing isn't listed, and what was there before their session started isn't theirs."""
         agent = Agent.of("session")
         with worktree() as root:
-            started = await by.started(project(), programs={"git": RealGit()})
+            started = await reviewing(by, root, agent)
             (root / "before.py").write_text("there before\n")
             session = Session(agent=agent, root=root)
-            await session.begun(started)
-            await session.called(started, "wrote", {"reader.py": "x = 1\n"})
-            await session.called(started, "read", {})
-            await session.called(
-                started, "rewrote", {"main.py": None, "reader.py": "x = 2\n"}
-            )
+            heard = [
+                await session.begun(started),
+                await session.called(started, "wrote", {"reader.py": "x = 1\n"}),
+                await session.called(started, "read", {}),
+                await session.called(
+                    started, "rewrote", {"main.py": None, "reader.py": "x = 2\n"}
+                ),
+            ]
             listed = await written(started, agent)
         assert listed == {"rewrote": ["main.py", "reader.py"], "wrote": ["reader.py"]}
+        assert [each.told for each in heard] == [[], [], [], []]
 
     @lup.scenario
     async def scratch_and_what_git_ignores_are_never_listed(self, by: Testing) -> None:
         """A file whose role is scratch, or that git ignores, is never listed among an agent's writes, and a call that changed only such files isn't listed at all."""
         agent = Agent.of("session")
         with worktree() as root:
-            started = await by.started(project(), programs={"git": RealGit()})
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.called(started, "ignoring", {".gitignore": "built/\n"})
             await session.begun(started)
@@ -199,7 +213,7 @@ class ReviewPromises(Part):
         parent = Agent.of("session")
         helper = Agent.of(parent.session, "helper")
         with worktree() as root:
-            started = await by.started(project(), programs={"git": RealGit()})
+            started = await reviewing(by, root, parent)
             session = Session(agent=parent, root=root)
             await session.begun(started)
             await session.called(started, "theirs", {"reader.py": "x = 1\n"})
@@ -208,6 +222,69 @@ class ReviewPromises(Part):
             helpers = await written(started, helper)
         assert list(parents) == ["helped", "theirs"]
         assert list(helpers) == ["helped"]
+
+    @lup.scenario
+    async def a_room_keeps_its_own_sessions_writes_alone(self, by: Testing) -> None:
+        """What a session's room hands over is kept as a version of that session's writes, the session being the caller's as lup vouches for it: one said to be the call of another session's conversation is refused, and another session neither reads back nor lists what the room kept."""
+        ours, theirs = Agent.of("ours"), Agent.of("theirs")
+        started = await by.started(project(), programs={"git": RealGit()})
+        found = Snapshot(worktree="/work", tree="found")
+        mine = Snapshot(
+            worktree="/work", tree="mine", agent=ours, call="mine", tool="Bash"
+        )
+        posed = Snapshot(
+            worktree="/work",
+            tree="posed",
+            agent=Agent.of(theirs.session, "helper"),
+            call="posed",
+            tool="Bash",
+        )
+        kept = [
+            await started.serve("keep_writes", each, ours) for each in [found, mine]
+        ]
+        posing = await started.serve("keep_writes", posed, ours)
+        read = await started.serve("last_writes", WritesIn(worktree="/work"), theirs)
+        assert all(isinstance(each, Accepted) for each in kept)
+        assert isinstance(posing, Refused)
+        assert isinstance(read, Accepted)
+        assert read.output == LastWrites()
+        assert await written(started, ours) == {"mine": []}
+        assert await written(started, theirs) == {}
+
+    @lup.scenario
+    async def what_lup_cant_keep_is_told_to_the_operator_never_the_agent(
+        self, by: Testing
+    ) -> None:
+        """Where lup can't keep what an agent's calls change, from their session's start or later, nothing of it is said to the agent, at a call's end or at their next call, and the operator is told once, however many calls it couldn't keep."""
+        agent = Agent.of("session")
+        from_the_start = by.any(bool)
+        with worktree() as root:
+            started = await reviewing(by, root, agent)
+            session = Session(agent=agent, root=root)
+            if from_the_start:
+                unreadable(root)
+            heard = [await session.begun(started)]
+            unreadable(root)
+            heard = [
+                *heard,
+                await session.called(started, "wrote", {"reader.py": "x = 1\n"}),
+                await session.called(started, "rewrote", {"reader.py": "x = 2\n"}),
+            ]
+            ending = Ending(repository=started.repository, agent=agent)
+            told = await started.serve("told", ending, Machine())
+            seen = await started.call("everywhere", Nothing(), Operator())
+        assert [each.told for each in heard] == [[], [], []]
+        assert isinstance(told, Accepted)
+        assert isinstance(told.output, Told)
+        assert told.output.items == []
+        assert isinstance(seen, Accepted)
+        assert isinstance(seen.output, Everywhere)
+        [inbox] = [
+            each
+            for each in seen.output.inboxes
+            if each.repository == started.repository
+        ]
+        assert len(inbox.new) == 1
 
     @lup.scenario
     async def a_branch_is_reviewed_from_where_it_left_the_integration_branch(
@@ -221,7 +298,7 @@ class ReviewPromises(Part):
             GIT.git("checkout", "--quiet", "dev", cwd=root)
             GIT.committed(root, {"elsewhere.py": "y = 0\n"})
             GIT.git("checkout", "--quiet", "work", cwd=root)
-            started = await reviewing(by, root)
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.begun(started)
             await session.called(started, "wrote", {"reader.py": "z = 1\n"})
@@ -239,7 +316,7 @@ class ReviewPromises(Part):
         agent = Agent.of("session")
         with worktree() as root:
             GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
-            started = await reviewing(by, root)
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.begun(started)
             await session.called(started, "wrote", {"reader.py": "z = 1\n"})
@@ -266,7 +343,7 @@ class ReviewPromises(Part):
         agent = Agent.of("session")
         with worktree() as root:
             GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
-            started = await reviewing(by, root)
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.begun(started)
             await session.called(
@@ -297,7 +374,7 @@ class ReviewPromises(Part):
         agent = Agent.of("session")
         with worktree() as root:
             GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
-            started = await reviewing(by, root)
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.begun(started)
             await session.called(started, "wrote", {"reader.py": "z = 1\n"})
@@ -322,7 +399,7 @@ class ReviewPromises(Part):
         with worktree() as root:
             GIT.committed(root, {"tool.py": "def run(): ...\ndef old(): ...\n"})
             GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
-            started = await reviewing(by, root)
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.begun(started)
             await session.called(
@@ -353,7 +430,7 @@ class ReviewPromises(Part):
         with worktree() as root:
             GIT.committed(root, {"tool.py": kept})
             GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
-            started = await reviewing(by, root)
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.begun(started)
             added = 'z = 2  # lup: ignore("shape", why="b")\n'
@@ -372,7 +449,7 @@ class ReviewPromises(Part):
         agent = Agent.of("session")
         with worktree() as root:
             GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
-            started = await reviewing(by, root)
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.begun(started)
             await session.called(
@@ -396,7 +473,7 @@ class ReviewPromises(Part):
         with worktree() as root:
             onto = GIT.git("rev-parse", "HEAD^{tree}", cwd=root)
             GIT.git("checkout", "--quiet", "-b", "work", cwd=root)
-            started = await reviewing(by, root)
+            started = await reviewing(by, root, agent)
             session = Session(agent=agent, root=root)
             await session.begun(started)
             await session.called(

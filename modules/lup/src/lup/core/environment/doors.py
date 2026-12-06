@@ -332,7 +332,9 @@ class Doors(Model):
         where `room` names a session, they're run in its room, and a service
         their code calls is by the agent whose call they're answering, else by
         the session's own; but a service a part one for the whole machine that
-        doesn't hold it calls is by `Machinewide`, wherever it's made
+        doesn't hold it calls is by `Machinewide`, wherever it's made, and one
+        a part not run in rooms calls, made here as the harness makes every
+        part, is by `repository`'s code, as in its own container
         (`Running.speaking`).
         A part holding the project's git directory is given `git`, and one
         holding the operator's SSH agent `ssh`; their GitHub login is among
@@ -384,6 +386,7 @@ class Doors(Model):
                 if room is None
                 else Agent.of(room)
             ),
+            project=Codebase(repository=repository),
             made=[
                 Made(
                     serves=each,
@@ -473,6 +476,11 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     room, the session's agent's, who a service's call made here is by where
     it answers no agent's call of that session, and its part isn't one for
     the whole machine (`speaking`)."""
+    project: Codebase | None = None
+    """The project's own code, which a part made here that isn't run in rooms
+    speaks as where `caller` is a session's agent, as it does in its own
+    container: a room makes its own parts alone, but the harness, standing for
+    one, makes every part of the project (`speaking`)."""
     made: list[Made] = Field(frozen=True)
     """Each part made here, once: never replaced, since `parts` reads it once."""
     beyond: Carrier | None = None
@@ -593,7 +601,7 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             CARRYING.reset(carrying)
 
     def speaking(self, by: Party, part: type[Part] | None = None) -> Party:
-        """Return who a service's call made while answering `by`, as `part`'s code, is by: a part one for the whole machine that doesn't hold it, `Machinewide`, wherever it runs, as its container is vouched for, so what it may call never hangs on where it runs; in a session's room, the agent of that session answering, the subagent where one called, since the room's code is theirs; anywhere else, whose code this is.
+        """Return who a service's call made while answering `by`, as `part`'s code, is by: a part one for the whole machine that doesn't hold it, `Machinewide`, wherever it runs, as its container is vouched for, so what it may call never hangs on where it runs; in a session's room, the agent of that session answering, the subagent where one called, since the room's code is theirs, but the project's own code for a part not run in rooms, as in its own container (`project`); anywhere else, whose code this is.
 
         >>> running = Running(doors=Doors(), caller=Agent.of("s1"), made=[])
         >>> running.speaking(Agent.of("s1", "a7")).id, running.speaking(Agent.of("s2")).id
@@ -602,6 +610,13 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
         holds = None if part is None else part.holds()
         if holds is not None and holds.shared and not holds.machine:
             return Machinewide()
+        if (
+            isinstance(self.caller, Agent)
+            and self.project is not None
+            and holds is not None
+            and not holds.room
+        ):
+            return self.project
         if (
             isinstance(self.caller, Agent)
             and isinstance(by, Agent)

@@ -4,15 +4,23 @@
 *Looking in*).
 
 **Each call is kept as it left the worktree.** A part in each session's own
-room (`Recorder`) keeps the worktree as the session first finds it, then
-snapshots it after every call, whichever conversation of the session made it,
-and keeps the call where the worktree changed: a version of the session's
+room (`Recorder`) snapshots the worktree as the session first finds it, then
+after every call, whichever conversation of the session made it, and where the
+worktree changed, hands the call over to be kept: a version of the session's
 `Writes` in the store, with each file it added, changed or removed. A
 snapshot is the worktree as `git add --all` would commit it, so a command's
 writes count as a file tool's, and nothing reads what a call was given. The
 room is the wall: the machine never reads a worktree a room writes, so whatever
-reads an agent's writes reads what the room's part kept, git's objects in the
-repository's store, each checked against its id, and lup's store.
+reads an agent's writes reads what was kept, git's objects in the repository's
+store, each checked against its id, and lup's store.
+
+**The project's own part keeps it** (`Keeper`), since the store keeps nothing
+a room's code, the agent's own, says: run in the project's container from
+approved code, it keeps what a room hands it as a version of that room's own
+session's writes, the session being the one lup vouches for from where the
+call came, never one the call names. Where lup can't keep a session's writes,
+the operator is told, once for the session, in an item in its agent's name
+(`WritesUnkept`), and the agent never is: it's lup's failure, not theirs.
 
 **A branch is reviewed from the operator's marks** (`Following.changes`): each
 file that differs from the version they last marked reviewed on its branch,
@@ -41,12 +49,53 @@ marked settled, so they read at landing only what they haven't marked.
 
 from lup.core.doors.parties import Agent
 from lup.core.types import Model
+from lup.review.records import FileWrite, Writes
 
 
 class WritesOf(Model):
     """Whose writes to show: an agent, with the subagents of theirs."""
 
     agent: Agent
+
+
+class WritesIn(Model):
+    """A worktree the calling session works in, by its root as the session's room mounts it: where to read back the last version kept of the session's writes."""
+
+    worktree: str
+
+
+class LastWrites(Model):
+    """The last version kept of a session's writes in a worktree; none where none is."""
+
+    version: Writes | None = None
+
+
+class Snapshot(Model):
+    """The calling session's worktree as its room's part snapshotted it, after one of its calls or as the session found it: what the room hands over to be kept as the next version of the session's writes there.
+
+    Its session is the caller's, as lup vouches for it from where the call
+    came: a snapshot names none.
+    """
+
+    worktree: str
+    """The worktree's root, as the session's room mounts it."""
+    branch: str | None = None
+    head: str | None = None
+    tree: str
+    """The worktree's files, as a tree in the repository's store."""
+    agent: Agent | None = None
+    """The conversation whose call it is, the session's own or a subagent's;
+    none where it's the worktree as the session found it."""
+    call: str | None = None
+    tool: str | None = None
+    changed: list[FileWrite] = []
+    """Each file that differs from the last version kept, in path order."""
+
+
+class Unkept(Model):
+    """Why the calling session's room couldn't snapshot what a call changed: for the operator, never the agent."""
+
+    why: str
 
 
 class Marking(Model):
@@ -66,4 +115,12 @@ class LandingFiles(Model):
     after: str
 
 
-__all__ = ["LandingFiles", "Marking", "WritesOf"]
+__all__ = [
+    "LandingFiles",
+    "LastWrites",
+    "Marking",
+    "Snapshot",
+    "Unkept",
+    "WritesIn",
+    "WritesOf",
+]
