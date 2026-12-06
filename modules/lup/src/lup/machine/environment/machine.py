@@ -208,9 +208,9 @@ class Inward(MutableModel, Carrier, arbitrary_types_allowed=True):
 
     @override
     async def heeded(self, event: Event) -> Heeded:
-        """Tell nobody beyond the machine: an event the machine's own parts fire is heard by its own parts alone, which `Running` told already."""
+        """Tell nobody beyond the machine: an event the machine's own parts fire is heard by its own parts alone, which `Running` told already; saying nobody here heard it, a project's part hearing it, which isn't told, is unheard, and `Running` refuses it."""
         del event
-        return Heeded()
+        return Heeded(heard=[])
 
     @override
     async def carried(self, method: Method, value: BaseModel) -> Answer | JsonValue:

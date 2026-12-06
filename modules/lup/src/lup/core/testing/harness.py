@@ -135,11 +135,44 @@ class ProgramRun(Model):
     """The directory it was run from; none where it ran where its part runs."""
 
 
+class EventTold(Model):
+    """An event a part's code told (`lup.heeded`), as the harness saw it told: the event, each part of the project hearing it, and what the code telling it was answered."""
+
+    event: SerializeAsAny[Event]
+    hearers: list[str]
+    """Each part of the project whose methods run at the event's class, by its
+    name, `module.Part`, whether it runs or not: every part that should hear
+    it."""
+    answered: Heeded
+    """What the code telling it was answered: the parts that heard it, those
+    that didn't, and the refusal, where it's refused."""
+    ran: int = 0
+    """How many of the programs over the stretch it's told in ran before it was
+    told: it comes after `programs[:ran]`, and before the rest."""
+
+    def missed(self) -> list[str]:
+        """Return each part hearing it that didn't hear it, by its name.
+
+        >>> told = EventTold(event=Event(), hearers=["a.A", "b.B"], answered=Heeded(heard=["a.A"]))
+        >>> told.missed()
+        ['b.B']
+        """
+        heard = self.answered.heard or []
+        return [each for each in self.hearers if each not in heard]
+
+    def through(self) -> bool:
+        """Say whether it went through: every part hearing it heard it, and none refused it."""
+        return self.answered.refused is None and not self.missed()
+
+
 class Effects(Model):
-    """What lup did outside over a stretch of a run, as an invariant reads it: the programs its parts ran."""
+    """What lup did outside over a stretch of a run, as an invariant reads it: the programs its parts ran, and the events their code told, each where it was told among them."""
 
     programs: list[ProgramRun] = []
     """Each program run over the stretch, in order, git's among them."""
+    told: list[EventTold] = []
+    """Each event a part's code told over the stretch, in order, with what it
+    was answered."""
 
     def ran(self, program: str, *starting: str) -> list[list[str]]:
         """Return the arguments of each run of the program named `program` whose arguments start with `starting`, in order.
@@ -154,6 +187,18 @@ class Effects(Model):
             and each.arguments[: len(starting)] == [*starting]
         ]
 
+    def ran_after(
+        self, told: EventTold, program: str, *starting: str
+    ) -> list[list[str]]:
+        """Return the arguments of each run of the program named `program` whose arguments start with `starting`, in order, that ran after `told`, one of these events.
+
+        >>> rung = EventTold(event=Event(), hearers=[], answered=Heeded(), ran=1)
+        >>> runs = [ProgramRun(program="bell", arguments=[each]) for each in ["a", "b"]]
+        >>> Effects(programs=runs, told=[rung]).ran_after(rung, "bell")
+        [['b']]
+        """
+        return Effects(programs=self.programs[told.ran :]).ran(program, *starting)
+
 
 class Step[S = None](Effects):
     """One step of a run, as an invariant checked after every slice reads it: a slice of a call, from one `await` to the next, with the module's state before and after it, and what it ran.
@@ -163,9 +208,11 @@ class Step[S = None](Effects):
     *Invariants*); a plain `Step` reads none, its `before` and `after` none,
     for an invariant over what a call does rather than what a module holds.
     Where calls overlap, each slice of each is a step of its own, so an
-    invariant sees what that call changed and ran, and when. A slice no call
-    runs, as a task a part starts with itself, is checked at rest
-    (`Settled`).
+    invariant sees what that call changed, ran and told, and when. A slice no
+    call runs, as a task a part starts with itself, is checked at rest
+    (`Settled`). What the call did from its start, this slice included, the
+    step reads in `so_far`, for what a call must never do once it did
+    something else, as pushing once what it publishes was refused.
     """
 
     before: S
@@ -175,6 +222,9 @@ class Step[S = None](Effects):
     """What the call answered, on the slice that ended it; none on the
     slices before."""
     after: S
+    so_far: Effects = Effects()
+    """What the call ran and told from its start to this slice's end, in
+    order, each event where it was told among the call's programs."""
 
     def by(self) -> Party:
         """Return who made the call."""
@@ -254,9 +304,12 @@ class Reaching(ABC):
 
 
 class Heard(MutableModel):
-    """What the harness's stand-in for a part's programs heard: each run asked for, in order."""
+    """What the harness heard its parts do outside: each program run asked for of its stand-in, and each event their code told, in order."""
 
     runs: list[ProgramRun] = []
+    told: list[EventTold] = []
+    """Each event a part's code told, each `ran` counting every run heard
+    before it."""
 
 
 class Answering(Model):
@@ -575,6 +628,7 @@ class Testing(Party, ABC):
         room: str | None = None,
         git: Path | None = None,
         alone: bool = False,
+        down: list[str] | None = None,
     ) -> Started:
         """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class of its modules made once and started, as the code of `repository`, each program its parts run stood in for as `programs` scripts it; where `machine`, as the machine's own parts, a service their code calls being by `Machine`; where `room` names a session, as its room's parts, a service their code calls being by the agent of that session whose call they answer, else by the session's own.
 
@@ -587,10 +641,13 @@ class Testing(Party, ABC):
         it's lup as `lup` typed with no socket to the operator's machine runs
         it, as in the room lup gates its merge in: only the classes holding
         nothing are made, a call to another refused as unreached, and only
-        the invariants whose state is made here checked. Raise `ProjectError`
-        where it doesn't load or resolve, or where a secret a class holds
-        isn't given, as lup's start does. What it started is stopped once the
-        promise ends.
+        the invariants whose state is made here checked. The parts `down`
+        names, each `module.Part`, aren't made, as where their container
+        isn't running: a call to one is refused as unreached, an event one
+        hears goes unheard, and only the invariants whose state is made here
+        are checked. Raise `ProjectError` where it doesn't load or resolve, or
+        where a secret a class holds isn't given, as lup's start does. What it
+        started is stopped once the promise ends.
         """
 
     @abstractmethod

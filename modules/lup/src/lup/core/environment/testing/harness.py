@@ -37,6 +37,7 @@ from lup.core.declaration.module import Module
 from lup.core.declaration.project import Project
 from lup.core.doors.door import Accepted, DoorError, Method, Refused
 from lup.core.doors.events import Event, Heeded
+from lup.core.doors.on import OnDoor
 from lup.core.doors.parties import Agent, Codebase, Party
 from lup.core.doors.parts import (
     Finished,
@@ -50,7 +51,7 @@ from lup.core.doors.parts import (
 from lup.core.doors.saying import Hears, Said, saying
 from lup.core.doors.tool import ToolDoor, ToolSpec
 from lup.core.environment.declaration import Resolved, read, resolve
-from lup.core.environment.doors import Doors, Entry, Running, Serves
+from lup.core.environment.doors import Doors, Entry, Running, Serves, Witness
 from lup.core.environment.running.container import answered, answering
 from lup.core.environment.running.planning import plan_of
 from lup.core.environment.shell import viewed
@@ -67,6 +68,8 @@ from lup.core.testing.harness import (
     BrokenInvariantError,
     Call,
     Crossing,
+    Effects,
+    EventTold,
     Happening,
     Heard,
     Kept,
@@ -415,23 +418,40 @@ class Settling(MutableModel, arbitrary_types_allowed=True):
     running: Running
     invariants: list[Invariant]
     heard: Heard
-    """Each program its parts ran, as the harness's stand-in heard it."""
+    """Each program its parts ran, as the harness's stand-in heard it, and
+    each event their code told."""
     mark: int = 0
     """How many runs it had heard when lup last settled."""
+    told_mark: int = 0
+    """How many events it had heard told when lup last settled."""
 
     def settled(self) -> None:
-        """Check each invariant over lup at rest: its state as it stands, and what ran since it last settled.
+        """Check each invariant over lup at rest: its state as it stands, and what ran and was told since it last settled.
 
         Raise `BrokenInvariantError` where one doesn't hold.
         """
-        programs = self.heard.runs[self.mark :]
+        effects = since(self.heard, self.mark, self.told_mark)
         self.mark = len(self.heard.runs)
+        self.told_mark = len(self.heard.told)
         for each, state in zip(
             self.invariants, read_states(self.invariants, self.running), strict=True
         ):
-            settled = Settled[BaseModel | None](state=state, programs=programs)
+            settled = Settled[BaseModel | None](
+                state=state, programs=effects.programs, told=effects.told
+            )
             if not each.holds(self.running, settled):
                 raise BrokenInvariantError(each.said(), settled)
+
+
+def since(heard: Heard, mark: int, told_mark: int) -> Effects:
+    """Return what `heard` heard after it had heard `mark` runs and `told_mark` events told: each event where it was told among those runs."""
+    return Effects(
+        programs=heard.runs[mark:],
+        told=[
+            each.model_copy(update={"ran": each.ran - mark})
+            for each in heard.told[told_mark:]
+        ],
+    )
 
 
 class Run(MutableModel, arbitrary_types_allowed=True):
@@ -480,11 +500,16 @@ class Calling(MutableModel, arbitrary_types_allowed=True):
     running: Running
     run: Run
     heard: Heard
-    """Each program the started lup's parts ran, as the harness's stand-in heard it: what a slice ran is what it heard during it."""
+    """Each program the started lup's parts ran, as the harness's stand-in heard it, and each event their code told: what a slice ran and told is what it heard during it."""
     states: list[BaseModel | None] = []
     """Each invariant's state, read before the slice that's running."""
     mark: int = 0
     """How many runs it had heard before the slice that's running."""
+    told_mark: int = 0
+    """How many events it had heard told before the slice that's running."""
+    so_far: Effects = Effects()
+    """What the call ran and told in its slices so far, each event's `ran`
+    counting the call's programs."""
     answered: Accepted | Refused | None = None
     """What the call answered, once it has."""
     broken: BrokenInvariantError | None = None
@@ -495,10 +520,23 @@ class Calling(MutableModel, arbitrary_types_allowed=True):
         self.run.slices.append(self.call)
         self.states = read_states(self.invariants, self.running)
         self.mark = len(self.heard.runs)
+        self.told_mark = len(self.heard.told)
 
     def after(self) -> None:
         """Check each invariant over the slice that just ran, keeping the first it broke."""
-        programs = self.heard.runs[self.mark :]
+        effects = since(self.heard, self.mark, self.told_mark)
+        counted = len(self.so_far.programs)
+        if effects.programs or effects.told:
+            self.so_far = Effects(
+                programs=[*self.so_far.programs, *effects.programs],
+                told=[
+                    *self.so_far.told,
+                    *(
+                        each.model_copy(update={"ran": each.ran + counted})
+                        for each in effects.told
+                    ),
+                ],
+            )
         steps = [
             (
                 each,
@@ -507,7 +545,9 @@ class Calling(MutableModel, arbitrary_types_allowed=True):
                     call=self.call,
                     answered=self.answered,
                     after=after,
-                    programs=programs,
+                    programs=effects.programs,
+                    told=effects.told,
+                    so_far=self.so_far,
                 ),
             )
             for each, before, after in zip(
@@ -810,6 +850,33 @@ class StandIn(Model, Runs, arbitrary_types_allowed=True):
         return program.name in self.scripts or self.otherwise is not None
 
 
+class Witnessing(Model, Witness, arbitrary_types_allowed=True):
+    """The harness seeing each event a started lup's parts' code tells, kept with the runs its stand-in hears, each where it was told among them, with every part of the project hearing it."""
+
+    doors: Doors
+    """What the project's modules serve, every part whether it's made or
+    not."""
+    heard: Heard
+
+    @override
+    def witnessed(self, event: Event, heeded: Heeded) -> None:
+        """Keep `event` told, answered `heeded`, after the runs heard so far, with every part of the project hearing it."""
+        hearers = [
+            entry.serves.named()
+            for entry in self.doors.entries()
+            if isinstance(door := entry.method.door, OnDoor)
+            and isinstance(event, door.event)
+        ]
+        self.heard.told.append(
+            EventTold(
+                event=event,
+                hearers=list(dict.fromkeys(hearers)),
+                answered=heeded,
+                ran=len(self.heard.runs),
+            )
+        )
+
+
 def bytes_of(written: bytes | str) -> bytes:
     """Return what a program stood in for writes, as bytes, text as UTF-8."""
     return written.encode() if isinstance(written, str) else written
@@ -1058,8 +1125,9 @@ class Harness(Testing, arbitrary_types_allowed=True):
         room: str | None = None,
         git: Path | None = None,
         alone: bool = False,
+        down: list[str] | None = None,
     ) -> Started:
-        """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class made once and started, or, where `alone`, each holding nothing.
+        """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class made once and started, or, where `alone`, each holding nothing, and none `down` names.
 
         Raise `ProjectError` where it doesn't load or resolve, where a secret a
         class holds isn't given, or where an invariant its modules hold has nowhere to
@@ -1081,6 +1149,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
             room=room,
             git=git,
             alone=alone,
+            down=down,
         )
         planner = Planner(project=project)
         return Started(
@@ -1113,6 +1182,7 @@ class Harness(Testing, arbitrary_types_allowed=True):
         room: str | None = None,
         git: Path | None = None,
         alone: bool = False,
+        down: list[str] | None = None,
     ) -> Reached:
         """Start lup on `project`, as the code of `repository`, or as the parts of the room of the session `room` names, and return its doors as this harness reaches them, every invariant its modules hold checked over each call.
 
@@ -1126,7 +1196,10 @@ class Harness(Testing, arbitrary_types_allowed=True):
         only the classes holding nothing are made, as `lup` typed with no
         socket to the operator's machine makes them, with nothing carrying a
         call beyond them, and an invariant is checked only where its class and
-        its state are made here (`Invariant.here`).
+        its state are made here (`Invariant.here`). The parts `down` names,
+        each `module.Part`, aren't made either, as where their container isn't
+        running. Each event their code tells is kept with the runs heard
+        (`Witnessing`).
         """
         resolved = self.resolving.resolved(project)
         held = [
@@ -1148,18 +1221,17 @@ class Harness(Testing, arbitrary_types_allowed=True):
         lasting = tempfile.TemporaryDirectory(prefix="lup-run-")
         lent = tempfile.TemporaryDirectory(prefix="lup-lent-")
         self.run.kept.extend([kept, lasting, lent])
+        stopped = down or []
+        made = [
+            each.named()
+            for each in resolved.doors.served
+            if not (alone and each.part.holds().anything())
+            and each.named() not in stopped
+        ]
         running = await resolved.doors.started(
             repository,
             given,
-            only=(
-                [
-                    each.named()
-                    for each in resolved.doors.served
-                    if not each.part.holds().anything()
-                ]
-                if alone
-                else None
-            ),
+            only=made if alone or stopped else None,
             data=Path(kept.name),
             runtime=Path(lasting.name),
             runs=stand,
@@ -1167,12 +1239,13 @@ class Harness(Testing, arbitrary_types_allowed=True):
             room=room,
             git=git or Path(lent.name),
             ssh=SshAgent(socket=Path(lent.name) / "agent.sock", home=Path(lent.name)),
+            witness=Witnessing(doors=resolved.doors, heard=stand.heard),
         )
         self.run.started.append(running)
         held = [
             each
             for each in invariants(running.doors)
-            if not alone or each.here(running)
+            if not (alone or stopped) or each.here(running)
         ]
         settling = Settling(
             running=running,

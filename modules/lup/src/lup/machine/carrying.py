@@ -27,11 +27,11 @@ from pydantic import Field, JsonValue, TypeAdapter, ValidationError
 
 import lup
 from lup.core.doors.door import RefusedError
-from lup.core.doors.events import Heeded
+from lup.core.doors.events import Heeded, Unheard
 from lup.core.doors.parties import Agent, Codebase, Machine, Machinewide, Operator
 from lup.core.doors.parts import Part, Runtime
 from lup.core.errors import LupError
-from lup.core.running.plan import DEV, Name, Plan
+from lup.core.running.plan import DEV, Name, PartPlan, Plan
 from lup.core.running.wire import (
     Answered,
     Call,
@@ -46,6 +46,9 @@ from lup.core.running.wire import (
     read,
 )
 from lup.core.types import Model
+from lup.inbox.part import Inboxes
+from lup.inbox.records import Item
+from lup.inbox.said import Posting
 
 REPLIED = TypeAdapter[Reply](Reply)
 
@@ -219,7 +222,54 @@ class Telling(Model):
     given: JsonValue
 
 
-class Carrying(Part, machine=True, shared=True):
+class Missed(Model):
+    """A part of a project that didn't hear an event its project's code fired, and why, as the operator was told it."""
+
+    repository: str
+    part: str
+    """The part, `module.Part`."""
+    why: str
+
+
+class EventUnheard(Item):
+    """An event a project's code fired that lup refused, as a part hearing it didn't hear it, and why, as the operator is told it: news, in lup's own name, since what keeps the part from hearing is theirs to look at, and there's nothing to answer."""
+
+    kind: str = "machine:event-unheard"
+
+
+def unplaced(part: PartPlan) -> str:
+    """Say why `part`, which hears an event a project's code fired, isn't told it, no container of the project running it: the machine runs it, which a project's event never reaches; it waits on what it holds, which the operator gives; or it isn't running.
+
+    >>> from lup.core.doors.parts import Holds
+    >>> unplaced(PartPlan(module="private", part="Guard", holds=Holds(secrets=["key"])))
+    "isn't running: it waits on a secret, or on what the machine lends it, which the operator gives"
+    """
+    if part.holds.machine or part.holds.shared:
+        return (
+            "is one the machine runs, which an event a project's code fires never "
+            "reaches"
+        )
+    if part.apart():
+        return (
+            "isn't running: it waits on a secret, or on what the machine lends it, "
+            "which the operator gives"
+        )
+    return "isn't running"
+
+
+def unheard_in(
+    hearing: list[str], why: str, detail: str, *, again: bool = False
+) -> Heeded:
+    """Return an event unheard by each part in `hearing`, one container's, for `why`, the operator reading `detail` beside it, each part hearing it there in a moment where `again`."""
+    return Heeded(
+        heard=[],
+        unheard=[
+            Unheard(part=each, why=why, detail=detail, again=again) for each in hearing
+        ],
+    )
+
+
+class Carrying(Part, machine=True, shared=True, calls=[Inboxes]):
     """The machine's part deciding where each call goes, and who it's by, from the socket it came in on."""
 
     sockets: Runtime
@@ -251,6 +301,9 @@ class Carrying(Part, machine=True, shared=True):
     changes: asyncio.Event = Field(default_factory=asyncio.Event)
     """Set as a container comes to answer one call fewer, then made anew: what
     a wait for a container to drain waits on."""
+    missed: list[Missed] = []
+    """Each part the operator was told didn't hear an event its project's code
+    fired, with why, so each is told once while the machine runs (`tell`)."""
 
     def operator(self) -> Path:
         """Return the operator's directory of sockets, which no container mounts: a call coming in there is the operator's."""
@@ -436,13 +489,20 @@ class Carrying(Part, machine=True, shared=True):
 
     @lup.service
     async def fired(self, telling: Telling, by: Machine) -> Heeded:
-        """Carry a part's own event to every part of its project hearing it in the project's other containers, and return what they answered: their words in that order, and the first refusal, after which none is told.
+        """Carry a part's own event to every part of its project hearing it in the project's other containers, and return what they answered: their words in that order, the parts that heard it, and the first refusal, after which none is told.
 
         Only a project's own code fires one, from its container, to its own
         project's parts alone; the container it came from told its own parts
-        already. A container hearing it that doesn't answer, or refuses to read
-        it, refuses it, since a check that didn't run let nothing through.
-        Raise `RefusedError` where the directory is no project's container.
+        already. Every other part of its plan hearing it is accounted for, and
+        one that doesn't hear it refuses it, since a check that didn't run lets
+        nothing through (`Heeded.unheard`): one no container of the project
+        runs, as one waiting on a secret, refuses it before any is told
+        (`unplaced`); so does one whose container doesn't answer, which it may
+        in a moment, as a container starting once the operator approves a
+        commit doesn't yet, one whose container can't read it, and one its
+        container says didn't hear it, failing as it heard it. The operator is
+        told of each (`tell`). Raise `RefusedError` where the directory is no
+        project's container.
         """
         del by
         vouched = self.vouched(telling.directory, None)
@@ -454,40 +514,148 @@ class Carrying(Part, machine=True, shared=True):
             )
             raise RefusedError(message)
         plan = self.plans.get(repository)
-        hearers = (
-            []
-            if plan is None
-            else [each for each in plan.parts if telling.event in each.hears]
+        firing = next(
+            (each for each in self.placements if each.directory == telling.directory),
+            None,
         )
-        placements = [
+        hearers = [
             each
-            for each in self.placements
-            if each.repository == repository
-            and each.directory != telling.directory
-            and any(part.named() in each.parts for part in hearers)
+            for each in ([] if plan is None else plan.parts)
+            if telling.event in each.hears
+            and (firing is None or each.named() not in firing.parts)
         ]
+        placed = {
+            each.named(): next(
+                (
+                    placement
+                    for placement in self.placements
+                    if placement.repository == repository
+                    and each.named() in placement.parts
+                ),
+                None,
+            )
+            for each in hearers
+        }
+        absent = [
+            Unheard(part=each.named(), why=unplaced(each))
+            for each in hearers
+            if placed[each.named()] is None
+        ]
+        if absent:
+            return await self.unheard(
+                repository, telling.event, Heeded(heard=[]), absent
+            )
+        placements = list(
+            {
+                placement.container: placement
+                for placement in placed.values()
+                if placement is not None
+            }.values()
+        )
         call = EventCalled(event=telling.event, given=telling.given, by=vouched.by)
-        told: list[str] = []
+        answered = Heeded(heard=[])
         for placement in placements:
-            try:
-                if self.forwards is None:
-                    message = "the machine forwards nothing yet"
-                    raise RefusedError(message)
-                answer = await self.forwards.forwarded(
-                    placement.listening(), call.model_dump_json().encode()
+            hearing = [each for each, at in placed.items() if at == placement]
+            there = await self.heard_in(placement, call, hearing)
+            answered = answered.then(there)
+            if there.unheard:
+                return await self.unheard(
+                    repository, telling.event, answered, there.unheard
                 )
-                reply = read(answer, REPLIED)
-            except (OSError, LupError, ValidationError) as lost:
-                refused = f"`{placement.container}`, hearing `{telling.event}`, didn't answer: {lost}"
-                return Heeded(told=told, refused=refused)
+            if there.refused is not None:
+                return answered
+        return answered
+
+    async def heard_in(
+        self, placement: Placement, call: EventCalled, hearing: list[str]
+    ) -> Heeded:
+        """Carry an event to the container `placement` says, whose parts named in `hearing` hear it, and return what they answered, each of them accounted for: one its container doesn't say heard it, or each where its container doesn't answer or can't read it, didn't (`Heeded.unheard`). A container that doesn't say who heard it (`Heeded.heard`) is taken at its refusal alone."""
+        container = placement.container
+        try:
+            if self.forwards is None:
+                message = "nothing carries an event to a container here"
+                raise RefusedError(message)
+            answer = await self.forwards.forwarded(
+                placement.listening(), call.model_dump_json().encode()
+            )
+        except OSError as lost:
+            why = (
+                f"doesn't answer in its container `{container}`: it may be starting, "
+                "as a container does once the operator approves a commit"
+            )
+            return unheard_in(hearing, why, str(lost), again=True)
+        except LupError as lost:
+            why = f"isn't reached in its container `{container}`"
+            return unheard_in(hearing, why, str(lost))
+        try:
+            reply = read(answer, REPLIED)
             if not isinstance(reply, Answered):
-                refused = f"`{placement.container}`, hearing `{telling.event}`, refused to read it: {reply.rejection.reason}"
-                return Heeded(told=told, refused=refused)
+                why = f"couldn't read it in its container `{container}`"
+                return unheard_in(hearing, why, reply.rejection.reason)
             heeded = Heeded.model_validate(reply.output)
-            told = [*told, *heeded.told]
-            if heeded.refused is not None:
-                return Heeded(told=told, refused=heeded.refused)
-        return Heeded(told=told)
+        except (LupError, ValidationError) as lost:
+            why = f"answered in its container `{container}` with what lup can't read"
+            return unheard_in(hearing, why, str(lost))
+        if heeded.refused is not None or heeded.heard is None:
+            return heeded
+        accounted = [*heeded.heard, *(each.part for each in heeded.unheard)]
+        untold = [
+            Unheard(part=each, why=f"said nothing of it in its container `{container}`")
+            for each in hearing
+            if each not in accounted
+        ]
+        return heeded.then(Heeded(heard=[], unheard=untold))
+
+    async def unheard(
+        self, repository: str, event: str, answered: Heeded, unheard: list[Unheard]
+    ) -> Heeded:
+        """Return `answered` refused for `unheard`, the parts of `repository` that didn't hear `event`, as `Heeded.missing` says it, the operator told of each (`tell`)."""
+        told = await self.tell(repository, event, unheard)
+        missing = Heeded.missing(unheard, told=told)
+        return Heeded(
+            told=answered.told,
+            refused=missing.refused,
+            heard=answered.heard,
+            unheard=missing.unheard,
+        )
+
+    async def tell(self, repository: str, event: str, unheard: list[Unheard]) -> bool:
+        """Tell the operator the parts of `repository` in `unheard` didn't hear `event`, which its code fired, so what it was about didn't go ahead, each with why: once for each part and why while the machine runs, in an item of lup's own, news, since what keeps a part from hearing is theirs to look at, and there's nothing to answer. Say whether they know of each now; where the inbox can't take it, they don't.
+
+        A part that may hear it in a moment, its container starting, is told
+        too, since one that has stopped instead says the same.
+        """
+        untold = [
+            each
+            for each in unheard
+            if Missed(repository=repository, part=each.part, why=each.why)
+            not in self.missed
+        ]
+        if not untold:
+            return True
+        said = "; ".join(
+            f"`{each.part}` {each.why}" + (f" ({each.detail})" if each.detail else "")
+            for each in untold
+        )
+        text = (
+            f"lup refused `{event}`, which {repository}'s code fired before what it "
+            f"was about, as not every part hearing it heard it: {said}. What it was "
+            "about didn't go ahead, and won't until each hears it."
+        )
+        try:
+            await Inboxes.post(
+                Posting.of(EventUnheard, repository=repository, text=text)
+            )
+        except RefusedError:
+            return False
+        self.missed = [
+            *self.missed,
+            *(
+                Missed(repository=repository, part=each.part, why=each.why)
+                for each in untold
+            ),
+        ]
+        return True
 
     @lup.service
     async def routed(self, arrival: Arrival, by: Machine) -> Route:

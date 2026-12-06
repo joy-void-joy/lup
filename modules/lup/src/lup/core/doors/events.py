@@ -35,11 +35,73 @@ class Event(Model):
     session's is."""
 
 
+class Unheard(Model):
+    """A part that should have heard an event a part fired and didn't, which refuses the event: the part, why it didn't, and whether it may in a moment."""
+
+    part: str
+    """The part, by its name in the plan, `module.Part`."""
+    why: str
+    """Why it didn't hear it, following its name, as whoever's refused reads
+    it: `isn't running: …`."""
+    detail: str = ""
+    """What the operator reads beside `why`, never whoever's refused: what
+    failed, in its own words."""
+    again: bool = False
+    """Whether it may hear it in a moment, as a part whose container is
+    starting will: trying again then is worth it. Otherwise what keeps it from
+    hearing is the operator's to fix."""
+
+
 class Heeded(Model):
-    """What the methods run at an event answered: each one's words, in order, and the refusal, where one refused."""
+    """What the methods run at an event answered: each one's words, in order, and the refusal, where one refused; and, for an event a part fired, which parts heard it and which didn't.
+
+    An event a part fires goes through only where every part hearing it heard
+    it and none refused: one that should have and didn't refuses it too
+    (`unheard`), since a check that didn't run lets nothing through.
+    """
 
     told: list[str] = []
     refused: str | None = None
+    heard: list[str] | None = None
+    """Each part whose methods run at it ran, by its name, `module.Part`, in
+    order: to their end, or to the one refusing it. None where what answered
+    doesn't say, as code that doesn't keep who heard it: whoever carried the
+    event there takes its refusal alone, rather than refusing every event it
+    carries until both run code that does."""
+    unheard: list[Unheard] = []
+    """Each part that should have heard it and didn't, which refuses it,
+    `refused` saying why."""
+
+    @classmethod
+    def missing(cls, parts: list[Unheard], *, told: bool = False) -> Heeded:
+        """Return an event refused for `parts`, which should have heard it and didn't: each by its name and why, then what to do, which is to try again in a moment where each may hear it then, else that it's the operator's to fix, and that lup has told them, where it has (`told`).
+
+        >>> Heeded.missing([Unheard(part="private.Guard", why="is starting", again=True)]).refused
+        'refused, as not every part checking it heard it: `private.Guard` is starting. Try again in a moment.'
+        """
+        said = "; ".join(f"`{each.part}` {each.why}" for each in parts)
+        then = (
+            "Try again in a moment."
+            if all(each.again for each in parts)
+            else "That's the operator's to fix, and lup has told them."
+            if told
+            else "That's the operator's to fix."
+        )
+        refused = f"refused, as not every part checking it heard it: {said}. {then}"
+        return cls(refused=refused, heard=[], unheard=parts)
+
+    def then(self, later: Heeded) -> Heeded:
+        """Return what these methods answered, then `later`'s, told after them: the words, the parts that heard it and those that didn't, in order, and the first refusal; which parts heard it isn't said where either doesn't say it."""
+        return Heeded(
+            told=[*self.told, *later.told],
+            refused=self.refused if self.refused is not None else later.refused,
+            heard=(
+                None
+                if self.heard is None or later.heard is None
+                else [*self.heard, *later.heard]
+            ),
+            unheard=[*self.unheard, *later.unheard],
+        )
 
 
 class Starting(Event):
