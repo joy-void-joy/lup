@@ -1654,6 +1654,36 @@ class SessionsPromises(Part):
         assert mounted(planning.arguments, configuration / everyone) == []
 
     @lup.scenario
+    async def a_sessions_room_reads_the_repositorys_own_layer(
+        self, by: Testing
+    ) -> None:
+        """A session's room is lent the repository's own layer, where the operator keeps one, read-only where the room's `lup` reads it, under the room's home: the gate there keys its pass on the same layer `land` looks a pass up with on the machine, so a branch whose gate passed in its room lands. The machine's layer is lent to no room, whether it's there or not."""
+        machine_layer, own = by.any(bool), by.any(bool)
+        everyone = "lup/lup_project.local.py"
+        alone = f"lup/repositories/{REPOSITORY}/lup_project.local.py"
+        files = {
+            **({everyone: "project = None\n"} if machine_layer else {}),
+            **({alone: "project = None\n"} if own else {}),
+        }
+        async with machined(by, layers=files) as machine:
+            session = await machine.begun(by.any(Named).name)
+            room = machine.room(session)
+            configuration = machine.common.parent / "configuration"
+        [home] = [
+            Path(each.removeprefix("--env=HOME="))
+            for each in room
+            if each.startswith("--env=HOME=")
+        ]
+        reads = mounted(room, home / ".config" / alone)
+        assert len(reads) == (1 if own else 0)
+        for each in reads:
+            assert source_of(each) == configuration / alone
+            assert "ro=true" in each
+        assert not any(
+            source_of(each) == configuration / everyone for each in mounts(room)
+        )
+
+    @lup.scenario
     async def a_subagents_call_to_lups_tools_is_stamped(self, by: Testing) -> None:
         """A call about to run, as a session's hook says it, is read with the session's runtime: a subagent's call to one of lup's own tools is answered with what it's given and lup's stamp of their conversation beside it; the session's own conversation's call, or a call to another tool, runs as it is, unstamped; a hook from the room of a session lup never started is refused."""
         called, stranger = by.any(Called), by.any(Agent)
