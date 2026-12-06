@@ -1182,8 +1182,8 @@ class Store(Model, Responding):
         """Answer a `cat-file` run, each object asked on its own line: its size on a line, its content, then a newline, or its kind alone where only that's asked; a `merge-base --is-ancestor` run by the commits' parents; and a `diff` run, as git's saying two directories differ."""
         if "diff" in arguments:
             return Answering(status=1, output=DIFF)
-        match arguments[-4:]:
-            case ["merge-base", "--is-ancestor", ancestor, commit]:
+        match arguments:
+            case [*_, "merge-base", "--is-ancestor", ancestor, commit]:
                 return Answering(status=0 if ancestor in self.history(commit) else 1)
             case _:
                 pass

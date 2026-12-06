@@ -196,7 +196,7 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
     async def rolling_back(self, approving: Approving) -> None:
         """Refuse approving `approving`'s commit where it would roll what runs back: what runs holds it in its history, other than being it, or a later commit was approved after it (`replacing`), held or not.
 
-        Where the store no longer holds what runs, as a commit lup made that
+        Where the store doesn't hold what runs, as a commit lup made that
         git pruned, its history can't be read, and `replacing` alone says.
         Raise `RefusedError` saying so, and how to go back on purpose: revert
         on the running branch, and approve that; `GitError` where git can't

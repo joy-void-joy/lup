@@ -932,7 +932,7 @@ class Landings(
 
         What's approved is read from `Approvals`, never from the event, which
         says only when to look: the queue started again reads whether the tip
-        it waits on is approved now, and waits on again where it isn't, as
+        it waits on is approved by then, and waits on it again where it isn't, as
         where the operator approved another commit. A project with nothing on
         trial composes nothing, the commit approved running as it stands; one
         whose trial can't be composed, git failing say, runs it alone until
