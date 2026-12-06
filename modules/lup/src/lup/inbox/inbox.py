@@ -1238,7 +1238,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
     def settled(
         self, item: Item, text: str, laid: Laid | None = None, *, told: bool = True
     ) -> Outcome:
-        """Keep what came of `item`, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it where `told` says so, answering it, clearing it, and laying it out as `laid` says from then on, where it says (`laid`).
+        """Keep what came of `item`, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it where `told` says so, answering it, clearing it, and laying it out from then on as `laid` says, or, where it says nothing, as its kind does, offering nothing (`laid`).
 
         A settled item is done with, whatever settled it: the operator's act
         on it, which their Space d or `lup done` runs, so the key clears the
@@ -1261,20 +1261,29 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return outcome
 
     def laid(self, item: Item) -> Laid | None:
-        """Return how `item` is laid out beyond its words: as the last of what came of it says, where one re-lays it (`Outcome.relaid`), else as its kind says; none for its words alone.
+        """Return how `item` is laid out beyond its words: as the last of what came of it says, where one re-lays it (`Outcome.relaid`), else as its kind says, offering nothing once something came of it; none for its words alone.
 
-        Only a module's own kind of item is settled, so only such an item's
-        answers are read: the inbox's own kinds, each named `inbox:`, are
-        laid out as their kind says, with no read of the store each.
+        What its kind offers is what can be done with it while it waits on
+        the operator: once its module settled it, nothing is left to do on it
+        but what came of it says, so the key on it clears it, and no command
+        offered on it acts on what no longer stands, as a yes to a commit a
+        later one replaced would roll back what runs. Only a module's own kind
+        of item is settled, so only such an item's answers are read: the
+        inbox's own kinds, each named `inbox:`, are laid out as their kind
+        says, with no read of the store each.
         """
         if item.kind.startswith(OWN_KINDS):
             return item.laid()
-        relaid = [
-            each.relaid
-            for each in self.answered_by(item)
-            if isinstance(each, Outcome) and each.relaid is not None
+        outcomes = [
+            each for each in self.answered_by(item) if isinstance(each, Outcome)
         ]
-        return relaid[-1] if relaid else item.laid()
+        relaid = [each.relaid for each in outcomes if each.relaid is not None]
+        if relaid:
+            return relaid[-1]
+        laid = item.laid()
+        if laid is None or not outcomes:
+            return laid
+        return laid.model_copy(update={"offers": []})
 
     def withdrawn(self, by: AgentRecord, item: Item, why: str) -> None:
         """Take back `by`'s `item`, saying why: it waits on nobody after."""

@@ -9,7 +9,11 @@ and offering `done`, approving it (`yes`: the approval recorded by `Approvals`,
 the project opened again at it where it's registered), and `decline`, keeping
 what runs (`keep_running`). Either answers the item. Asked again of the same
 commit, it's the same item; of a later one, the earlier is answered, saying the
-later waits (`README.md` here, *Approvals*).
+later waits (`README.md` here, *Approvals*). An item answered offers neither
+from then on, so the operator's Space d on it clears it (`Inbox.laid`), and
+either, reached on it another way, is refused (`still_asked`): only the item
+waiting answers for its project, and a yes to a commit a later one replaced
+would roll back what runs.
 """
 
 from pathlib import PurePosixPath
@@ -198,11 +202,12 @@ class Reviews(
         file.parent.mkdir(exist_ok=True)
         file.write_text(waited.model_dump_json())
 
-    async def answered(self, waiting: Waiting, text: str) -> None:
-        """Answer the item asking for `waiting`'s approval in `text`, and keep that none waits for its project, where it was that one.
+    def still_asked(self, waiting: Waiting) -> None:
+        """Refuse answering `waiting`'s item where it asks nothing more: answered already, or asked again of a later commit, whose item answers for its project.
 
         Raise `RefusedError` where it names no item, as a review laid before
-        its item was numbered does.
+        its item was numbered does, or one that isn't the item waiting for its
+        project, naming the one that is, where one is.
         """
         if waiting.item < 1:
             message = (
@@ -210,6 +215,19 @@ class Reviews(
                 "item of the inbox to answer"
             )
             raise RefusedError(message, about=[waiting.project])
+        found = self.waited(waiting.project)
+        if found is not None and found.item == waiting.item:
+            return
+        since = (
+            "it was answered"
+            if found is None
+            else f"{found.tip:.12} waits on your approval in its place, @{found.item}"
+        )
+        message = f"@{waiting.item} asks nothing more of {waiting.project}: {since}"
+        raise RefusedError(message, about=[waiting.project])
+
+    async def answered(self, waiting: Waiting, text: str) -> None:
+        """Answer the item asking for `waiting`'s approval in `text`, and keep that none waits for its project, where it was that one."""
         await Inboxes.settle(
             Settling(repository=waiting.project, item=waiting.item, text=text)
         )
@@ -362,9 +380,11 @@ class Reviews(
 
         Its project runs it from now, where it's open; the home repository's,
         the machine's own parts too, from `lup restart`. The item asking is
-        answered.
+        answered. Refused where it asks nothing more, or a later commit was
+        approved after this one, which approving it would roll back.
         """
         del by
+        self.still_asked(waiting)
         approving = Approving(commit=waiting.tip, repository=waiting.project)
         await Approvals.granted(approving)
         await self.answered(waiting, f"approved {waiting.tip:.12}")
@@ -382,9 +402,10 @@ class Reviews(
         """Keep what runs of a project, not the commit waiting on you.
 
         The item asking is answered; the question comes again as the
-        project's running branch moves.
+        project's running branch moves. Refused where it asks nothing more.
         """
         del by
+        self.still_asked(waiting)
         await self.answered(waiting, f"kept what runs, not {waiting.tip:.12}")
         return CommitKept(commit=waiting.tip, repository=waiting.project)
 
