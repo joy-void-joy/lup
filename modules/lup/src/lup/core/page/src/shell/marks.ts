@@ -3,9 +3,10 @@
 //
 // Space and a verb's key marks the innermost block at the cursor that offers that verb, or every fold chosen that
 // offers it; the same key again takes the mark off. A block holds one mark at most: marking it with another verb puts
-// that one in the first's place. A mark shows at the end of its block's first line, saying what the send will do.
-// Nothing happens until the draft is sent; the review in the window lists each mark first. vim's `u` takes a change
-// to the marks back, as any change to the draft, and Ctrl+R makes it again (`remarked`).
+// that one in the first's place. A mark shows on its block's first line, as the second lup's did: its glyph at the
+// start, what the send will do at the end, the line between struck through. Nothing happens until the draft is sent;
+// the review in the window lists each mark first. vim's `u` takes a change to the marks back, as any change to the
+// draft, and Ctrl+R makes it again (`remarked`).
 
 import { invertedEffects, isolateHistory } from "@codemirror/commands";
 import { StateEffect, Transaction, type Extension, type Text } from "@codemirror/state";

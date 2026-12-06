@@ -655,6 +655,24 @@ class Stands extends WidgetType {
 }
 
 /** What a block says aside, after its first line, set back: what names it beyond what its line says, as its text form says it there. */
+/** A verb's glyph at the start of the line it marks, in what the operator does' colour, as the second lup drew a box ticked. */
+class Marking extends WidgetType {
+    constructor(readonly glyph: string) {
+        super();
+    }
+
+    override eq(other: Marking): boolean {
+        return other.glyph === this.glyph;
+    }
+
+    override toDOM(): HTMLElement {
+        const drawn = document.createElement("span");
+        drawn.className = "lup-marking";
+        drawn.textContent = `${this.glyph} `;
+        return drawn;
+    }
+}
+
 class Aside extends WidgetType {
     constructor(readonly text: string) {
         super();
@@ -786,11 +804,12 @@ const drawing = ViewPlugin.fromClass(
                     }
                     const verb = start === line.from && node.block !== null ? shell.marks.on(node) : null;
                     if (verb !== null) {
-                        classes.push("lup-verb");
-                        attributes["data-verb"] = `${glyphOf(verb.offer.verb)} ${verb.offer.says}${verb.held ? " (held back)" : ""}${shell.sending.has(verb.id) ? " · sending…" : ""}`;
+                        classes.push("lup-verb", `lup-verb-${verb.offer.verb}`, ...(verb.held ? ["lup-verb-held"] : []));
+                        attributes["data-verb"] = `⏎ ${verb.offer.says}${verb.held ? " (held back)" : ""}${shell.sending.has(verb.id) ? " · sending…" : ""}`;
                         if (verb.reason !== null) {
                             attributes["data-said"] = verb.reason;
                         }
+                        ranges.push(Decoration.widget({ widget: new Marking(glyphOf(verb.offer.verb)), side: -1 }).range(line.from));
                     }
                     const look = node.block?.block === "diff" || node.block?.block === "code" ? fileLook(node, line.from) : null;
                     if (look !== null && look.change !== "same") {
@@ -981,8 +1000,15 @@ export const look = EditorView.theme(
         },
         ".lup-line.lup-mark[data-mark]::after": { content: '"  " attr(data-mark)', color: "var(--lup-marked)", fontWeight: "700" },
         // A verb marked on a block, at its first line's end: what the send will do, in what the operator wrote's colour.
-        ".lup-verb::after": { content: '"  " attr(data-verb)', color: "var(--lup-comment)", fontWeight: "700" },
+        // A verb marked on a block, as the second lup drew one: its glyph at the line's start and what the send will
+        // do at its end, in what the operator does' colour; the line between struck through and set back, in the error
+        // colour where it's declined; held back, dotted and dimmer.
+        ".lup-verb::after": { content: '"  " attr(data-verb)', color: "var(--lup-comment)", fontWeight: "700", display: "inline-block", textDecoration: "none" },
         ".lup-verb[data-said]::after": { content: '"  " attr(data-verb) "  ◂ " attr(data-said)', color: "var(--lup-trouble)", fontWeight: "700" },
+        ".lup-line.lup-verb": { textDecoration: "line-through 2px var(--lup-muted)" },
+        ".lup-line.lup-verb-decline": { textDecorationColor: "var(--lup-err)" },
+        ".lup-line.lup-verb-held": { textDecorationStyle: "dotted", opacity: "0.5" },
+        ".lup-marking": { color: "var(--lup-comment)", fontWeight: "700", display: "inline-block", textDecoration: "none" },
         ".lup-standing-waiting": { fontWeight: "700" },
         ".lup-quoted": { textDecoration: "underline 2px var(--lup-comment)", textUnderlineOffset: "3px" },
         ".lup-placeholder .lup-counted": { color: "var(--lup-comment)" },
