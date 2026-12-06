@@ -377,8 +377,6 @@ class Sessions(
     failing: str | None = None
     """What the sweep's last look failed with, said in the machine's log: the
     same isn't said again until a look goes; none where the last went."""
-    connecting: timedelta = timedelta(minutes=1)
-    """How long a session's room has to connect its runtime to its holder."""
     arrived: str = (
         "This conversation goes on in lup-next, the third lup, in a room of its "
         "own on the same worktree: the second lup no longer holds it. What it "
@@ -742,7 +740,9 @@ class Sessions(
     async def opened(self, session: Session, begin: Begin) -> Run:
         """Start a session's holder, then its room, which connects its runtime to the holder, and keep it running.
 
-        The room is told its project's guidance, then each tool its agent may
+        It returns once the room has started, whether or not it has connected
+        yet: a turn ordered then is kept by the holder until it has
+        (`lup.machine.environment.sessions.holder`). The room is told its project's guidance, then each tool its agent may
         call that no section names, by its name and summary, from what its
         tool server will offer it, the machine's own tools among them, which
         no module of the project serves (`Guidance.offering`). Raise
