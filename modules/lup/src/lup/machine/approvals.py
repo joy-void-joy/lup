@@ -80,9 +80,12 @@ class Asking(Model):
 
 
 class Approved(Model):
-    """The commit of a project the operator approved last; none before their first approval."""
+    """The commit of a project the operator approved last, and how; none before their first approval."""
 
     commit: Commit | None = None
+    how: Literal["landing", "asked"] | None = None
+    """As a landing's review composed it, or as the operator approved it
+    themselves, answering the question asked before it ran."""
 
 
 class Questioning(Model):
@@ -254,10 +257,12 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
 
     @lup.service
     async def approval(self, asking: Asking, by: Machine) -> Approved:
-        """Return the commit of a project the operator approved last, the last of its approvals kept, which is what of it runs; none before their first approval."""
+        """Return the commit of a project the operator approved last, the last of its approvals kept, which is what of it runs, and how it was approved; none before their first approval."""
         del by
         kept = self.kept(asking.project)
-        return Approved(commit=kept[-1].commit if kept else None)
+        if not kept:
+            return Approved()
+        return Approved(commit=kept[-1].commit, how=kept[-1].how)
 
     @lup.service
     async def question(self, questioning: Questioning, by: Machine) -> Question:

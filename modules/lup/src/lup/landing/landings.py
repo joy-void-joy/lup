@@ -8,6 +8,13 @@ they've lived with it, they accept it onto the integration branch, which this
 part pushes as they would. It's the machine's own, since only the machine's
 parts read the repository's store hash-checked, record an approval and restart
 a project's containers (`README.md` here).
+
+What runs is built on the local integration branch, as the operator approved
+it, not on the remote's: a commit they approved before pushing it runs on,
+and an accept, which merges onto the remote's tip since that's what it pushes,
+meets it there (`Landings.based`, `Landings.live`). Rooms write the store and
+can move the local branch, so a tip of it the operator hasn't approved isn't
+run: lup asks them, as for any change of the running branch.
 """
 
 import asyncio
@@ -50,9 +57,9 @@ from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
 from lup.inbox.said import Citing, FrictionSaid, Posting, Settling, Spoken
 from lup.landing.merging import Composed, Unmerged, apart
-from lup.machine.approvals import Approvals, Approving, Asking
+from lup.machine.approvals import Approvals, Approved, Approving, Asking
 from lup.machine.projects import Locating, Opening, Projects
-from lup.machine.reviews import Reviews
+from lup.machine.reviews import Questioned, Reviews
 from lup.machine.rooms.part import Rooms, Unattended, mounted
 from lup.machine.trees import Commit
 from lup.remote import remotes
@@ -243,15 +250,19 @@ class Trial(Model):
     accepted: Commit | None = None
     """The integration branch's tip this part last pushed, which the operator
     accepted; none before their first accept."""
+    base: Commit | None = None
+    """The commit of the integration branch `live` was last built on, which
+    the operator approved: the local integration branch's tip as they
+    approved it, or the merge this part pushed on their accept; none before
+    the first yes (`Landings.based`)."""
     live: Commit | None = None
-    """What lup last computed for the project to run: the integration branch's
-    tip on the remote as it read it then, with each branch on trial picked
-    merged in; none before the first yes. It runs once approved, as `ran`
-    approves it where it's made of what the operator accepted and reviewed.
-    What runs is the commit they approved last (`Approvals.approval`), which
-    moves past this where the integration branch moves by a push of their
-    own and they approve its tip through the machine's question, neither of
-    which this part hears."""
+    """What lup last computed for the project to run: `base`, with the merge
+    this part last pushed where `base` doesn't hold it, and each branch on
+    trial picked merged in; none before the first yes. `ran` approves it, as
+    it's made of what the operator approved and reviewed alone. What runs is
+    the commit they approved last (`Approvals.approval`), which is this but
+    where they approved a commit themselves since, through the machine's
+    question."""
     out: list[Unmerged] = []
     """Each branch on trial and picked that `live` leaves out, as it doesn't
     merge with what's before it."""
@@ -337,14 +348,27 @@ class RunsAsItWas(Done):
 
 
 class AwaitsReview(Done):
-    """What a project would run, waiting on the operator, since its integration branch moved without their review."""
+    """A commit of the integration branch that moved without the operator's review, which lup asks them about before running it: in the project's inbox, by its item."""
 
     line: ClassVar[str] = (
-        "{integration} moved to {base} without your review: lup asks you "
-        "before running it, and nothing restarted"
+        "{integration} moved to {tip} without your review: lup asks you before "
+        "running it, @{item}"
     )
     integration: str
-    base: Commit
+    tip: Commit
+    item: int
+
+
+class Unasked(Done):
+    """A commit of the integration branch that moved without the operator's review, which lup didn't run, and couldn't ask them about."""
+
+    line: ClassVar[str] = (
+        "{integration} moved to {tip} without your review, which lup runs once "
+        "you approve it, and couldn't ask you: {why}"
+    )
+    integration: str
+    tip: Commit
+    why: str
 
 
 class RunsOnceOpen(Done):
@@ -364,15 +388,23 @@ class RunsAt(Done):
     commit: Commit
 
 
-type Outcome = RunsAsItWas | AwaitsReview | RunsOnceOpen | RunsAt
+type Outcome = RunsAsItWas | RunsOnceOpen | RunsAt
 """What came of a change to a project's trial for what it runs."""
 
 
 class Effect(Model):
-    """What a change to a project's trial did to what it runs: how it runs, and each branch left out."""
+    """What a change to a project's trial did to what it runs: how it runs, each branch left out, and the integration branch's tip it didn't run, unreviewed."""
 
     runs: Outcome
     left_out: list[LeftOut] = []
+    asked: AwaitsReview | Unasked | None = None
+
+
+class Based(Model):
+    """What a project's trial is built on: the commit of the integration branch the operator approved, none where none is known; and the local integration branch's tip, where it moved past it without their review."""
+
+    base: Commit | None = None
+    moved: Commit | None = None
 
 
 class OnTrial(Done, Effect):
@@ -1126,6 +1158,13 @@ class Landings(
     ) -> AcceptedOnto:
         """Put `branch`'s reviewed tip on `project`'s integration branch: merged onto its tip on the remote, the gate run on the merge outside the lock, by lup alone, pushed leased on that tip, merged and gated again where it moved meanwhile; then its branch deleted on the remote, what runs computed again and its agent told.
 
+        It merges onto the remote's tip, since that's what it pushes onto,
+        while what runs is built on the local integration branch the operator
+        approved (`based`): the merge pushed becomes what runs is built on
+        where it holds what that was, so a local branch behind it, not pulled
+        yet, drops nothing; and where it doesn't, as where they approved local
+        commits they hadn't pushed, what runs merges it in (`live`).
+
         Raise `UnqueuedError` where it left the queue (`taken`), and
         `SentBackError` where its review was read against what the integration
         branch doesn't hold, it conflicts, or its merge fails the gate; any
@@ -1185,8 +1224,15 @@ class Landings(
                 accepted = landed.model_copy(
                     update={"ended": "accepted", "queued": None}
                 )
+                try:
+                    onto = trial.base is None or await git.holds(trial.base, merge)
+                except RefusedError:
+                    onto = False
                 trial = trial.with_landing(accepted).model_copy(
-                    update={"accepted": merge}
+                    update={
+                        "accepted": merge,
+                        "base": merge if onto else trial.base,
+                    }
                 )
                 self.keep(project, trial)
                 cleaned = await self.cleaned(project, git, trial, landed, merge)
@@ -1524,25 +1570,55 @@ class Landings(
         return f"{name.text().strip()} <{email.text().strip()}>"
 
     async def ran(self, project: str, trial: Trial) -> Effect:
-        """Keep `trial`, compute what `project` runs from it, approve that where it's made of what the operator accepted and reviewed alone, open the project at it, and say what came of it.
+        """Keep `trial`, compute what `project` runs from it and approve that (`composed`), open the project at it, and say what came of it.
 
         `trial` is kept first, so a change stands where what runs can't be
-        computed, the remote unreachable say, which is said.
+        computed, git failing say, which is said.
         """
         self.keep(project, trial)
         opening = await Projects.registered(Asking(project=project))
-        git = self.repository(opening)
+        effect = await self.composed(project, trial, opening)
+        if not isinstance(effect.runs, RunsAt):
+            return effect
         try:
-            base = await self.remote_tip(project, trial)
-            live = await self.live(opening, trial, base)
+            await Projects.opened(opening)
+        except RefusedError as unopened:
+            runs = RunsOnceOpen(
+                repository=project, commit=effect.runs.commit, why=str(unopened)
+            )
+            return effect.model_copy(update={"runs": runs})
+        return effect
+
+    async def composed(self, project: str, trial: Trial, opening: Opening) -> Effect:
+        """Compute what `project` runs from `trial`, built on the commit of its integration branch the operator approved (`based`), keep it, approve it, as it's made of what they approved and reviewed alone, and say so, the project not opened at it yet; where the local integration branch moved past that commit without their review, ask them, as the machine asks of any change of the running branch, and run it once they approve it.
+
+        Where what runs can't be computed, git failing say, or nothing of the
+        integration branch is known to be approved, what runs stays as it was,
+        which is said.
+        """
+        git = self.repository(opening)
+        approved = await Approvals.approval(Asking(project=project))
+        try:
+            local = await git.branch(trial.integration)
+            based = await self.based(git, trial, approved, local)
         except RefusedError as uncomputed:
             return Effect(runs=RunsAsItWas(why=str(uncomputed)))
-        trial = trial.model_copy(update={"live": live.commit, "out": live.out})
-        self.keep(project, trial)
-        approved = await Approvals.approval(Asking(project=project))
-        accepted = base == trial.accepted or (
-            approved.commit is not None and await git.holds(base, approved.commit)
+        asked = (
+            None
+            if based.moved is None
+            else await self.asked(project, opening, trial, based.moved, based.base)
         )
+        if based.base is None:
+            why = f"nothing of {trial.integration} you approved is known to build on"
+            return Effect(runs=RunsAsItWas(why=why), asked=asked)
+        try:
+            live = await self.live(opening, trial, based.base)
+        except RefusedError as uncomputed:
+            return Effect(runs=RunsAsItWas(why=str(uncomputed)), asked=asked)
+        trial = trial.model_copy(
+            update={"live": live.commit, "out": live.out, "base": based.base}
+        )
+        self.keep(project, trial)
         out = [
             LeftOut(
                 branch=each.branch,
@@ -1554,73 +1630,129 @@ class Landings(
             )
             for each in live.out
         ]
-        if not accepted:
-            return Effect(
-                runs=AwaitsReview(integration=trial.integration, base=base),
-                left_out=out,
-            )
         if approved.commit != live.commit:
             await Approvals.landed(
                 Approving(repository=project, common=opening.common, commit=live.commit)
             )
+        return Effect(
+            runs=RunsAt(repository=project, commit=live.commit),
+            left_out=out,
+            asked=asked,
+        )
+
+    async def based(
+        self, git: Store, trial: Trial, approved: Approved, local: Commit
+    ) -> Based:
+        """Return what `trial`'s project is built on, from the local integration branch's tip, `local`, and the commit approved last, `approved`, which is what runs.
+
+        The base is the commit of the integration branch the operator
+        approved: the one they approved last themselves, through the
+        machine's question, else the one what runs was last built on
+        (`Trial.base`). It moves to `local` where `local` holds it and what
+        runs holds `local`, so nothing `local` brings is new, as a merge this
+        part pushed on their accept, pulled. Where `local` is behind it, what
+        runs stays on it, since building on `local` would drop what they
+        approved, and asking would be refused as a rollback
+        (`lup.machine.approvals`). Where `local` moved past it otherwise, a
+        commit of their own or one a room wrote, since rooms write the store,
+        `local` isn't built on: the base is, and `local` waits on their
+        review. Where no base is known, `local` is built on where what runs
+        holds it, and nothing otherwise.
+        """
+        known = approved.commit if approved.how == "asked" else trial.base
+
+        async def run_holds() -> bool:
+            runs = approved.commit
+            return runs is not None and (local == runs or await git.holds(local, runs))
+
+        if known is None:
+            return Based(base=local) if await run_holds() else Based(moved=local)
+        if local == known or await git.holds(local, known):
+            return Based(base=known)
+        if await git.holds(known, local) and await run_holds():
+            return Based(base=local)
+        return Based(base=known, moved=local)
+
+    async def asked(
+        self,
+        project: str,
+        opening: Opening,
+        trial: Trial,
+        tip: Commit,
+        before: Commit | None,
+    ) -> AwaitsReview | Unasked:
+        """Ask the operator's approval of `tip`, a commit of the integration branch that moved without their review, in the project's inbox, its review showing what changed since `before`, the commit of it they approved (`Reviews.approval_asked`); asked again of the same commit, it's the same item. Say so, or why it couldn't be asked, which leaves `tip` unrun all the same."""
         try:
-            await Projects.opened(opening)
-        except RefusedError as unopened:
-            runs = RunsOnceOpen(
-                repository=project, commit=live.commit, why=str(unopened)
+            waits = await Reviews.approval_asked(
+                Questioned(
+                    project=project, common=opening.common, tip=tip, before=before
+                )
             )
-            return Effect(runs=runs, left_out=out)
-        return Effect(runs=RunsAt(repository=project, commit=live.commit), left_out=out)
+        except RefusedError as unasked:
+            return Unasked(integration=trial.integration, tip=tip, why=str(unasked))
+        return AwaitsReview(integration=trial.integration, tip=tip, item=waits.item)
 
     async def live(self, opening: Opening, trial: Trial, base: Commit) -> Live:
-        """Return what the project at `opening` runs from `trial`: the integration branch's tip, `base`, with each branch on trial and picked merged in, by name, at the tip the operator reviewed, each that doesn't merge with what's before it left out."""
+        """Return what the project at `opening` runs from `trial`: `base`, the commit of the integration branch the operator approved, with the merge this part last pushed on their accept merged in where `base` doesn't hold it, as where their approval of `base` came before it was pulled, then each branch on trial and picked, by name, at the tip they reviewed, each that doesn't merge with what's before it left out, and each holding a commit of the integration branch what runs doesn't."""
         git = self.repository(opening)
         trying = [
             each
             for each in trial.landings
             if each.on_trial() and each.picked and each.reviewed is not None
         ]
-        held = [await git.holds(each.onto, base) for each in trying]
-        tips = {
-            each.branch: each.reviewed
-            for each, holds in zip(trying, held, strict=True)
-            if holds and each.reviewed is not None
-        }
-        unheld = [
-            Unmerged(
-                branch=each.branch,
-                why=(
-                    f"its review was read against {each.onto}, which "
-                    f"{trial.integration} doesn't hold: its agent lands it again"
-                ),
-            )
-            for each, holds in zip(trying, held, strict=True)
-            if not holds
-        ]
+        pushed = (
+            {}
+            if trial.accepted is None
+            else {f"{trial.remote}/{trial.integration}": trial.accepted}
+        )
         async with apart(self.git, opening.common) as store:
 
-            async def composed(tips: dict[str, str], out: list[Unmerged]) -> Live:
-                found = await store.merged(base, tips)
+            async def composed(
+                onto: Commit, tips: dict[str, str], out: list[Unmerged]
+            ) -> Live:
+                found = await store.merged(onto, tips)
                 match found:
                     case Unmerged(branch=branch):
                         left = {
                             name: tip for name, tip in tips.items() if name != branch
                         }
-                        return await composed(left, [*out, found])
+                        return await composed(onto, left, [*out, found])
                     case Composed(merged=[]):
-                        return Live(commit=base, out=out)
+                        return Live(commit=onto, out=out)
                     case Composed(tree=tree, merged=merged):
                         kept = await store.kept(tree)
                         commit = await store.committed(
                             kept,
-                            [base, *(tips[name] for name in merged)],
+                            [onto, *(tips[name] for name in merged)],
                             LUP,
                             f"live: {trial.integration} with {', '.join(merged)}",
                             datetime.now(UTC),
                         )
                         return Live(commit=commit, merged=merged, out=out)
 
-            return await composed(tips, unheld)
+            accepted = await composed(base, pushed, [])
+            held = [await git.holds(each.onto, accepted.commit) for each in trying]
+            tips = {
+                each.branch: each.reviewed
+                for each, holds in zip(trying, held, strict=True)
+                if holds and each.reviewed is not None
+            }
+            unheld = [
+                Unmerged(
+                    branch=each.branch,
+                    why=(
+                        f"its review was read against {each.onto}, which what runs "
+                        f"of {trial.integration} doesn't hold: it runs once you "
+                        "approve that, or its agent lands it again"
+                    ),
+                )
+                for each, holds in zip(trying, held, strict=True)
+                if not holds
+            ]
+            trying_on = await composed(accepted.commit, tips, [*accepted.out, *unheld])
+            return trying_on.model_copy(
+                update={"merged": [*accepted.merged, *trying_on.merged]}
+            )
 
     @lup.view
     async def trial(self, of: TrialOf, by: Operator) -> Blocks:

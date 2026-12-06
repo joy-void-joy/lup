@@ -538,12 +538,7 @@ async def machine(
     registered = await started.run(
         "machine", "register", Registering(common=at.project / ".git"), Operator()
     )
-    first = await started.run(
-        "machine",
-        "approve",
-        Approval(common=at.project / ".git", commit=at.git("rev-parse", "dev")),
-        Operator(),
-    )
+    first = await approve(started, at, at.git("rev-parse", "dev"))
     opened = await started.run(
         "machine", "open", Registering(common=at.project / ".git"), Operator()
     )
@@ -551,6 +546,16 @@ async def machine(
     assert isinstance(first, Accepted)
     assert isinstance(opened, Accepted), opened
     return started
+
+
+async def approve(started: Started, at: Places, commit: str) -> Accepted | Refused:
+    """Approve `commit` of the project to run, as the operator does answering the question lup asks at their terminal when its running branch moved."""
+    return await started.run(
+        "machine",
+        "approve",
+        Approval(common=at.project / ".git", commit=commit),
+        Operator(),
+    )
 
 
 async def merge_gated(started: Started, at: Places, branch: str) -> bool:
@@ -604,6 +609,11 @@ async def done(started: Started, item: int) -> Called:
     assert typed.status == 0, typed.error
     assert typed.call is not None
     return Called.model_validate(typed.call.model_dump())
+
+
+def held(at: Places, commit: str | None, paths: list[str]) -> list[str | None]:
+    """Return each file at `paths` in `commit`, as the project's store holds it, none for each it doesn't hold, or where there's no commit."""
+    return [None if commit is None else at.file_at(commit, each) for each in paths]
 
 
 def offered(shown: Blocks, branch: str) -> list[str]:
@@ -1552,3 +1562,41 @@ class LandingPromises(Part):
         assert runs == tip
         assert running == "outside"
         assert cited(settled) == []
+
+    @lup.scenario
+    async def what_runs_is_built_on_the_local_integration_branch_the_operator_approved(
+        self, by: Testing
+    ) -> None:
+        """What runs is built on the local integration branch's tip the operator approved, pushed or not: a branch put on trial runs with a commit of theirs they approved before pushing it, and keeps running with it as they take the branch out and put it back; a commit on the local integration branch they haven't approved, as a room could write, isn't run, and what's on trial cites the item asking them of it."""
+        with places() as at:
+            started = await machine(by, at)
+            own = at.committed("dev", "own.txt", "own\n")
+            assert isinstance(await approve(started, at, own), Accepted)
+            at.branched("feature", "origin/dev")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "feature", Agent.of("landing")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            both = held(at, await approved(started), ["own.txt", "feature.txt"])
+            for _ in range(2):
+                await started.run(
+                    "landing", "toggle", Naming(branch="feature"), Operator()
+                )
+            again = held(at, await approved(started), ["own.txt", "feature.txt"])
+            at.committed("dev", "unreviewed.txt", "unreviewed\n")
+            for _ in range(2):
+                await started.run(
+                    "landing", "toggle", Naming(branch="feature"), Operator()
+                )
+            runs = held(at, await approved(started), ["own.txt", "unreviewed.txt"])
+            asking = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+            waits = await waiting(started)
+        assert both == ["own", "feature"]
+        assert again == ["own", "feature"]
+        assert runs == ["own", None]
+        [cite] = cited(asking)
+        assert int(cite.removeprefix("@")) in waits
