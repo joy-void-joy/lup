@@ -709,7 +709,7 @@ export class Comments {
     }
 }
 
-/** Return the parties `shell`'s document shows, each once, in the order it shows them, called by their summary. */
+/** Return the parties `shell`'s document shows, each once, in the order it shows them, called by their summary whole, how they stand with it. */
 function parties(shell: Shell): Choice<Reached>[] {
     const seen = new Set<string>();
     return every(shell.document.root).flatMap((node) => {
@@ -722,7 +722,7 @@ function parties(shell: Shell): Choice<Reached>[] {
             return [];
         }
         seen.add(key);
-        return [{ name: node.block.summary[0]?.text.trim() ?? key, value: reaches as Reached }];
+        return [{ name: node.block.summary.map((span) => span.text).join("").trim() || key, value: reaches as Reached }];
     });
 }
 
