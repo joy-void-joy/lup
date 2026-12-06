@@ -1687,7 +1687,7 @@ class LandingPromises(Part):
     async def an_accept_onto_a_push_the_operator_hasnt_approved_waits_on_its_review(
         self, by: Testing
     ) -> None:
-        """Accepting a branch while the integration branch holds a push from outside the queue the operator hasn't approved merges nothing onto it, and runs none of it: the accept waits on their review of it, the machine's item, which the branch's line in what's on trial cites and the agent who asked for it is told of; once they approve it there, the queue goes on by itself, and the branch reaches the integration branch on top of the push, what runs holding both. Kept rather than approved, the accept is refused, nothing merged, and the branch stays on trial."""
+        """Accepting a branch while the integration branch holds a push from outside the queue the operator hasn't approved merges nothing onto it, and runs none of it: the accept waits on their review of it, the machine's item, which the branch's line in what's on trial cites and the agent who asked for it is told of; once they approve it there, the queue goes on by itself, and the branch reaches the integration branch on top of the push, what runs holding both. Kept rather than approved, the accept is refused, nothing merged, the branch stays on trial, and the commit kept isn't asked of again as what's on trial changes."""
         asking = Agent.of("asking")
         with places() as at:
             started = await machine(by, at)
@@ -1735,6 +1735,14 @@ class LandingPromises(Part):
             )
             refused = await declining
             second = at.remote_file("dev", "second.txt")
+            unasked = await waiting(started)
+            for _ in range(2):
+                await started.run(
+                    "landing", "toggle", Naming(branch="second"), Operator()
+                )
+            asked_again = [
+                each for each in await waiting(started) if each not in unasked
+            ]
             shown = await started.view("landing", "trial", TrialOf(), Operator())
         assert unmerged == [None, None]
         assert any(f"@{item}" in each for each in heard)
@@ -1746,6 +1754,7 @@ class LandingPromises(Part):
         assert isinstance(refused, Refused)
         assert "second" in refused.rejection.about
         assert second is None
+        assert asked_again == []
         assert isinstance(shown, Accepted)
         assert isinstance(shown.output, Blocks)
         assert "accept" in offered(shown.output, "second")

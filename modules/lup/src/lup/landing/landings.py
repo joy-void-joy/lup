@@ -286,6 +286,10 @@ class Trial(Model):
     """The integration branch's tip on the remote the queue waits on the
     operator's review of before merging anything onto it, and the item
     asking; none where it waits on none."""
+    kept: Commit | None = None
+    """The commit the operator last kept what runs rather than, through the
+    machine's question: the local integration branch at it isn't run, and
+    isn't asked of again as the trial changes, only once it moves."""
 
     def landing(self, branch: str) -> Landed:
         """Return the landing of `branch`, which hasn't ended; raise `RefusedError` where there's none."""
@@ -929,10 +933,11 @@ class Landings(
         What's approved is read from `Approvals`, never from the event, which
         says only when to look: the queue started again reads whether the tip
         it waits on is approved now, and waits on again where it isn't, as
-        where the operator approved another commit. A project with nothing on trial composes
-        nothing, the commit approved running as it stands; one whose trial
-        can't be composed, git failing say, runs it alone until its trial
-        next changes, which composes it again.
+        where the operator approved another commit. A project with nothing on
+        trial composes nothing, the commit approved running as it stands; one
+        whose trial can't be composed, git failing say, runs it alone until
+        its trial next changes, which composes it again. A tip kept rather
+        than approved isn't asked of again as the trial changes (`Trial.kept`).
         """
         project = decided.project
         async with self.lock(project):
@@ -945,6 +950,9 @@ class Landings(
                 trial = trial.model_copy(update={"awaits": None})
                 self.keep(project, trial)
             declined = self.queued(project) if declining else []
+            if not decided.approved:
+                trial = trial.model_copy(update={"kept": decided.commit})
+                self.keep(project, trial)
             if decided.approved and any(each.on_trial() for each in trial.landings):
                 try:
                     opening = await Projects.registered(Asking(project=project))
@@ -1765,7 +1773,8 @@ class Landings(
 
         Where what runs can't be computed, git failing say, or nothing of the
         integration branch is known to be approved, what runs stays as it was,
-        which is said.
+        which is said. A tip the operator kept what runs rather than isn't
+        asked of again (`Trial.kept`).
         """
         git = self.repository(opening)
         approved = await Approvals.approval(Asking(project=project))
@@ -1776,7 +1785,7 @@ class Landings(
             return Effect(runs=RunsAsItWas(why=str(uncomputed)))
         asked = (
             None
-            if based.moved is None
+            if based.moved is None or based.moved == trial.kept
             else await self.asked(project, opening, trial, based.moved, based.base)
         )
         if based.base is None:

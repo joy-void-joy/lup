@@ -272,9 +272,9 @@ class Approvals(Part, machine=True, shared=True, calls=[Trees]):
     async def approved_by_them(self, approving: Approving) -> None:
         """Keep the operator's own approval of `approving`'s commit, where it doesn't roll what runs back (`rolling_back`), and tell the machine's parts hearing it (`CommitDecided`), as what's on trial composes on it.
 
-        What they make of it is theirs: the approval stands whatever they
-        answer, and one that can't be told, as where the loader approves
-        before the machine's up, reads it from here as it next composes.
+        The approval stands whatever the parts hearing it answer; where none
+        can hear it, as where the loader approves before the machine's up,
+        what's on trial reads it from here as it next composes.
         """
         await self.rolling_back(approving)
         self.kept_with(approving, Approval(commit=approving.commit, how="asked"))
