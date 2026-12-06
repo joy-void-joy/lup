@@ -12,14 +12,16 @@ for the agent calling (`README.md` here, *Tools and acts*).
 import asyncio
 from contextlib import contextmanager
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
+lazy from pathlib import Path
 
 from pydantic import Field, JsonValue
 
 import lup
+from lup.core.declaration.module import Module
 from lup.core.doors.door import RefusedError
 from lup.core.doors.parties import Agent, Codebase, Machine, Machinewide, Operator
-from lup.core.doors.parts import Declared, Part
+from lup.core.doors.parts import Data, Declared, Part
 from lup.core.shell.blocks import Blocks
 from lup.core.shell.draft import Commented, Commenting
 from lup.core.shell.kinds import Offerings
@@ -28,6 +30,7 @@ from lup.core.store.errors import StoreError
 from lup.inbox import conversion, views
 from lup.inbox.conversion import Converted
 from lup.inbox.inbox import Inbox, InboxError, first_line
+from lup.inbox.layout import LEDGER_COPY
 from lup.inbox.parts import ItemPart
 from lup.inbox.records import (
     NODES,
@@ -92,6 +95,7 @@ from lup.inbox.said import (
     WithdrawSaid,
 )
 from lup.inbox.views import OfferedOn, Shows
+lazy from lup.inbox.module import Inbox as InboxModule
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -100,9 +104,15 @@ if TYPE_CHECKING:
 class Inboxes(Part):
     """Every repository's inbox, kept in the store's database, which it holds, so it runs in the store's process, one for the machine: what's said and done goes through it."""
 
+    module: Module
+    """The inbox's module, whose settings it reads (`Inbox.ledger`): typed as
+    any module, since the module's class is defined beside the parts it
+    lists, and this one's own name, `Inbox`, is the inbox it keeps."""
     declared: Declared
     """Every module of the project lup runs on the machine, for what each
     offers on the inbox's blocks."""
+    data: Data
+    """Where a conversion keeps its copy of the second lup's ledger."""
     database: Database
     """The store's database, which the inbox reads and writes directly."""
     changes: asyncio.Event = Field(default_factory=asyncio.Event)
@@ -125,6 +135,21 @@ class Inboxes(Part):
     """How long a wait holds where it says no `within`, before it says nothing
     came: shorter than a runtime holds a call to lup's tools (24 days), so the
     call answers rather than the runtime giving up on it."""
+
+    @classmethod
+    @override
+    def borrowed(cls, module: Module, declared: Declared) -> list[Path]:
+        """Return the directory of the second lup's ledger a conversion reads, lent it read-only (`Inbox.ledger`): the ledger's own, which holds its write-ahead log beside it."""
+        del declared
+        lent = cls.lent(module)
+        return [] if lent is None else [lent]
+
+    @staticmethod
+    def lent(module: Module) -> Path | None:
+        """Return the directory of the second lup's ledger `module` says a conversion reads, where it's the inbox and says one."""
+        if not isinstance(module, InboxModule) or module.ledger is None:
+            return None
+        return module.ledger.parent
 
     def changed(self) -> None:
         """Wake whatever waits on the database changing, and wait anew."""
@@ -614,7 +639,12 @@ class Inboxes(Part):
         # lup: defer(issue=13, why="the second lup's ledger is read for as long as it runs beside this lup, and the command goes with the second lup")
         inbox = self.inbox(converting.repository)
         with refusing():
-            ledger = conversion.read(converting.ledger, converting.named)
+            ledger = conversion.read(
+                converting.ledger,
+                Inboxes.lent(self.module),
+                self.data.path / LEDGER_COPY,
+                converting.named,
+            )
             return conversion.converted(inbox, ledger)
 
     @lup.command(verb="seen", says="seen")
