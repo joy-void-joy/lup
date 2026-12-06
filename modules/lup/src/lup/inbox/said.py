@@ -35,7 +35,7 @@ class ConcernSaid(Model):
     """What an agent says of a concern: one to open, or one there already."""
 
     name: str | None = None
-    """The concern: an existing one's name or number, or a name for one opened. Left out, what's opened is named after its title."""
+    """The concern: an existing one's name or number, or a name for one opened, which no party holds, yours among them. Left out, what's opened is named after its title."""
     text: str | None = None
     """Their words: with no `name`, or a `name` that isn't there, they open a concern; with one there, they go into it."""
     title: str = ""

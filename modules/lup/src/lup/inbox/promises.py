@@ -679,6 +679,12 @@ class Deciding(Model):
     count: int = Field(ge=1, le=3)
 
 
+class Renaming(Model):
+    """How an agent names the concern they open once the name they gave it was refused: another name, or none, so it's named after its title."""
+
+    name: Literal["the-build"] | None
+
+
 async def asked(started: Started, text: str, agent: Agent, decisions: int = 0) -> int:
     """Ask the operator `text` as `agent`, with as many decisions, without waiting, and return the question's number."""
     asking = AskSaid(
@@ -1257,6 +1263,35 @@ class InboxPromises(Part):
         found = placed(await inboxed(started), "the keys lag")
         assert found.kind == "inbox:friction"
         assert found.holder == "@frictions/dashboard/keys"
+
+    @lup.scenario
+    async def an_agent_opens_their_concern_under_another_name_than_theirs(
+        self, by: Testing
+    ) -> None:
+        """A concern can't take a party's name: an agent opening one under their own name is refused, the refusal saying an agent holds it, keeping nothing, and joining one by that name is refused alike, so neither refusal sends them to the other; opened under another name, or none, with `join`, it's theirs and they work in it."""
+        started = await by.started(project())
+        [agent] = await named(started, "builder")
+        about: list[list[str]] = []
+        for opening in [
+            ConcernSaid(name="builder", text="the build", join=True),
+            ConcernSaid(name="builder", join=True),
+        ]:
+            spoken = Spoken(agent=agent, said=opening)
+            refused = await started.serve("concern", spoken, HERE)
+            assert isinstance(refused, Refused), refused
+            about.append(refused.rejection.about)
+        assert "inbox:agent" in about[0]
+        assert about[1] == about[0]
+        assert not (await inboxed(started)).concerns
+        renamed = by.any(Renaming).name
+        opening = ConcernSaid(
+            name=renamed, text="the build", title="the build", join=True
+        )
+        await said(started, "concern", opening, agent)
+        await said(started, "note", NoteSaid(remark="a doubt"), agent)
+        work = placed(await inboxed(started), "the build")
+        assert work.holder == "@builder"
+        assert work.said == 2
 
     @lup.scenario
     async def an_ended_agents_concerns_wait_in_no_agent(self, by: Testing) -> None:

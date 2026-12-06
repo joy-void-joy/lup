@@ -530,7 +530,7 @@ class Database(MutableModel, Stored, arbitrary_types_allowed=True):
         if node.name is not None:
             holder = self.named(node.repository, node.name)
             if holder is not None and holder.key != node.key:
-                return f"`{node.name}` names another node in {node.repository}"
+                return f"`{node.name}` names a `{holder.kind}` in {node.repository}"
         return node.refused(self.found)
 
     def drawn[E: Edge](self, edge: E) -> E:
