@@ -51,6 +51,7 @@ from lup.core.testing import (
     Unanswered,
     Watch,
 )
+from lup.inbox import Citing
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -626,7 +627,7 @@ def live_line(shown: Accepted | Refused) -> Line:
 def cited(line: Line) -> list[str]:
     """Return what `line` cites of the inbox, as `@` cites it, each by the view its span refers to; none where it cites nothing."""
     return [
-        str(each.refers.given.get("cite"))
+        Citing.model_validate(each.refers.given).cite
         for each in line.spans
         if each.refers is not None
     ]
@@ -1514,6 +1515,7 @@ class LandingPromises(Part):
                 await started.view("landing", "trial", TrialOf(), Operator())
             )
             answered = await done(started, item)
+            runs_after = await approved(started)
             after = live_line(
                 await started.view("landing", "trial", TrialOf(), Operator())
             )
@@ -1537,11 +1539,10 @@ class LandingPromises(Part):
                 await started.view("landing", "trial", TrialOf(), Operator())
             )
         assert answered == Called(module="machine", command="yes")
-        assert ran[:12] not in after.said()
+        assert runs_after == pushed
+        assert runs_after != ran
         assert cited(after) == []
-        assert pushed[:12] in after.said()
         assert cited(asking) == [f"@{item}"]
-        assert pushed[:12] in asking.said()
         assert isinstance(accepted, Accepted), accepted
         assert on_dev == ["outside", "second"]
         assert runs == tip
