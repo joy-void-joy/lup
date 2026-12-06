@@ -14,7 +14,10 @@ caller, as a plain call's failure would. Read through an
 instance, the method is that instance's, called as any, as the class's own code
 calls it. Carrying is the environment's: lup sets what carries a call
 (`CARRYING`) wherever it runs a module's code, and outside lup a service can't be
-called (`UncarriedError`).
+called (`UncarriedError`). Where lup runs a module's code reaching nothing
+beyond it, as `lup` typed where no socket reaches the operator's machine, a call
+to a class running elsewhere is refused as unreached (`UnreachedError`), so the
+code calling can tell it from the class's own refusal.
 
 Who calls is, by default, a project's own code (`Codebase`), which whoever carries
 the call vouches for from where it came; a room's program, or a part in the
@@ -59,6 +62,10 @@ if TYPE_CHECKING:
 
 class UncarriedError(LupError):
     """A service was called where nothing carries its call: outside lup, where no class of it runs."""
+
+
+class UnreachedError(RefusedError):
+    """A service was called where lup runs a module's code, but its class runs elsewhere, which nothing there reaches: `lup` typed with no socket to the operator's machine, as in the room lup gates its merge in."""
 
 
 class Carrier(ABC):

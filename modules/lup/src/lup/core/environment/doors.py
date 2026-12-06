@@ -55,7 +55,14 @@ from lup.core.doors.parties import (
     said,
 )
 from lup.core.doors.parts import Declared, Given, Part, Parts, Runs, SshAgent
-from lup.core.doors.service import CARRYING, DOORWAY, WITHIN, Carrier, ServiceDoor
+from lup.core.doors.service import (
+    CARRYING,
+    DOORWAY,
+    WITHIN,
+    Carrier,
+    ServiceDoor,
+    UnreachedError,
+)
 from lup.core.doors.tool import ToolDoor, ToolSpec
 from lup.core.shell.view import ViewDoor
 from lup.core.store import layout
@@ -743,7 +750,10 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
         A class that would be made here, but isn't for an optional program it
         lacks (`unrun`), refuses here, saying why, rather than the call being
         carried beyond, where nothing serves it, as for one of the machine's
-        own parts calling another. Raise `RefusedError` where it's refused.
+        own parts calling another. Raise `RefusedError` where it's refused, and
+        `UnreachedError` where its class runs elsewhere and nothing here
+        carries the call there (`beyond`), as for `lup` typed with no socket to
+        the operator's machine.
         """
         name = method.taken.qualified
         project = WITHIN.get()
@@ -769,7 +779,13 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             message = f"`{name}` isn't served by any module of this project"
             raise RefusedError(message, about=[name])
         unrun = any(each.part == found.serves.named() for each in self.unrun)
-        if elsewhere and not unrun and self.beyond is not None:
+        if elsewhere and not unrun:
+            if self.beyond is None:
+                message = (
+                    f"`{name}` of `{found.serves.module.name}` runs elsewhere, "
+                    "which nothing where it was called reaches"
+                )
+                raise UnreachedError(message, about=[name])
             return await self.beyond.carried(method, value)
         answered = await self.answered(found, value.model_dump(mode="json"), caller)
         match answered:

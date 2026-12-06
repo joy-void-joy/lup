@@ -574,6 +574,7 @@ class Testing(Party, ABC):
         machine: bool = False,
         room: str | None = None,
         git: Path | None = None,
+        alone: bool = False,
     ) -> Started:
         """Start lup on a declaration: a `Project`, or a repository's files, read with their layers as lup reads a repository's, each class of its modules made once and started, as the code of `repository`, each program its parts run stood in for as `programs` scripts it; where `machine`, as the machine's own parts, a service their code calls being by `Machine`; where `room` names a session, as its room's parts, a service their code calls being by the agent of that session whose call they answer, else by the session's own.
 
@@ -582,10 +583,14 @@ class Testing(Party, ABC):
         drawn and a login is a token nothing takes. A class holding the
         project's git directory is given `git`, a scratch repository the
         promise made, and one holding the operator's SSH agent a socket
-        nothing answers on, as ssh never runs in a promise. Raise
-        `ProjectError` where it doesn't load or resolve, or where a secret a
-        class holds isn't given, as lup's start does. What it started is
-        stopped once the promise ends.
+        nothing answers on, as ssh never runs in a promise. Where `alone`,
+        it's lup as `lup` typed with no socket to the operator's machine runs
+        it, as in the room lup gates its merge in: only the classes holding
+        nothing are made, a call to another refused as unreached, and only
+        the invariants whose state is made here checked. Raise `ProjectError`
+        where it doesn't load or resolve, or where a secret a class holds
+        isn't given, as lup's start does. What it started is stopped once the
+        promise ends.
         """
 
     @abstractmethod

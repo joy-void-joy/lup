@@ -1307,10 +1307,12 @@ class Landings(
         container planning the project is (`Projects.layered`), mounted where
         the machine reads it, so its record is keyed as `land` looks a pass up;
         never the machine's layer, which holds what's never lent to a
-        container (`lup.private`). Two looks at the
-        same files run it once. Raise `RefusedError` where the project isn't
-        running, git can't check `commit` out, or the gate couldn't run there:
-        it ended failing with no failing run recorded on those files.
+        container (`lup.private`), nor a socket to the machine, so the gate's
+        `private` step leaves the merge to its push, which is checked as it
+        leaves. Two looks at the same files run it once. Raise `RefusedError`
+        where the project isn't running, git can't check `commit` out, or the
+        gate couldn't run there: it ended failing with no failing run recorded
+        on those files.
         """
         git = self.repository(opening)
         layout = GateLayout(common=opening.common)
