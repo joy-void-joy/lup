@@ -1179,9 +1179,8 @@ class Sessions(
     async def woken(self, session: Session) -> None:
         """Start a turn of a session's own conversation on what waits for it: where it runs idle, at once; where it isn't running, once it's started again, its conversation resumed (`resumed`).
 
-        One whose holder doesn't answer the turn is taken for stopped, and
-        started again at the next look. Raise `RefusedError` where it can't
-        be started again.
+        Raise `RefusedError` where it can't be started again, or its holder
+        doesn't answer the turn.
         """
         run = self.running.get(session.session)
         if run is not None and run.busy:
@@ -1194,14 +1193,10 @@ class Sessions(
         if not told.items:
             return
         text = "\n\n".join(each.said() for each in told.items)
-        try:
-            await self.ordered(
-                session.session,
-                Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),
-            )
-        except RefusedError:
-            await self.gone(session)
-            return
+        await self.ordered(
+            session.session,
+            Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),
+        )
         woke = self.running.get(session.session)
         if woke is not None:
             stamped = woke.model_copy(
