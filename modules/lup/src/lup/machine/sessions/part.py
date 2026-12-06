@@ -25,6 +25,7 @@ project's rooms keep, and never while the second lup still writes it.
 
 import asyncio
 import itertools
+import logging
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -86,6 +87,9 @@ from lup.machine.sessions.held import Holds, Order, Standing
 from lup.machine.sessions.said import Hooked
 from lup.machine.sessions.second_lup import writing
 lazy from lup.machine.module import Hosting
+
+log = logging.getLogger(__name__)
+"""What the sessions say in the machine's log: a look of the sweep's failing, once per cause."""
 
 
 class Stretch(Model):
@@ -326,6 +330,9 @@ class Sessions(
     """Each session running, by lup's id for it."""
     sweeping: timedelta = timedelta(seconds=2)
     """How often the sweep looks at each session."""
+    failing: str | None = None
+    """What the sweep's last look failed with, said in the machine's log: the
+    same isn't said again until a look goes; none where the last went."""
     connecting: timedelta = timedelta(minutes=1)
     """How long a session's room has to connect its runtime to its holder."""
     arrived: str = (
@@ -1039,11 +1046,27 @@ class Sessions(
 
     @lup.on(Starting)
     async def swept(self, starting: Starting) -> None:
-        """Look at each session every `sweeping`, as long as the part runs: one whose holder is gone is taken for stopped, one idle with something told for it is woken, one idle past its idle time is ended, and one not running with something for it is started again."""
+        """Look at each session every `sweeping`, as long as the part runs: one whose holder is gone is taken for stopped, one idle with something told for it is woken, one idle past its idle time is ended, and one not running with something for it is started again.
+
+        A look that fails ends nothing: the next looks again. Looks fail as
+        the machine starts, since its own parts start before the store's
+        container, where the inbox runs, and a call to the inbox is refused
+        until that's up; a failure ending the sweep would leave every reply to
+        a session idle or stopped unheard from then on. What a look fails with
+        is said in the machine's log once, until a look goes.
+        """
         del starting
         while True:
             await asyncio.sleep(self.sweeping.total_seconds())
-            await self.sweep()
+            try:
+                await self.sweep()
+            except Exception as failed:
+                why = f"{type(failed).__name__}: {failed}"
+                if why != self.failing:
+                    log.warning("lup's sweep couldn't look at the sessions: %s", why)
+                self.failing = why
+            else:
+                self.failing = None
 
     async def sweep(self) -> None:
         """Look at each session once, as the sweep does."""

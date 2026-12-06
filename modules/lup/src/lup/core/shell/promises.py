@@ -697,15 +697,17 @@ class ShellPromises(Part):
 
         async def counts(page: Page, watch: int, many: int) -> list[int]:
             """Return how many reads each of the next `many` answers `page` is told says, each told under `watch`."""
-            found: list[int] = []
-            while len(found) < many:
+
+            async def count() -> int:
+                """Return how many reads the next answer `page` is told says."""
                 told = await heard(page)
                 assert isinstance(told, Answered), told
                 assert told.watch == watch
                 line = told.blocks.blocks[0]
                 assert isinstance(line, Line)
-                found.append(int(line.spans[0].text.split()[2]))
-            return found
+                return int(line.spans[0].text.split()[2])
+
+            return [await count() for _ in range(many)]
 
         await first.say(Watch(watch=1, viewing=counting))
         assert await counts(first, 1, 1) == [1]
