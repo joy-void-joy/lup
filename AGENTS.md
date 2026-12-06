@@ -8,9 +8,9 @@ To change what sessions are told, propose an edit to the file it belongs in, wit
 
 This is the third lup, and it starts from `DESIGN.md`. Milestone 1's tracking issue (#1) lists the pieces in order, and each piece's issue says what it is, what carries over and when it's done.
 
-Until this lup runs its own sessions (#13), you run on the second lup: its rooms, its tools and its guidance. Where that guidance speaks of lup's own repository (its docs, its commands, `lup-dev`), it means the second lup's, not this one.
+Sessions on two lups read this file until the switch (#13), and a session tells which it runs on by its room: one with `lup-dev` runs on the second lup, one without runs on this one. On this one, the room, the tools, the `lup` command and the guidance a session is given are this repository's own. On the second lup they're all the second lup's, and where its guidance speaks of lup's own repository (its docs, its commands, `lup-dev`), it means the second lup's, not this one.
 
-**Everything written here was written by agents,** in this repository and its issues, `DESIGN.md` included: each line came from a conversation with the operator, and the operator approving an edit doesn't make it their ruling for the work in front of you. Their reasons are in their own words: the transcripts keep what they typed and what each answered (`lup-dev transcripts search`, `show`), and `inbox`, given a session's `conversation` with `whole`, reads what they answered through lup. Where a line bears on your work's shape, read what they said about it, and where it's still a choice, ask them.
+**Everything written here was written by agents,** in this repository and its issues, `DESIGN.md` included: each line came from a conversation with the operator, and the operator approving an edit doesn't make it their ruling for the work in front of you. Their reasons are in their own words: the transcripts keep what they typed and what each answered (`lup transcripts search` and `show`, `lup-dev transcripts` on the second lup), and `inbox`, given a session's `conversation` with `whole`, reads what they answered through lup. Where a line bears on your work's shape, read what they said about it, and where it's still a choice, ask them.
 
 ## The earlier lups
 
