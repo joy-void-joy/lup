@@ -295,9 +295,10 @@ class Inboxes(Part):
     async def waited(self, given: Spoken[WaitSaid], by: Codebase) -> Awaited:
         """Hold until something an agent waits on comes, or, waiting on nothing, anything's for them, at most `within`, and say what: what came of each, which still wait, and everything else for them, told here rather than again at their next call.
 
-        The operator's news for them ends it, whatever it waits on. Raise
-        `RefusedError` where what it cites isn't an item, a concern or an agent
-        of the repository.
+        The operator's news for them ends it, whatever it waits on, so a wait
+        on the operator alone ends at nothing else. Raise `RefusedError` where
+        what it cites isn't an item, a concern, an agent or the operator of
+        the repository.
         """
         inbox = self.inbox(by.repository)
         agent = inbox.agent(given.agent)
@@ -906,11 +907,12 @@ class Speaking(Part, project=True, calls=[Inboxes]):
         """Wait until something reaches you.
 
         With `on`, until the first of what it cites comes: an item answered, a
-        concern said done or spoken in, an agent writing to you or ending; it
-        says which still wait. Without, until anything is for you, a subagent
-        of yours ending among it. The operator's news ends it whatever it
-        waits on. It returns everything for you not told yet, each whole, told
-        once. `within` returns after a time, saying nothing came.
+        concern said done or spoken in, an agent writing to you or ending, or
+        `@operator` saying anything to you, an answer, a comment or a message;
+        it says which still wait. Without, until anything is for you, a
+        subagent of yours ending among it. The operator's news ends it
+        whatever it waits on. It returns everything for you not told yet, each
+        whole, told once. `within` returns after a time, saying nothing came.
         """
         awaited = await Inboxes.waited(Spoken(agent=by, said=said))
         return awaited.text
