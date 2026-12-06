@@ -67,12 +67,8 @@ body {
     min-height: calc(var(--lup-lh) + 1px);
 }
 
-/* The top line, as the second lup's bar: lup's name in orange, the tabs, then at the end how much waits on the
-   operator and is new to them, and whether the page is live. */
-.lup-brand {
-    color: var(--lup-orange);
-    font-weight: 700;
-}
+/* The top line, as the second lup's bar: the tabs, the one shown in orange as its name was, then at the end how much
+   waits on the operator and is new to them, and whether the page is live. */
 
 .lup-tabs-line {
     display: flex;
@@ -105,7 +101,7 @@ body {
 }
 
 .lup-tab-shown {
-    color: var(--lup-fg);
+    color: var(--lup-orange);
     font-weight: 700;
 }
 

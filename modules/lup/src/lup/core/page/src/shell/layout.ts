@@ -245,7 +245,7 @@ interface Body {
 /** How often, in milliseconds, the top line counts again what waits and what's new. */
 const COUNTED = 2_000;
 
-/** The dashboard: a line along its top, as the second lup's bar was, saying it's lup's, one tab for each layout of each project it serves, whether the page is live, and how much of what the tab shown holds waits on the operator and is new to them; and the layout of the tab shown under it. */
+/** The dashboard: a line along its top, as the second lup's bar was, one tab for each layout of each project it serves, the one shown in orange as the second lup's name was, whether the page is live, and how much of what the tab shown holds waits on the operator and is new to them; and the layout of the tab shown under it. */
 export class Dashboard implements Tabbing {
     readonly element: HTMLElement;
     readonly #tabs: readonly Tab[];
@@ -264,9 +264,7 @@ export class Dashboard implements Tabbing {
         this.#line = made("div", "lup-tabs-line");
         this.#tally = made("span", "lup-tally");
         this.#live = made("span", "lup-live");
-        const brand = made("span", "lup-brand");
-        brand.textContent = "lup";
-        this.element = made("div", "lup-dashboard", made("div", "lup-tabs", brand, this.#line, this.#tally, this.#live));
+        this.element = made("div", "lup-dashboard", made("div", "lup-tabs", this.#line, this.#tally, this.#live));
         parent.append(this.element);
         this.connected(true);
         this.show(Math.max(0, tabs.findIndex((each) => each.address === address)));
