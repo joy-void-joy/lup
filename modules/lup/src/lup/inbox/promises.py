@@ -104,6 +104,7 @@ from lup.inbox import (
     WaitingNow,
     WaitSaid,
     WithdrawSaid,
+    Woke,
 )
 
 HERE = Codebase(repository="harness")
@@ -529,6 +530,16 @@ async def told(started: Started, agent: Agent) -> Told:
     """Tell `agent` what's for them, as their session's next call does."""
     answered = await started.serve(
         "told", Ending(repository="harness", agent=agent), Machine()
+    )
+    assert isinstance(answered, Accepted)
+    assert isinstance(answered.output, Told)
+    return answered.output
+
+
+async def waking(started: Started, agent: Agent) -> Told:
+    """Return what a turn waking `agent` carries, as their session reads it before ordering the turn."""
+    answered = await started.serve(
+        "waking", Ending(repository="harness", agent=agent), Machine()
     )
     assert isinstance(answered, Accepted)
     assert isinstance(answered.output, Told)
@@ -1478,6 +1489,30 @@ class InboxPromises(Part):
         assert await untold(started) == [reader]
         await told(started, reader)
         assert await untold(started) == []
+
+    @lup.scenario
+    async def what_a_waking_turn_carries_is_told_once_its_ordered(
+        self, by: Testing
+    ) -> None:
+        """What a turn waking an agent carries is told them only once the turn's ordered: reading it tells nothing, so they're still among those a session wakes, and saying the turn carried it tells what it carried alone, once."""
+        started = await by.started(project())
+        writer, reader = Agent.of("writer-id"), Agent.of("reader-id")
+        for agent, name in [(writer, "writer"), (reader, "reader")]:
+            await started.serve(
+                "agent_named",
+                Naming(repository="harness", agent=agent, name=name),
+                Machine(),
+            )
+        await said(started, "send", SendSaid(to="reader", text="over to you"), writer)
+        carried = [each.number for each in (await waking(started, reader)).items]
+        assert carried
+        assert await untold(started) == [reader]
+        await said(started, "send", SendSaid(to="reader", text="and this"), writer)
+        ordered = Woke(repository="harness", agent=reader, items=carried)
+        assert isinstance(await started.serve("woke", ordered, Machine()), Accepted)
+        later = [each.number for each in (await told(started, reader)).items]
+        assert later
+        assert not any(each in carried for each in later)
 
     @lup.scenario
     async def the_operator_finds_each_concern_from_the_list_of_parties(

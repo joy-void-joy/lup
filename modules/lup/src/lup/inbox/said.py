@@ -333,6 +333,14 @@ class Ended(Model):
     text: str = ""
 
 
+class Woke(Model):
+    """A turn waking an agent of a repository, ordered: the items it carried, by their numbers, told them once it was."""
+
+    repository: str
+    agent: Agent
+    items: list[int]
+
+
 class Untelling(Model):
     """A repository whose agents to list, by what's untold for them."""
 
@@ -580,7 +588,7 @@ class ToldItem(Model):
 
 
 class Told(Model):
-    """What's told to an agent: each item for them not told before this, by its number, who wrote it, and its words."""
+    """What's told to an agent, or what a turn waking them carries: each item for them not told before this, by its number, who wrote it, and its words."""
 
     items: list[ToldItem] = []
 

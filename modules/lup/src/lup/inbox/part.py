@@ -93,6 +93,7 @@ from lup.inbox.said import (
     WaitingNow,
     WaitSaid,
     WithdrawSaid,
+    Woke,
 )
 from lup.inbox.views import OfferedOn, Shows
 lazy from lup.inbox.module import Inbox as InboxModule
@@ -405,6 +406,23 @@ class Inboxes(Part):
         inbox = self.inbox(given.repository)
         agent = inbox.agent(given.agent)
         return Told(items=[inbox.told_item(each, agent) for each in inbox.taken(agent)])
+
+    @lup.service
+    async def waking(self, given: Ending, by: Machine) -> Told:
+        """Return what a turn waking an agent carries, telling them nothing: each item for them not told yet, told once the turn is ordered (`woke`), so a turn that isn't leaves it for the next."""
+        del by
+        inbox = self.inbox(given.repository)
+        agent = inbox.agent(given.agent)
+        return Told(
+            items=[inbox.told_item(each, agent) for each in inbox.untold(agent)]
+        )
+
+    @lup.service
+    async def woke(self, given: Woke, by: Machine) -> None:
+        """Say a turn waking an agent was ordered: each item it carried is told them, once, never again."""
+        del by
+        inbox = self.inbox(given.repository)
+        inbox.carried(inbox.agent(given.agent), given.items)
 
     @lup.service
     async def untold(self, given: Untelling, by: Machine) -> Untold:

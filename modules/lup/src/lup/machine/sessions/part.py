@@ -71,6 +71,7 @@ from lup.inbox.said import (
     Posting,
     Settling,
     Untelling,
+    Woke,
 )
 from lup.inbox.said import Naming as Named2
 from lup.machine.carrying import (
@@ -366,6 +367,11 @@ class Sessions(
     """Each running session's holder's control socket, and its log."""
     running: dict[str, Run] = {}
     """Each session running, by lup's id for it."""
+    waking: list[str] = []
+    """The sessions, by lup's id, a turn waking them on what waits is being
+    ordered for (`woken`), from before one not running is started again: what
+    waits is the turn's to tell, so their own agent's hooks tell none of it
+    meanwhile."""
     sweeping: timedelta = timedelta(seconds=2)
     """How often the sweep looks at each session."""
     failing: str | None = None
@@ -966,7 +972,9 @@ class Sessions(
         What waits is told at a session's or a turn's start and at a call's
         end, never at a call's start: told there, it would reach the model
         only as the call returns, and a call waiting on the inbox would hold
-        on news its own start had taken.
+        on news its own start had taken. It's taken last, once the event's
+        hearers have answered, so a hook failing before its answer leaves it
+        untold.
 
         Raise `RefusedError` where the session isn't one lup started, or its
         runtime doesn't read the payload as one of the hook's.
@@ -992,11 +1000,6 @@ class Sessions(
             if heard.ours and heard.conversation is not None
             else None
         )
-        match heard.event:
-            case TurnStarted() | CallFinished() | SessionStarted():
-                waiting = await self.telling(session, heard.event.agent)
-            case _:
-                waiting = ""
         heeded = (
             Heeded()
             if heard.event is None
@@ -1009,6 +1012,11 @@ class Sessions(
                 )
             )
         )
+        match heard.event:
+            case TurnStarted() | CallFinished() | SessionStarted():
+                waiting = await self.telling(session, heard.event.agent)
+            case _:
+                waiting = ""
         arriving = self.arriving(session, heard.event)
         told = "\n\n".join(each for each in [arriving, *heeded.told, waiting] if each)
         answer = Answer(stamp=stamp, told=told, refused=heeded.refused)
@@ -1076,7 +1084,14 @@ class Sessions(
                 pass
 
     async def telling(self, session: Session, agent: Agent) -> str:
-        """Return what waits for `agent`, told them once: each item whole, or, where they're more than a hook tells at once, each named, for `inbox` to read whole."""
+        """Return what waits for `agent`, told them once: each item whole, or, where they're more than a hook tells at once, each named, for `inbox` to read whole.
+
+        Nothing while a turn waking the session's own agent is ordered
+        (`waking`): that turn carries what waits, and its own start's hook
+        would tell it again.
+        """
+        if agent == Agent.of(session.session) and session.session in self.waking:
+            return ""
         told = await Inboxes.told(Ending(repository=session.repository, agent=agent))
         whole = "\n\n".join(each.said() for each in told.items)
         if len(whole) <= self.module.told_beside_a_hook:
@@ -1179,30 +1194,47 @@ class Sessions(
     async def woken(self, session: Session) -> None:
         """Start a turn of a session's own conversation on what waits for it: where it runs idle, at once; where it isn't running, once it's started again, its conversation resumed (`resumed`).
 
+        What waits is told once the turn carrying it is ordered, never
+        before: a start or a turn that fails leaves it untold, for the next
+        turn that starts to carry, once. Until then its own agent's hooks
+        tell none of it (`waking`), the turn's own start among them.
+
         Raise `RefusedError` where it can't be started again, or its holder
         doesn't answer the turn.
         """
         run = self.running.get(session.session)
         if run is not None and run.busy:
             return
-        if run is None:
-            await self.resumed(session)
-        told = await Inboxes.told(
-            Ending(repository=session.repository, agent=Agent.of(session.session))
-        )
-        if not told.items:
-            return
-        text = "\n\n".join(each.said() for each in told.items)
-        await self.ordered(
-            session.session,
-            Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),
-        )
-        woke = self.running.get(session.session)
-        if woke is not None:
-            stamped = woke.model_copy(
-                update={"busy": True, "heard": asyncio.get_running_loop().time()}
+        agent = Agent.of(session.session)
+        self.waking = [*self.waking, session.session]
+        try:
+            if run is None:
+                await self.resumed(session)
+            waiting = await Inboxes.waking(
+                Ending(repository=session.repository, agent=agent)
             )
-            self.running = {**self.running, session.session: stamped}
+            if not waiting.items:
+                return
+            text = "\n\n".join(each.said() for each in waiting.items)
+            await self.ordered(
+                session.session,
+                Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),
+            )
+            woke = self.running.get(session.session)
+            if woke is not None:
+                stamped = woke.model_copy(
+                    update={"busy": True, "heard": asyncio.get_running_loop().time()}
+                )
+                self.running = {**self.running, session.session: stamped}
+            await Inboxes.woke(
+                Woke(
+                    repository=session.repository,
+                    agent=agent,
+                    items=[each.number for each in waiting.items],
+                )
+            )
+        finally:
+            self.waking = [each for each in self.waking if each != session.session]
 
     async def resumed(self, session: Session) -> None:
         """Start a session that isn't running again, its whole conversation resumed: what told the operator it couldn't be is settled.
