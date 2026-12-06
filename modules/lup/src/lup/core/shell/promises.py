@@ -181,6 +181,16 @@ class NotesPart(Part, project=True):
         )
 
     @lup.view
+    async def held(self, of: PileOf) -> Blocks:
+        """Show a pile's notes, once its comments are let through.
+
+        As `pile` shows them, once the pile is released (`release`): a view
+        slow to answer, holding up whatever reads it until then.
+        """
+        await self.released.wait()
+        return await self.pile(of)
+
+    @lup.view
     async def counted(self, of: PileOf) -> Blocks:
         """Show how many times it's been read: each read is new."""
         self.reads += 1
@@ -1134,6 +1144,41 @@ class ShellPromises(Part):
             assert list(parts_in(review).values()) == [["c"]]
         await first.leave()
         await second.leave()
+
+    @lup.scenario
+    async def a_page_is_answered_while_the_draft_is_reviewed(self, by: Testing) -> None:
+        """A page is told the draft, and answered each view it watches, while the draft's review is still being laid out, as the draft changes and as the page opens; the review follows once it's laid out: a mark on a view slow to answer holds up its review alone."""
+        started = await by.started(noted(1))
+        marking = await opened(started)
+        watching = await opened(started)
+        held = Viewing(module="notes", view="held", given={"pile": "p"})
+        mark = Marked(
+            id="m",
+            on=Quote(viewing=held, block="note-1", lines=["note 1"]),
+            offer=Offer.of(NotesPart.clear, Clearing(number=1)),
+        )
+        await marking.say(Mark(marked=mark))
+        drafted = await heard(watching)
+        assert isinstance(drafted, Drafted)
+        assert [each.id for each in drafted.draft.marks] == ["m"]
+        opening = await started.dashboard()
+        await opening.say(Hello(token=opening.token))
+        assert isinstance(await heard(opening), Opened)
+        drafted = await heard(opening)
+        assert isinstance(drafted, Drafted)
+        assert [each.id for each in drafted.draft.marks] == ["m"]
+        for page in [watching, opening]:
+            await page.say(Watch(watch=1, viewing=pile_of("p")))
+            answered = await page.told()
+            assert isinstance(answered, Answered), answered
+            assert answered.watch == 1
+        released = await started.run("notes", "release", PileOf(pile="p"), Operator())
+        assert isinstance(released, Accepted)
+        for page in [watching, opening]:
+            review = await reviewed(page)
+            assert list(parts_in(review).values()) == [["m"]]
+        for page in [marking, watching, opening]:
+            await page.leave()
 
 
 class Picked(Model):

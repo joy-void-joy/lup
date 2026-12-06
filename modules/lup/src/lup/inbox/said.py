@@ -113,9 +113,9 @@ class WaitSaid(Model):
 
     on: list[str] = []
     """What to wait on, each cited as `@` cites it: an item (`@12`), a concern
-    by its number or its name, an agent by their name. The call returns at
-    the first of them answered, saying which still wait. Left empty, it
-    returns at anything told you."""
+    by its number or its name, an agent by their name, or `@operator`, for
+    anything they say to you. The call returns at the first of them answered,
+    saying which still wait. Left empty, it returns at anything told you."""
     within: timedelta | None = None
     """How long it may hold, as an ISO 8601 duration such as `PT10M`, after
     which it returns saying nothing came. Left out, until something comes."""

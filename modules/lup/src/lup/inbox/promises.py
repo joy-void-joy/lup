@@ -753,6 +753,12 @@ class Asking(Model):
                 return way
 
 
+class Reaching(Model):
+    """How the operator says something to an agent: words sent to them, a comment on what they wrote, or an answer to their question."""
+
+    way: Literal["sent", "comment", "answer"]
+
+
 class InboxPromises(Part):
     """What agents and the operator can count on of the inbox."""
 
@@ -2187,6 +2193,41 @@ class InboxPromises(Part):
         again = await waited(started, writer, WaitSaid(on=[str(message)]))
         assert again.settled
         assert "done that" in again.text
+
+    @lup.scenario
+    async def a_wait_on_the_operator_ends_at_what_they_say(self, by: Testing) -> None:
+        """A wait on the operator ends once they say something to the agent, words sent to them, a comment on what they wrote or an answer to their question, and returns it, or, where its time passed first, the next wait on them returns it at once; another agent writing to them meanwhile doesn't end it."""
+        reaching = by.any(Reaching)
+        started = await by.started(project())
+        writer, reader = await named(started, "writer", "reader")
+        question = await asked(started, "Which way?", reader)
+        await said(started, "note", NoteSaid(remark="a doubt"), reader)
+        note = max((await inboxed(started)).new)
+        held = asyncio.ensure_future(
+            waited(started, reader, WaitSaid(on=["@operator"]))
+        )
+        await asyncio.wait([held], timeout=60)
+        await said(started, "send", SendSaid(to="reader", text="over to you"), writer)
+        await asyncio.wait([held], timeout=60)
+        # Before the operator says anything, only its time passing ends it.
+        assert not held.done() or not held.result().settled
+        match reaching.way:
+            case "sent":
+                sent = Commented[Reached](on=Reached(party=reader), words="go on")
+                kept = await started.run("inbox", "comment_to", sent, Operator())
+                assert isinstance(kept, Accepted), kept
+            case "comment":
+                on = OnItem(item=note)
+                await commented(started, Commented[OnItem](on=on, words="go on"))
+            case "answer":
+                answering = Answering(question=question, text="go on")
+                kept = await started.run("inbox", "answer", answering, Operator())
+                assert isinstance(kept, Accepted), kept
+        came = await held
+        if not came.settled:
+            came = await waited(started, reader, WaitSaid(on=["@operator"]))
+        assert came.settled
+        assert "go on" in came.text
 
     @lup.scenario
     async def a_wait_on_a_concern_ends_at_its_done(self, by: Testing) -> None:

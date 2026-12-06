@@ -108,6 +108,10 @@ class InboxError(StoreError):
     """The inbox can't do what it was asked: a party, a concern or an item it doesn't hold, or an act its kind refuses."""
 
 
+type Waitable = Item | Concern | AgentRecord | OperatorRecord
+"""What an agent can wait on: an item, a concern, an agent, or the operator."""
+
+
 class Standing(Model):
     """Where a concern stands, read from the edges drawn to it and the items said in it."""
 
@@ -1568,17 +1572,20 @@ class Inbox(Model, arbitrary_types_allowed=True):
 
     # Waiting
 
-    def awaitable(self, cited: str) -> Item | Concern | AgentRecord:
-        """Return what `cited` names, for an agent to wait on: an item, the item a part of it is in, a concern, or an agent; raise `InboxError` where it names another repository's, a party that says nothing to wait on, or nothing."""
+    def awaitable(self, cited: str) -> Waitable:
+        """Return what `cited` names, for an agent to wait on: an item, the item a part of it is in, a concern, an agent, or the operator; raise `InboxError` where it names another repository's, a party that says nothing to wait on, or nothing."""
+        # The operator is made the first time they're needed (`operator`):
+        # made here, citing them finds them however new the repository.
+        self.operator()
         found = self.cited(cited)
         node = found.item if isinstance(found, ItemPart) else found
         if node.repository != self.repository:
             message = f"no item or concern of {self.repository} is `{cited}`"
             raise InboxError(message, about=[cited])
-        if not isinstance(node, Item | Concern | AgentRecord):
+        if not isinstance(node, Item | Concern | AgentRecord | OperatorRecord):
             message = (
                 f"`{cited}` is {self.called(node)}, which says nothing to wait on: "
-                "wait on an item, a concern or an agent"
+                "wait on an item, a concern, an agent or the operator"
             )
             raise InboxError(message, about=[cited])
         return node
@@ -1590,9 +1597,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
             default=0,
         )
 
-    def come(
-        self, waiter: AgentRecord, on: Item | Concern | AgentRecord, since: int
-    ) -> Come:
+    def come(self, waiter: AgentRecord, on: Waitable, since: int) -> Come:
         """Return what came of `on`, which `waiter` waits on: nothing where nothing has yet.
 
         An item comes with what answers it (an answer, a comment, a module's
@@ -1601,7 +1606,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
         concern, with another than `waiter` saying it's done, the operator
         clearing or declining it, or anything another says in it, or on what's
         in it, after the item keyed `since`. An agent, with anything they say
-        to `waiter` not told them yet, or their end.
+        to `waiter` not told them yet, or their end. The operator, with
+        anything they say to `waiter` not told them yet: an answer, a comment,
+        their words sent them.
         """
         match on:
             case Item():
@@ -1613,6 +1620,11 @@ class Inbox(Model, arbitrary_types_allowed=True):
                     cited=self.called(on),
                     items=[each for each in self.untold(waiter) if each.by == on.key],
                     lines=[f"{self.called(on)} ended."] if self.ended(on) else [],
+                )
+            case OperatorRecord():
+                return Come(
+                    cited=self.called(on),
+                    items=[each for each in self.untold(waiter) if each.by == on.key],
                 )
 
     def item_come(self, item: Item) -> Come:
@@ -1681,9 +1693,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         found = None if edge.source is None else self.database.found(edge.source)
         return "lup" if found is None else self.called(found)
 
-    def woken(
-        self, waiter: AgentRecord, on: list[Item | Concern | AgentRecord], since: int
-    ) -> bool:
+    def woken(self, waiter: AgentRecord, on: list[Waitable], since: int) -> bool:
         """Say whether a wait of `waiter`'s on `on` ends: something came of one of them, or, waiting on nothing, anything's for them not told yet; whatever it waits on, the operator's news for them not told yet."""
         untold = self.untold(waiter)
         operator = self.operator()
@@ -1696,7 +1706,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
     def waited(
         self,
         waiter: AgentRecord,
-        on: list[Item | Concern | AgentRecord],
+        on: list[Waitable],
         since: int,
         within: timedelta | None = None,
     ) -> Awaited:
