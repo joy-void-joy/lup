@@ -10,7 +10,7 @@ import { getCM } from "@replit/codemirror-vim";
 import { counted, foldKind, nodeAt, ownLines, type Node } from "../document/tree";
 import { commandOf, said, verbBindings, vimBindings } from "./keymap";
 import { standings } from "./palette";
-import { told } from "./ticking";
+import { told } from "./when";
 import type { Shell } from "./shell";
 
 /** One key and what it does where the cursor is, as the line of keys says it. */

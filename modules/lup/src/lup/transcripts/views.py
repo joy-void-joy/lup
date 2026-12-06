@@ -12,7 +12,17 @@ import shlex
 from datetime import datetime
 
 from lup.core.doors.door import Method
-from lup.core.shell.blocks import Block, Blocks, Fold, Line, Markdown, Span, Viewing
+from lup.core.shell.blocks import (
+    Block,
+    Blocks,
+    Fold,
+    Line,
+    Markdown,
+    Span,
+    Viewing,
+    When,
+    counted,
+)
 from lup.core.shell.kinds import FoldKind
 from lup.core.types import Model
 from lup.transcripts.index import (
@@ -84,11 +94,17 @@ def heard(by: str | None) -> str:
             return "the runtime"
 
 
-def when(at: str | None) -> str:
-    """Say a moment the index keeps, to the minute, in UTC."""
+def moment(at: str | None, after: str = "") -> list[Span]:
+    """Return a moment the index keeps as a span of its own, set back, which the page says in the operator's own zone, then `after`; none where it keeps none."""
     if at is None:
-        return ""
-    return datetime.fromisoformat(at).strftime("%Y-%m-%d %H:%M UTC")
+        return []
+    return [
+        Span.at(
+            When(at=datetime.fromisoformat(at), says="moment", after=after),
+            tone="muted",
+            apart=True,
+        )
+    ]
 
 
 def first_line(text: str) -> str:
@@ -195,9 +211,11 @@ def hit_fold(hit: Hit, opens: Opens, *, whole: bool) -> Fold:
         kind="hit",
         summary=[
             Span(text=f"{item}{title}", tone="strong"),
+            *moment(hit.at),
             Span(
-                text=f"  {when(hit.at)}  {where(hit)}, from {hit.whose or hit.source}",
+                text=f"{where(hit)}, from {hit.whose or hit.source}",
                 tone="muted",
+                apart=True,
             ),
         ],
         content=[
@@ -258,9 +276,10 @@ def conversation_fold(conversation: Conversation, opens: Opens) -> Fold:
         kind="conversation",
         summary=[
             Span(text=conversation.title or "untitled", tone="strong"),
+            *moment(conversation.last),
             Span(
-                text=f"  {when(conversation.last)}  {where(conversation)}, {spoke}, "
-                f"kept from {conversation.whose}",
+                text=f"{where(conversation)}, {spoke}, kept from {conversation.whose}",
+                apart=True,
                 tone="muted",
             ),
         ],
@@ -281,7 +300,9 @@ def shown_blocks(shown: Shown, showing: Showing) -> Blocks:
         [
             Line(
                 id="before",
-                spans=[Span(text=f"{shown.before} steps before", tone="muted")],
+                spans=[
+                    Span(text=f"{counted(shown.before, 'step')} before", tone="muted")
+                ],
             )
         ]
         if shown.before
@@ -291,7 +312,9 @@ def shown_blocks(shown: Shown, showing: Showing) -> Blocks:
         [
             Line(
                 id="after",
-                spans=[Span(text=f"{shown.after} steps after", tone="muted")],
+                spans=[
+                    Span(text=f"{counted(shown.after, 'step')} after", tone="muted")
+                ],
             )
         ]
         if shown.after
@@ -334,7 +357,7 @@ def answered_blocks(step: Stepping, named: str | None = None) -> list[Block]:
         *answered,
         Line(
             id=f"{name}-by",
-            spans=[Span(text=f"you{through}, {when(step.at)}:", tone="muted")],
+            spans=[Span(text=f"you{through}", tone="muted"), *moment(step.at, ":")],
         ),
         Markdown(id=name, text=step.text, tone="operator"),
     ]
@@ -361,10 +384,8 @@ def run_blocks(run: list[Stepping]) -> list[Block]:
             Line(
                 id=f"{name}-by",
                 spans=[
-                    Span(
-                        text=f"{heard(first.by)}{through}, {when(first.at)}:",
-                        tone="muted",
-                    )
+                    Span(text=f"{heard(first.by)}{through}", tone="muted"),
+                    *moment(first.at, ":"),
                 ],
             ),
             Markdown(
@@ -415,7 +436,7 @@ def ledger_thread_blocks(
     holder = f", held by {party_named(thread.holder, titles)}" if thread.holder else ""
     stood = threaded.stood
     standing = (
-        "open"
+        [Span(text="open")]
         if stood is None or stood.standing == "reopened"
         else stood_said(stood, titles)
     )
@@ -423,7 +444,8 @@ def ledger_thread_blocks(
         id=f"thread-{thread.number}",
         spans=[
             Span(text=f"@{thread.name or thread.number}", tone="strong"),
-            Span(text=f" (@{thread.number}) {thread.title}{holder}: {standing}"),
+            Span(text=f" (@{thread.number}) {thread.title}{holder}: "),
+            *standing,
         ],
     )
     parent = (
@@ -445,10 +467,10 @@ def ledger_thread_blocks(
                 id=f"thread-{thread.number}-body-by",
                 spans=[
                     Span(
-                        text=f"its body, by {party_named(threaded.body.by, titles)}, "
-                        f"{when(threaded.body.at.isoformat())}:",
+                        text=f"its body, by {party_named(threaded.body.by, titles)}",
                         tone="muted",
-                    )
+                    ),
+                    *moment(threaded.body.at.isoformat(), ":"),
                 ],
             ),
             Markdown(id=f"thread-{thread.number}-body", text=threaded.body.text),
@@ -593,10 +615,11 @@ def item_fold(
         summary=[
             Span(text=f"@{item.number}{part}", tone="strong"),
             Span(
-                text=f"  {called(item)} from {party_named(item.by, titles)}{to}, "
-                f"{when(item.made.isoformat())}",
+                text=f"{called(item)} from {party_named(item.by, titles)}{to}",
                 tone="muted",
+                apart=True,
             ),
+            *moment(item.made.isoformat()),
         ],
         content=[
             *thread,
@@ -630,7 +653,8 @@ def words_blocks(step: Stepping, name: str) -> list[Block]:
         Line(
             id=f"{name}-by",
             spans=[
-                Span(text=f"{heard(step.by)}{through}, {when(step.at)}:", tone="muted")
+                Span(text=f"{heard(step.by)}{through}", tone="muted"),
+                *moment(step.at, ":"),
             ],
         ),
         Markdown(
@@ -666,20 +690,20 @@ def stood_spans(stood: Stood, titles: dict[str, str], opens: Opens) -> list[Span
         else []
     )
     words = [Span(text=f": {stood.words}", tone="muted")] if stood.words else []
-    return [Span(text=stood_said(stood, titles), tone="muted"), *pointed, *words]
+    return [*stood_said(stood, titles), *pointed, *words]
 
 
-def stood_said(stood: Stood, titles: dict[str, str]) -> str:
-    """Say where an item or a thread stood from a moment, and by whom."""
+def stood_said(stood: Stood, titles: dict[str, str]) -> list[Span]:
+    """Say where an item or a thread stood from a moment, and by whom, set back, the moment a span of its own."""
     by = f" by {party_named(stood.by, titles)}" if stood.by is not None else ""
-    at = when(stood.at.isoformat())
     match stood.standing:
         case "decided" if stood.approved is not None:
-            return f"{'approved' if stood.approved else 'refused'}{by}, {at}"
+            said = f"{'approved' if stood.approved else 'refused'}{by}"
         case "answered" | "superseded":
-            return f"{stood.standing} {at}"
+            said = stood.standing
         case other:
-            return f"{other}{by}, {at}"
+            said = f"{other}{by}"
+    return [Span(text=said, tone="muted"), *moment(stood.at.isoformat())]
 
 
 def called(item: Item) -> str:

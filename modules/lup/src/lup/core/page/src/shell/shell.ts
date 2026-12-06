@@ -22,7 +22,7 @@ import { standings } from "./palette";
 import { framed } from "./frame";
 import { Outline } from "./outline";
 import { Panes } from "./panes";
-import { told } from "./ticking";
+import { told } from "./when";
 import { said, say, Window } from "./window";
 
 /** Where views are read from and the draft is kept: the core, through the server, or the harness. */
@@ -832,7 +832,7 @@ const drawing = ViewPlugin.fromClass(
                         const tone = shell.kinds.colour(span.tone ?? "plain");
                         const weight = shell.kinds.weight(span.tone ?? "plain");
                         const className = `lup-tone${weight === null ? "" : ` lup-${weight}`}`;
-                        if (span.ticking !== null) {
+                        if (span.when !== null) {
                             // What ticks shows as it says now, over what it said as its view was answered.
                             const widget = new Ticks(told(span, now), className, tone);
                             ranges.push(

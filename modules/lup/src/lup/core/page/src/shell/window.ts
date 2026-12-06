@@ -86,9 +86,9 @@ function listed(names: readonly string[], asking: string): Blocks {
             sighted: null, standing: null,
             aside: [],
             home: null, beside: null,
-            spans: [{ text: name, tone: "strong", ticking: null, gauge: null, refers: null }],
+            spans: [{ text: name, tone: "strong", when: null, apart: false, gauge: null, refers: null }],
         })),
-        summary: [{ text: asking, tone: "plain", ticking: null, gauge: null, refers: null }],
+        summary: [{ text: asking, tone: "plain", when: null, apart: false, gauge: null, refers: null }],
         offers: [],
     };
 }

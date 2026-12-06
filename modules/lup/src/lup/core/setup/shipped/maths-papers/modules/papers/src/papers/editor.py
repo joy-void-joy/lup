@@ -5,10 +5,11 @@ what they submit is kept here, in lup's store, under the run, so a comment
 on a paper reaches the agent whose run it is.
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import lup
-from lup import Agent, Blocks, Fold, Model, Part, Span, Ticking, TurnStarted, Viewing
+from lup import Agent, Blocks, Fold, Model, Part, Span, TurnStarted, Viewing, When
 from lup.inbox.part import Inboxes
 from lup.inbox.records import Item, Laid
 from lup.inbox.said import PartiesOf, Posting, Settling
@@ -199,9 +200,10 @@ async def summary(run: Run) -> Fold:
         []
         if last is None
         else [
-            Span(
-                text="",
-                ticking=Ticking(since=last.at, before="  last ", after=" ago"),
+            Span.at(
+                When(at=last.at, before="last ", after=" ago"),
+                datetime.now(UTC),
+                apart=True,
             )
         ]
     )
@@ -211,7 +213,7 @@ async def summary(run: Run) -> Fold:
         kind="paper",
         summary=[
             Span(text=title, tone="strong"),
-            Span(text=f"  {len(drawn)} versions", tone="muted"),
+            Span(text=lup.counted(len(drawn), "version"), tone="muted", apart=True),
             *came,
         ],
         content=Viewing.of(

@@ -19,7 +19,14 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, Self
 
-from pydantic import BaseModel, Field, JsonValue, SerializeAsAny, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    JsonValue,
+    SerializeAsAny,
+    model_validator,
+)
 
 from lup.core.doors.command import CommandDoor
 from lup.core.doors.door import Annotation, is_model
@@ -41,32 +48,42 @@ class BlockError(LupError):
     """A block can't say what it was asked to: it offers what isn't a command the dashboard offers, or reads what isn't a view, or not with what it takes."""
 
 
-class Ticking(Model):
-    """How a span says the time since a moment, said again as the time passes: `waiting 5m`, `3s ago`.
+class When(Model):
+    """A moment a span says as its reader would, said again as time passes: the time since it (`waiting 19m`, `5m ago`), or the moment itself (`Dec 1, 09:00`).
 
     It says the time between what goes before it and what goes after it, joined
     as they are, so Python and the page say it alike with nothing to fill in.
+    The page says it in the operator's own time zone and language, so no module
+    formats a time itself; the text form, in the machine's.
     """
 
-    since: datetime
+    at: datetime
+    says: Literal["since", "moment"] = "since"
+    """What it says of the moment: the time since it, or the moment itself."""
     before: str = ""
     """What it says before the time: `waiting `."""
     after: str = ""
     """What it says after the time: ` ago`."""
     first: str | None = None
-    """What it says instead for its first minute, where that's other: `just in`."""
+    """What it says instead for the first minute since it, where that's other:
+    `just in`."""
 
     def saying(self, now: datetime) -> str:
-        """Return what it says at `now`, as the page says it then (`page/src/shell/ticking.ts`): what it says for its first minute where it says other, else the time since its moment between what goes before and after it.
+        """Return what it says at `now`, as the page says it then (`page/src/shell/when.ts`), in the machine's time zone: what it says for its first minute where it says other, else the time since its moment, or the moment, between what goes before and after it.
 
         >>> from datetime import UTC, timedelta
-        >>> since = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-        >>> Ticking(since=since, before="waiting ").saying(since + timedelta(minutes=19))
+        >>> at = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+        >>> When(at=at, before="waiting ").saying(at + timedelta(minutes=19))
         'waiting 19m'
+        >>> When(at=at, says="moment").saying(at) == f"{at.astimezone():%b} 1, {at.astimezone():%H:%M}"
+        True
         """
-        seconds = (now - self.since).total_seconds()
+        seconds = (now - self.at).total_seconds()
         if self.first is not None and seconds < 60:
             return self.first
+        if self.says == "moment":
+            local = self.at.astimezone()
+            return f"{self.before}{local:%b} {local.day}, {local:%H:%M}{self.after}"
         return f"{self.before}{passed(seconds)}{self.after}"
 
 
@@ -196,16 +213,84 @@ class Span(Model):
     text: str
     tone: str = "plain"
     """One of the shell's tones (`SHELL_TONES`), or one its module declares."""
-    ticking: Ticking | None = None
-    """How it says the time since a moment: its text is what it said as the
-    view was answered, and the page says it again as the time passes, so
-    nothing is answered again for a clock."""
+    when: When | None = None
+    """The moment it says: its text is what it said as the view was answered
+    (`When.saying`), and the page says it again as the time passes, in the
+    operator's own zone, so nothing is answered again for a clock."""
     gauge: Gauge | None = None
     """What it measures, as a context's tokens of its window: its text says
     it, and the page may draw it."""
     refers: Viewing | None = None
     """The view its text names, which following it opens: a concern, an agent,
     a file."""
+    apart: bool = False
+    """Whether it's a part of its own, set apart from what its line says before
+    it by the shell's one separator (`SEPARATOR`), rather than by spaces or
+    marks in its text, so every module's lines read alike."""
+
+    @classmethod
+    def at(
+        cls,
+        when: When,
+        now: datetime | None = None,
+        tone: str = "plain",
+        *,
+        apart: bool = False,
+    ) -> Span:
+        """Return a span saying `when`, its text what it says at `now`, in `tone`: the time it's said at, which a moment needs only for its first minute.
+
+        >>> from datetime import UTC
+        >>> at = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+        >>> Span.at(When(at=at, after=" ago"), at).text
+        '0s ago'
+        """
+        return cls(
+            text=when.saying(when.at if now is None else now),
+            tone=tone,
+            when=when,
+            apart=apart,
+        )
+
+
+SEPARATOR = " · "
+"""What sets a part of its own (`Span.apart`) apart from what its line says
+before it, set back: in the text form and on the page alike."""
+
+
+def parted(spans: list[Span]) -> list[Span]:
+    """Return `spans` with the separator, set back, before each that's a part of its own, says something and follows one saying something; each such span unmarked, so it's set apart once however often it's read.
+
+    >>> [each.text for each in parted([Span(text="a"), Span(text="b", apart=True)])]
+    ['a', ' · ', 'b']
+    >>> [each.text for each in parted([Span(text=""), Span(text="b", apart=True)])]
+    ['', 'b']
+    >>> [each.text for each in parted([Span(text="a"), Span(text="", apart=True)])]
+    ['a', '']
+    """
+
+    def each_with_its_separator() -> Iterator[Span]:
+        said = False
+        for each in spans:
+            says = each.text != "" or each.when is not None
+            if each.apart and said and says:
+                yield Span(text=SEPARATOR, tone="muted")
+            said = said or says
+            yield each.model_copy(update={"apart": False}) if each.apart else each
+
+    return list(each_with_its_separator())
+
+
+type Parts = Annotated[list[Span], AfterValidator(parted)]
+"""A line's spans, each part of its own set apart from what comes before it."""
+
+
+def counted(count: int, one: str, many: str | None = None) -> str:
+    """Say how many of a thing there are, as every view says a count: `1 step`, `3 steps`; `many` where its plural isn't `one` and an s.
+
+    >>> counted(1, "step"), counted(3, "step"), counted(2, "reply", "replies")
+    ('1 step', '3 steps', '2 replies')
+    """
+    return f"{count} {one if count == 1 else many or f'{one}s'}"
 
 
 class Offer(Model):
@@ -417,7 +502,7 @@ class Shown(Model):
 
     def aside_runs(self) -> list[Run]:
         """Return what's said of it apart from its line as runs, set back: none where nothing is."""
-        said = " · ".join(span.text for span in self.aside if span.text)
+        said = SEPARATOR.join(span.text for span in self.aside if span.text)
         return [Run(text=f"  · {said}", tone="muted")] if said else []
 
     def standing_runs(self) -> list[Run]:
@@ -436,7 +521,7 @@ class Line(Shown):
     """One line of text, in spans."""
 
     block: Literal["line"] = "line"
-    spans: list[Span] = []
+    spans: Parts = []
     shows: ClassVar[dict[str, bool]] = {"spans": True}
 
     @classmethod
@@ -531,7 +616,7 @@ class Fold(Shown):
     kind: str
     """A fold kind, by its name: one of the shell's (`SHELL_FOLDS`), or one its
     module declares."""
-    summary: list[Span]
+    summary: Parts
     open: bool | None = None
     """Whether it's open; none for as its kind says."""
     content: list[Block] | Viewing = []
@@ -616,7 +701,7 @@ class Row(Model):
 
     def noted(self, marks: list[Mark]) -> str:
         """Say, at the row's end, what the marks starting on it say, each after its kind; nothing where none starts there."""
-        said = " · ".join(
+        said = SEPARATOR.join(
             f"{mark.kind}: {mark.says}"
             for mark in marks
             if mark.first == self.number
@@ -624,15 +709,6 @@ class Row(Model):
             and (mark.side == "after" or self.change == "removed")
         )
         return f"  ◂ {said}" if said else ""
-
-
-def counted(count: int, one: str) -> str:
-    """Say how many of a thing there are.
-
-    >>> counted(1, "line"), counted(5, "line")
-    ('1 line', '5 lines')
-    """
-    return f"{count} {one}{'' if count == 1 else 's'}"
 
 
 def sides(side: FileContent | None) -> list[str]:
@@ -665,7 +741,7 @@ class Code(Shown):
             Row(change="same", side="after", number=at + 1, text=text)
             for at, text in enumerate(self.text.splitlines())
         ]
-        header = " · ".join([self.path, counted(len(rows), "line"), *self.says])
+        header = SEPARATOR.join([self.path, counted(len(rows), "line"), *self.says])
         if not opened:
             return [f"{indent}▸ {header}"]
         return [
@@ -819,7 +895,7 @@ class Blocks(Model):
     """What a view answers: its blocks, the summary line said of it where it's folded or listed, and what it offers as a whole."""
 
     blocks: list[Block] = []
-    summary: list[Span] = []
+    summary: Parts = []
     """What's said of the view where it's folded or listed, as in the outline;
     none where it's never said in a line."""
     offers: list[Offer] = []
