@@ -287,7 +287,7 @@ def concern_fold(inbox: Inbox, concern: Concern, shows: Shows) -> Fold:
         id=f"concern-{concern.number}",
         kind="friction" if concern.kind == "inbox:friction" else "concern",
         standing=stands,
-        summary=[Span(text=concern.title, tone="strong")],
+        summary=[Span(text=concern.title, tone="concern")],
         aside=[Span(text=each, tone="muted") for each in marks if each],
         content=Viewing.of(shows.concern, ConcernOf(number=concern.number or 0)),
         home=home_of(inbox, concern, shows),

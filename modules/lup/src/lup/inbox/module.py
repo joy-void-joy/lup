@@ -50,6 +50,7 @@ class Inbox(Module):
             starts_open=True,
             colour="info",
             outlined=True,
+            ruled=True,
         ),
         FoldKind(name="cleared", letter="d", called="cleared", level=5),
     )
@@ -59,12 +60,15 @@ class Inbox(Module):
     header says which one the cursor is in; and what's been cleared in a buffer or a
     concern, set aside at its end, closed."""
     tones: Tones = Tones.of(
+        Tone(name="concern", like="strong", slanted=True),
         Tone(name="agent-running", colour="ok"),
         Tone(name="agent-waiting", colour="orange", weight="bold"),
         Tone(name="agent-idle", like="muted"),
         Tone(name="agent-ended", like="muted", weight="dim"),
     )
-    """How an agent stands, as their line says it: at work, waiting on the
-    operator, idle, ended; each the state's name after `agent-`."""
+    """A concern's title, set forward and slanted, as the second lup's were, so
+    a concern never reads as a party's name; and how an agent stands, as their
+    line says it: at work, waiting on the operator, idle, ended; each the
+    state's name after `agent-`."""
     kinds: Recorded = Recorded.of(*NODES, *EDGES)
     """The kinds of record the inbox keeps in the store."""

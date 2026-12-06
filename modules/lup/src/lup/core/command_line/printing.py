@@ -78,7 +78,7 @@ class Drawing(Looks):
     """The looks a project's modules declare, read to draw each run in what it names."""
 
     def tone(self, name: str) -> Style:
-        """Return the style a span of the tone named `name` is drawn in: its colour and weight, or those of the tone it's like, as far as it's declared; plain where nothing declares it."""
+        """Return the style a span of the tone named `name` is drawn in: its colour, weight and slant, or those of the tone it's like, as far as it's declared; plain where nothing declares it."""
         found: dict[str, Tone] = {each.kind.name: each.kind for each in self.tones}
         style = Style()
         seen: list[str] = []
@@ -88,6 +88,7 @@ class Drawing(Looks):
             weight = Style(
                 bold=current.weight == "bold" or None,
                 dim=current.weight == "dim" or None,
+                italic=current.slanted,
             )
             colour = (
                 Style(color=painted(current.colour))
