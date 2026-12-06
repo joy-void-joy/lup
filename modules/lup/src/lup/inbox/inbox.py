@@ -423,7 +423,6 @@ class Inbox(Model, arbitrary_types_allowed=True):
             and operator.key in each.to
             and not self.is_cleared(each)
             and not self.answered_by(each)
-            and not self.is_cleared(each)
             and not any(
                 isinstance(edge, Withdrawn)
                 for edge in self.database.drawn_to(each.key, Edge)
