@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Literal
 
 import lup
 from lup import Agent, Codebase, Model, Part
+from lup.core.publishing import Publishing
 from lup.core.testing import (
     Accepted,
     Answering,
@@ -22,6 +23,7 @@ from lup.core.testing import (
     Refused,
     Repository,
     Scripted,
+    Step,
     Testing,
 )
 
@@ -46,15 +48,18 @@ from lup.core.publishing.events import Publishing
 
 
 class Guard(Part, project=True):
-    '''Refuses what publishes the word `hush`.'''
+    '''Refuses what publishes the word `hush`, and fails on `boom`.'''
 
     @lup.on(Publishing)
     async def heard(self, publishing: Publishing) -> None:
-        '''Refuse a post saying `hush`.'''
+        '''Refuse a post saying `hush`, and fail on one saying `boom`.'''
         parts = getattr(publishing.published, "parts", [])
         if any("hush" in each.text for each in parts):
             message = "a part says `hush`"
             raise RefusedError(message)
+        if any("boom" in each.text for each in parts):
+            message = "the guard broke"
+            raise ValueError(message)
 
 
 class Guarding(lup.Module):
@@ -67,7 +72,7 @@ class Guarding(lup.Module):
 project = Project(modules=Modules.default().add(Guarding()))
 """
 """A declaration with a module hearing `Publishing`, refusing a post saying
-`hush`."""
+`hush`, and failing on one saying `boom`."""
 
 WITHHOLDING = """
 from lup import Modules, Project
@@ -165,9 +170,13 @@ def cloned() -> Generator[Path]:
 
 
 async def started_on(
-    by: Testing, common: Path, gh: Gh, declaration: str | None = None
+    by: Testing,
+    common: Path,
+    gh: Gh,
+    declaration: str | None = None,
+    down: list[str] | None = None,
 ) -> Started:
-    """Start lup on lup's defaults, or `declaration`, `gh` stood in for as `gh` scripts it."""
+    """Start lup on lup's defaults, or `declaration`, `gh` stood in for as `gh` scripts it, the parts `down` names not running."""
     declared = (
         lup.Project(modules=lup.Modules.default())
         if declaration is None
@@ -177,6 +186,7 @@ async def started_on(
         declared,
         programs={"git": GIT, "ssh": SSH, "gh": gh.script()},
         git=common,
+        down=down,
     )
 
 
@@ -191,8 +201,46 @@ class Said(Model):
     word: Literal["hush", "fine"]
 
 
+class Hearing(Model):
+    """How the part hearing what a post publishes hears it: it isn't running, it fails, it refuses it, or it lets it through."""
+
+    how: Literal["down", "failing", "refusing", "through"]
+
+
 class GitHubPromises(Part):
     """What the operator can count on of what agents do on GitHub under their name."""
+
+    @lup.invariant
+    def nothing_is_posted_once_unheard_or_refused(self, step: Step) -> bool:
+        """Nothing reaches GitHub once what a post would publish was told at `Publishing` and a part hearing it didn't hear it, or refused it: its call runs `gh` no more, a part that isn't running, or fails as it hears it, keeping it from leaving as a refusal does."""
+        return not any(
+            step.so_far.ran_after(told, "gh")
+            for told in step.so_far.told
+            if isinstance(told.event, Publishing) and not told.through()
+        )
+
+    @lup.scenario
+    async def a_post_leaves_once_every_part_hearing_it_heard_it(
+        self, by: Testing
+    ) -> None:
+        """A post leaves once every part hearing what it publishes at `Publishing` heard it and none refused: one that isn't running, or fails as it hears it, refuses it as one refusing does, the refusal naming it."""
+        how = by.any(Hearing).how
+        said = {"failing": "boom", "refusing": "hush"}.get(how, "fine")
+        with cloned() as common:
+            started = await started_on(
+                by, common, Gh(), GUARDED, ["guarding.Guard"] if how == "down" else None
+            )
+            filed = await started.call(
+                "file_issue",
+                {"title": "a bug", "body": f"it says {said}"},
+                by.any(Agent),
+            )
+            left = how == "through"
+            assert isinstance(filed, Accepted) == left
+            assert bool(asked(started, "issue", "create")) == left
+            if how in ["down", "failing"]:
+                assert isinstance(filed, Refused)
+                assert "guarding.Guard" in filed.rejection.about
 
     @lup.scenario
     async def a_post_goes_to_the_projects_own_repository(self, by: Testing) -> None:

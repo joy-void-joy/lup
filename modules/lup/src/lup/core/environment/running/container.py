@@ -70,15 +70,15 @@ the room's own session."""
 async def heeded(
     running: Running, named: str, given: JsonValue, by: Caller | None
 ) -> bytes:
-    """Run the methods made here run at the event of the class named `named`, `given` as its facts, and answer what they answered (`Heeded`); refused where no method here hears an event of that name, `given` isn't one, or a project's code fired one only lup tells (`Event.fired`)."""
+    """Run the methods made here run at the event of the class named `named`, `given` as its facts, and answer what they answered (`Heeded`): for one a part fired, the parts that heard it, and those that would hear it here and didn't (`Running.heard`). Refused where no part of the project hears an event of that name, `given` isn't one, or a project's code fired one only lup tells (`Event.fired`)."""
     kinds = [
         entry.method.door.event
-        for entry in running.here()
+        for entry in running.doors.entries()
         if isinstance(entry.method.door, OnDoor)
         and entry.method.door.event.__name__ == named
     ]
     if not kinds:
-        return declined(f"no part here hears an event named `{named}`")
+        return declined(f"no part of this project hears an event named `{named}`")
     if isinstance(by, Codebase) and not kinds[0].fired:
         return declined(
             f"`{named}` is an event only lup tells: a part's code doesn't fire it"
