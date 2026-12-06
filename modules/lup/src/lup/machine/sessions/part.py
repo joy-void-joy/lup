@@ -1392,7 +1392,7 @@ class Sessions(
             )
 
     async def recovered(self, session: Session, text: str) -> None:
-        """Settle what told the operator lup couldn't do something for a session, where it did, now lup has got past it, saying `text`: it started the session again, or ordered a turn carrying what waits for it.
+        """Settle what told the operator lup couldn't do something for a session, where it did, once lup has got past it, saying `text`: it started the session again, or ordered a turn carrying what waits for it.
 
         It's settled telling nobody (`Settling.told`): its agent never read
         the item, which was the operator's, and what came of it, told them,

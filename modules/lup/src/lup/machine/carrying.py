@@ -620,7 +620,7 @@ class Carrying(Part, machine=True, shared=True, calls=[Inboxes]):
         )
 
     async def tell(self, repository: str, event: str, unheard: list[Unheard]) -> bool:
-        """Tell the operator the parts of `repository` in `unheard` didn't hear `event`, which its code fired, so what it was about didn't go ahead, each with why: once for each part and why while the machine runs, in an item of lup's own, news, since what keeps a part from hearing is theirs to look at, and there's nothing to answer. Say whether they know of each now; where the inbox can't take it, they don't.
+        """Tell the operator the parts of `repository` in `unheard` didn't hear `event`, which its code fired, so what it was about didn't go ahead, each with why: once for each part and why while the machine runs, in an item of lup's own, news, since what keeps a part from hearing is theirs to look at, and there's nothing to answer. Say, of each, whether they know of it: where the inbox can't take it, they don't.
 
         A part that may hear it in a moment, its container starting, is told
         too, since one that has stopped instead says the same.
