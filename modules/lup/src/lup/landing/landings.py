@@ -14,7 +14,10 @@ it, not on the remote's: a commit they approved before pushing it runs on,
 and an accept, which merges onto the remote's tip since that's what it pushes,
 meets it there (`Landings.based`, `Landings.live`). Rooms write the store and
 can move the local branch, so a tip of it the operator hasn't approved isn't
-run: lup asks them, as for any change of the running branch.
+run: lup asks them, as for any change of the running branch. Nor is an accept
+merged onto a remote's tip holding commits they haven't approved, which it
+would run once pushed: it waits on their review of them, through the same
+question, and goes on once they approve it (`Landings.unreviewed`).
 """
 
 import asyncio
@@ -240,6 +243,13 @@ class Landed(Model):
         return self.ended is None and self.reviewed is not None
 
 
+class Unreviewed(Model):
+    """A tip of the integration branch on the remote holding commits the operator hasn't approved, and the machine's item asking their approval of it, which the queue waits on before merging onto it."""
+
+    tip: Commit
+    item: int
+
+
 class Trial(Model):
     """A project's landings, and what it runs.
 
@@ -272,6 +282,10 @@ class Trial(Model):
     out: list[Unmerged] = []
     """Each branch on trial and picked that `live` leaves out, as it doesn't
     merge with what's before it."""
+    awaits: Unreviewed | None = None
+    """The integration branch's tip on the remote the queue waits on the
+    operator's review of before merging anything onto it, and the item
+    asking; none where it waits on none."""
 
     def landing(self, branch: str) -> Landed:
         """Return the landing of `branch`, which hasn't ended; raise `RefusedError` where there's none."""
@@ -478,6 +492,31 @@ class SentBackError(RefusedError):
 
 class UnpushedError(RefusedError):
     """A merge the remote refused, its integration branch not having moved: a value never published in it, a store reading another's objects, a credential refused. Not tried again."""
+
+
+class UnreviewedError(RefusedError):
+    """A branch the queue holds back, as the integration branch's tip on the remote holds commits the operator hasn't approved: it waits on their review of them, the machine's item asking (`waits`), and goes on once they approve it."""
+
+    def __init__(
+        self, message: str, *, waits: Unreviewed, about: list[str] | None = None
+    ) -> None:
+        """Say why it's held back, and what it waits on."""
+        super().__init__(message, about=about)
+        self.waits = waits
+        """The tip it waits on the operator's review of, and the item asking."""
+
+
+class HeldBack(Done):
+    """A branch waiting to be accepted, held back until the operator approves the integration branch's tip it would merge onto, which holds commits they haven't: in the project's inbox, by its item."""
+
+    line: ClassVar[str] = (
+        "{branch} waits to be accepted until you approve {integration} at {tip}, "
+        "which it merges onto, @{item}"
+    )
+    branch: str
+    integration: str
+    tip: Commit
+    item: int
 
 
 class UnqueuedError(RefusedError):
@@ -885,26 +924,57 @@ class Landings(
 
     @lup.on(CommitDecided)
     async def decided(self, decided: CommitDecided) -> None:
-        """Hear the operator approve a commit of a project to run: what's on trial runs on it, composed as `composed` does and approved the same way, the project opened by whoever approved it.
+        """Hear the operator approve a commit of a project to run, or keep what runs rather than it: approved, what's on trial runs on it, composed as `composed` does and approved the same way, the project opened by whoever approved it, and a queue held back on their review goes on; kept rather than the tip the queue waits on, each branch waiting to be accepted is refused (`declined`).
 
         What's approved is read from `Approvals`, never from the event, which
-        says only when to look. A project with nothing on trial composes
+        says only when to look: the queue started again reads whether the tip
+        it waits on is approved now, and waits on again where it isn't, as
+        where the operator approved another commit. A project with nothing on trial composes
         nothing, the commit approved running as it stands; one whose trial
         can't be composed, git failing say, runs it alone until its trial
         next changes, which composes it again.
         """
         project = decided.project
-        if not decided.approved:
-            return
         async with self.lock(project):
             trial = self.kept(project)
-            if not any(each.on_trial() for each in trial.landings):
-                return
-            try:
-                opening = await Projects.registered(Asking(project=project))
-                await self.composed(project, trial, opening)
-            except RefusedError:
-                return
+            held = trial.awaits
+            declining = (
+                held is not None and not decided.approved and held.tip == decided.commit
+            )
+            if declining:
+                trial = trial.model_copy(update={"awaits": None})
+                self.keep(project, trial)
+            declined = self.queued(project) if declining else []
+            if decided.approved and any(each.on_trial() for each in trial.landings):
+                try:
+                    opening = await Projects.registered(Asking(project=project))
+                    await self.composed(project, trial, opening)
+                except RefusedError:
+                    pass
+        if decided.approved and held is not None:
+            self.queue(project)
+        for each in declined:
+            await self.declined(project, each, trial.integration, decided.commit)
+
+    async def declined(
+        self, project: str, landed: Landed, integration: str, tip: Commit
+    ) -> None:
+        """Refuse accepting `landed`, which waited on the operator's review of the integration branch's tip `tip`, as they kept what runs rather than approve it: said on its line and to whoever asked for it, the `accept` waiting on it refused, and it stays on trial; its agent isn't told, as it's nothing of theirs to do."""
+        if landed.queued is None:
+            return
+        why = (
+            f"you kept what runs rather than approve {integration} at {tip}, which "
+            "accepting it merges onto: approve that, or put back what you approve, "
+            "and accept it again"
+        )
+        await self.refused(project, landed.branch, landed.queued, why, told=False)
+        self.answered(
+            Awaited(project=project, branch=landed.branch, queued=landed.queued),
+            RefusedError(why, about=[landed.branch]),
+        )
+        await self.settled_wants(
+            project, landed, f"{landed.branch} isn't on {integration}: {why}"
+        )
 
     @lup.command(verb="done", says="put it on trial")
     async def yes(self, reviewing: Reviewing, by: Operator) -> OnTrial:
@@ -989,7 +1059,12 @@ class Landings(
         merge, pushes it as you would, and deletes the branch on the remote
         where it's there at that tip. Where the merge conflicts or fails the
         gate, it's told to the branch's agent, who merges the integration
-        branch in and lands it again, and it stays on trial. With `wait`, this
+        branch in and lands it again, and it stays on trial. Where the
+        integration branch holds commits you haven't approved, as a push from
+        outside the queue, nothing is merged onto them: it waits on your review
+        of them, lup's item in the project's inbox, cited on its line and told
+        to whoever asked for it, and goes on once you approve them there; kept
+        rather than approved, it's refused, saying why. With `wait`, this
         answers once it's on the integration branch, or says why not;
         otherwise at once. Refused where it waits on your review, or landed
         again since your yes.
@@ -1068,10 +1143,13 @@ class Landings(
         project at a time, its caller marking it in `draining` before it
         starts, which it clears as it ends. Each `accept` waiting on a branch
         that left the queue meanwhile, landed again or taken off trial, is
-        answered so as it ends.
+        answered so as it ends. Held back on the operator's review
+        (`held_back`), it isn't started again until they answer it
+        (`decided`), or the machine starts again.
         """
+        held = False
         try:
-            await self.drained(project, until)
+            held = await self.drained(project, until)
         finally:
             self.draining = [each for each in self.draining if each != project]
         queued = self.queued(project)
@@ -1082,7 +1160,7 @@ class Landings(
             ):
                 message = f"{waited.branch} left the queue before it was accepted"
                 self.answered(waited, UnqueuedError(message, about=[waited.branch]))
-        if queued:
+        if queued and not held:
             self.queue(project)
 
     def answered(self, waited: Awaited, said: AcceptedOnto | Exception) -> None:
@@ -1100,22 +1178,27 @@ class Landings(
         else:
             outcome.set_result(said)
 
-    async def drained(self, project: str, until: Awaited | None) -> None:
-        """Take what waits to be accepted in `project`, one at a time, until nothing does, or `until` is taken, as `accepting` runs it.
+    async def drained(self, project: str, until: Awaited | None) -> bool:
+        """Take what waits to be accepted in `project`, one at a time, until nothing does, or `until` is taken, as `accepting` runs it; say whether it stopped held back on the operator's review of the integration branch's tip it would merge onto (`UnreviewedError`).
 
         What fails in taking one, beyond a refusal, is kept on its line and
-        answers the `accept` waiting on it, and the queue goes on.
+        answers the `accept` waiting on it, and the queue goes on. Held back,
+        nothing is answered: each branch stays queued, and goes on once the
+        operator approves the tip.
         """
         while True:
             async with self.lock(project):
                 waiting = self.queued(project)
             if not waiting:
-                return
+                return False
             branch = waiting[0].branch
             stamp = waiting[0].queued or datetime.now(UTC)
             waited = Awaited(project=project, branch=branch, queued=stamp)
             try:
                 done = await self.retried(project, branch, stamp)
+            except UnreviewedError as unreviewed:
+                await self.held_back(project, unreviewed.waits)
+                return True
             except UnqueuedError as left:
                 self.answered(waited, left)
             except SentBackError as sent:
@@ -1132,7 +1215,51 @@ class Landings(
             else:
                 self.answered(waited, done)
             if waited == until:
+                return False
+
+    async def held_back(self, project: str, waits: Unreviewed) -> None:
+        """Keep that `project`'s queue waits on the operator's review of the integration branch's tip it would merge onto, `waits`, and tell each agent who asked for a branch in it to be accepted, citing the item asking; once for each item, however often the queue's started again."""
+        async with self.lock(project):
+            trial = self.kept(project)
+            if trial.awaits == waits:
                 return
+            self.keep(project, trial.model_copy(update={"awaits": waits}))
+            queued = self.queued(project)
+        for each in queued:
+            held = HeldBack(
+                branch=each.branch,
+                integration=trial.integration,
+                tip=waits.tip,
+                item=waits.item,
+            )
+            await self.settled_wants(project, each, held)
+
+    async def unreviewed(
+        self, project: str, opening: Opening, trial: Trial, dev: Commit
+    ) -> Unreviewed | None:
+        """Return what the integration branch's tip on the remote, `dev`, waits on before the queue merges onto it, where it holds commits the operator hasn't approved, as a push from outside the queue: their review of them, asked in the project's inbox (`asked`), comparing it with the commit of it what runs is built on; none where they approved all it holds, it being what this part last pushed, or what runs, or held by it.
+
+        Accepting merges what the operator reviewed onto it and pushes it, so
+        what runs after holds it: it's reviewed first, as any change of the
+        running branch is.
+        """
+        if dev in [trial.accepted, trial.base]:
+            return None
+        approved = await Approvals.approval(Asking(project=project))
+        runs = approved.commit
+        git = self.repository(opening)
+        if runs is not None and (dev == runs or await git.holds(dev, runs)):
+            return None
+        asked = await self.asked(project, opening, trial, dev, trial.base or runs)
+        match asked:
+            case AwaitsReview(item=item):
+                return Unreviewed(tip=dev, item=item)
+            case Unasked(why=why):
+                message = (
+                    f"{trial.integration} on {trial.remote} holds commits you "
+                    f"haven't approved, at {dev}, and lup couldn't ask you to: {why}"
+                )
+                raise RefusedError(message)
 
     async def retried(
         self, project: str, branch: str, queued: datetime
@@ -1141,14 +1268,16 @@ class Landings(
 
         Raise the last refusal once that's past, or at once one that's its
         agent's to answer (`SentBackError`), its leaving the queue
-        (`UnqueuedError`), or the remote refusing its merge (`UnpushedError`).
+        (`UnqueuedError`), the remote refusing its merge (`UnpushedError`), or
+        its waiting on the operator's review (`UnreviewedError`).
         """
         async for attempt in AsyncRetrying(
             retry=retry_if_exception(
                 lambda error: (
                     isinstance(error, RefusedError)
                     and not isinstance(
-                        error, SentBackError | UnqueuedError | UnpushedError
+                        error,
+                        SentBackError | UnqueuedError | UnpushedError | UnreviewedError,
                     )
                 )
             ),
@@ -1194,10 +1323,12 @@ class Landings(
         yet, drops nothing; and where it doesn't, as where they approved local
         commits they hadn't pushed, what runs merges it in (`live`).
 
-        Raise `UnqueuedError` where it left the queue (`taken`), and
-        `SentBackError` where its review was read against what the integration
-        branch doesn't hold, it conflicts, or its merge fails the gate; any
-        other refusal where the remote, git or a room refuses.
+        Raise `UnqueuedError` where it left the queue (`taken`),
+        `UnreviewedError` where the remote's tip holds commits the operator
+        hasn't approved (`unreviewed`), and `SentBackError` where its review
+        was read against what the integration branch doesn't hold, it
+        conflicts, or its merge fails the gate; any other refusal where the
+        remote, git or a room refuses.
         """
         while True:
             async with self.lock(project):
@@ -1207,6 +1338,17 @@ class Landings(
                 opening = await Projects.registered(Asking(project=project))
                 git = self.repository(opening)
                 dev = await self.remote_tip(project, trial)
+                waits = await self.unreviewed(project, opening, trial, dev)
+                if waits is None and trial.awaits is not None:
+                    trial = trial.model_copy(update={"awaits": None})
+                    self.keep(project, trial)
+                if waits is not None:
+                    message = (
+                        f"{trial.integration} on {trial.remote} holds commits you "
+                        f"haven't approved, at {dev}: {branch} waits on your "
+                        f"approval of them before it's merged onto them, @{waits.item}"
+                    )
+                    raise UnreviewedError(message, waits=waits, about=[branch])
                 upstream = f"{trial.remote}/{trial.integration}"
                 if not await git.holds(landed.onto, dev):
                     message = (
@@ -1792,7 +1934,9 @@ class Landings(
         then the commit lup asks your approval of in the project's inbox,
         where one waits there and isn't what runs, citing its item. Then each
         landing waiting on you or on trial, with who landed it, since when,
-        who wants it accepted, and its review under it. The dashboard shows it
+        who wants it accepted, the item its accept waits on where the
+        integration branch holds commits you haven't approved, and its review
+        under it. The dashboard shows it
         under lup's own document, for the project whose dashboard it is
         (`Landing.panes`).
 
@@ -1825,21 +1969,33 @@ class Landings(
             []
             if asked is None or asked.tip == approved.commit
             else [
-                Span(
-                    text=f"{asked.tip} waits on your approval, @{asked.item}",
-                    refers=Viewing.of(
-                        Inboxes.cited,
-                        Citing(cite=f"@{asked.item}", repository=of.repository),
-                        module="inbox",
-                    ),
-                    apart=True,
+                cites(
+                    of.repository,
+                    asked.item,
+                    f"{asked.tip} waits on your approval, @{asked.item}",
                 )
             ]
         )
         return Blocks.of(
             Line(id="live", spans=[Span(text=running), *waiting]),
             *(
-                landing_fold(of.repository, each, left_out=each.branch in out)
+                landing_fold(
+                    of.repository,
+                    each,
+                    left_out=each.branch in out,
+                    held=(
+                        []
+                        if trial.awaits is None or each.queued is None
+                        else [
+                            cites(
+                                of.repository,
+                                trial.awaits.item,
+                                f"until you approve {trial.integration} at "
+                                f"{trial.awaits.tip}, @{trial.awaits.item}",
+                            )
+                        ]
+                    ),
+                )
                 for each in trial.landings
                 if each.ended is None
             ),
@@ -2136,8 +2292,23 @@ def superseded(project: str, branch: str, tip: Commit) -> Laid:
     )
 
 
-def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
-    """Return a landing's fold in a project's trial: its branch, how it stands, who landed it and since when, who wants it accepted, and its review under it, offering what can be done with it (`offered`); a comment on it reaches who landed it."""
+def cites(project: str, item: int, text: str) -> Span:
+    """Return a span saying `text`, set apart, citing `project`'s item `item`, which it opens."""
+    return Span(
+        text=text,
+        refers=Viewing.of(
+            Inboxes.cited,
+            Citing(cite=f"@{item}", repository=project),
+            module="inbox",
+        ),
+        apart=True,
+    )
+
+
+def landing_fold(
+    project: str, landed: Landed, *, left_out: bool, held: list[Span]
+) -> Fold:
+    """Return a landing's fold in a project's trial: its branch, how it stands, what its accept waits on where it's `held` back, who landed it and since when, who wants it accepted, and its review under it, offering what can be done with it (`offered`); a comment on it reaches who landed it."""
     naming = Naming(repository=project, branch=landed.branch)
     wanted = [
         Span(text=f"wanted by {each.agent.id}: {each.why}", tone="muted", apart=True)
@@ -2154,6 +2325,7 @@ def landing_fold(project: str, landed: Landed, *, left_out: bool) -> Fold:
         summary=[
             Span(text=landed.branch, tone="strong"),
             Span(text=standing(landed, left_out=left_out), apart=True),
+            *held,
             Span(text=landed.agent.id, tone="muted", apart=True),
             Span.at(
                 When(at=landed.at, after=" ago"),
