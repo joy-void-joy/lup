@@ -170,17 +170,25 @@ def party_home(inbox: Inbox, party: PartyRecord, shows: Shows) -> Referred:
     )
 
 
-def stood(state: AgentState) -> tuple[str, str]:
-    """Say how an agent stands as their line says it, in the inbox's tone `agent-` and `state`'s name: the glyph leading the line, none where they wait on the operator, which the line's standing says already; and the word after their name."""
+class Stood(Model):
+    """How an agent stands as their line says it, in the inbox's tone `agent-` and the state's name: the glyph leading the line, and the word after their name."""
+
+    glyph: str
+    """None where they wait on the operator, which the line's standing says already."""
+    word: str
+
+
+def stood(state: AgentState) -> Stood:
+    """Say how an agent stands as their line says it."""
     match state:
         case "running":
-            return ("▶ ", "running")
+            return Stood(glyph="▶ ", word="running")
         case "waiting":
-            return ("", "waiting on you")
+            return Stood(glyph="", word="waiting on you")
         case "idle":
-            return ("○ ", "idle")
+            return Stood(glyph="○ ", word="idle")
         case "ended":
-            return ("✕ ", "ended")
+            return Stood(glyph="✕ ", word="ended")
 
 
 def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
@@ -209,19 +217,23 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
     state = (
         inbox.state(party, shows.holding) if isinstance(party, AgentRecord) else None
     )
-    glyph, word = ("", "") if state is None else stood(state)
+    said_of = None if state is None else stood(state)
     return Fold(
         id=f"party-{party.key}",
         kind="party",
         standing="waiting" if state == "waiting" else None,
         summary=[
             # How an agent stands leads their line, as the second lup's list had it, so whether they run reads at a glance.
-            *([] if state is None else [Span(text=glyph, tone=f"agent-{state}")]),
+            *(
+                []
+                if said_of is None
+                else [Span(text=said_of.glyph, tone=f"agent-{state}")]
+            ),
             Span(text=inbox.called(party), tone="strong"),
             *(
                 []
-                if state is None
-                else [Span(text=word, tone=f"agent-{state}", apart=True)]
+                if said_of is None
+                else [Span(text=said_of.word, tone=f"agent-{state}", apart=True)]
             ),
             Span(text=said, tone="muted", apart=True),
         ],
