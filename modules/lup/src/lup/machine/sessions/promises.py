@@ -399,6 +399,36 @@ class Holder(MutableModel, Responding, arbitrary_types_allowed=True):
             await self.heard.wait()
 
 
+class Refusing(Holder):
+    """Each session's holder as the promises stand it in, but refusing the next order of each kind it's set to, as one that doesn't answer does, then answering again."""
+
+    refusing: list[str] = []
+    """The kinds of order whose next a holder refuses, each once."""
+    refused: list[Ordered] = []
+    """Each order a holder refused, in order."""
+
+    def answered(self, arguments: list[str], given: bytes | None) -> Answering | None:
+        """Refuse an order of a kind it's set to refuse, once; answer anything else as `Holder` does."""
+        ordering = (
+            HOLDER in arguments and arguments[arguments.index(HOLDER) + 1] == "order"
+        )
+        if not ordering or given is None:
+            return super().answered(arguments, given)
+        order = Ordered.model_validate_json(given)
+        if order.order not in self.refusing:
+            return super().answered(arguments, given)
+        self.refusing = [each for each in self.refusing if each != order.order]
+        self.refused = [*self.refused, order]
+        self.heard.set()
+        return Answering(status=1, error="the holder didn't answer")
+
+    async def refused_one(self, kind: str) -> None:
+        """Wait until a holder refuses an order of `kind`."""
+        while kind not in [each.order for each in self.refused]:
+            self.heard.clear()
+            await self.heard.wait()
+
+
 class Listed(Model):
     """A session as the machine lists it, of which the promises read lup's id for it, its name and its room."""
 
@@ -814,15 +844,17 @@ async def machined(
     plan: JsonValue = PLAN,
     clone: bool = False,
     layers: dict[str, str] | None = None,
+    holder: Holder | None = None,
 ) -> AsyncGenerator[Machined]:
-    """Start the machine's parts as the machine's own, the machine given `settings`, and open the project the operator approved a commit of, its plan `plan`, in a directory of the promise's own, removed once the parts have stopped: its repository `real` git's where it's given; the operator's configuration a directory of the promise's own too, holding `layers`, each file's text by its path there, never the operator's own."""
+    """Start the machine's parts as the machine's own, the machine given `settings`, and open the project the operator approved a commit of, its plan `plan`, in a directory of the promise's own, removed once the parts have stopped: its repository `real` git's where it's given; the operator's configuration a directory of the promise's own too, holding `layers`, each file's text by its path there, never the operator's own; each session's holder stood in for by `holder` where it's given."""
     with tempfile.TemporaryDirectory(prefix="lup-sessions-") as directory:
         place = await asyncio.to_thread(Path(directory).resolve)
         common = await asyncio.to_thread(placed, place, real, clone=clone)
         configuration = place / "configuration"
         for path, text in (layers or {}).items():
             await asyncio.to_thread(written, configuration / path, text)
-        podman, holder = Podman(plan=plan), Holder()
+        podman = Podman(plan=plan)
+        holder = Holder() if holder is None else holder
         started = await machine_started(
             by,
             [*settings, f"configuration=Path({str(configuration)!r})"],
@@ -1655,6 +1687,36 @@ class SessionsPromises(Part):
         assert mounted(planning.arguments, configuration / everyone) == []
 
     @lup.scenario
+    async def a_sessions_room_reads_the_repositorys_own_layer(
+        self, by: Testing
+    ) -> None:
+        """A session's room is lent the repository's own layer, where the operator keeps one, read-only where the room's `lup` reads it, under the room's home: the gate there keys its pass on the same layer `land` looks a pass up with on the machine, so a branch whose gate passed in its room lands. The machine's layer is lent to no room, whether it's there or not."""
+        machine_layer, own = by.any(bool), by.any(bool)
+        everyone = "lup/lup_project.local.py"
+        alone = f"lup/repositories/{REPOSITORY}/lup_project.local.py"
+        files = {
+            **({everyone: "project = None\n"} if machine_layer else {}),
+            **({alone: "project = None\n"} if own else {}),
+        }
+        async with machined(by, layers=files) as machine:
+            session = await machine.begun(by.any(Named).name)
+            room = machine.room(session)
+            configuration = machine.common.parent / "configuration"
+        [home] = [
+            Path(each.removeprefix("--env=HOME="))
+            for each in room
+            if each.startswith("--env=HOME=")
+        ]
+        reads = mounted(room, home / ".config" / alone)
+        assert len(reads) == (1 if own else 0)
+        for each in reads:
+            assert source_of(each) == configuration / alone
+            assert "ro=true" in each
+        assert not any(
+            source_of(each) == configuration / everyone for each in mounts(room)
+        )
+
+    @lup.scenario
     async def a_subagents_call_to_lups_tools_is_stamped(self, by: Testing) -> None:
         """A call about to run, as a session's hook says it, is read with the session's runtime: a subagent's call to one of lup's own tools is answered with what it's given and lup's stamp of their conversation beside it; the session's own conversation's call, or a call to another tool, runs as it is, unstamped; a hook from the room of a session lup never started is refused."""
         called, stranger = by.any(Called), by.any(Agent)
@@ -2042,6 +2104,20 @@ class SessionsPromises(Part):
             )
             assert ending
             assert min(ending) < stopping
+
+    @lup.scenario
+    async def a_look_that_fails_doesnt_end_the_sweep(self, by: Testing) -> None:
+        """A look of the sweep's that fails, as one whose holder doesn't answer the turn it's told, ends nothing: the sweep looks again, so what the operator says to the session after it still wakes it."""
+        named = by.any(Named).name
+        first, then = by.any(Words).text, by.any(Words).text
+        holder = Refusing()
+        async with machined(by, holder=holder) as machine:
+            await machine.begun(named)
+            holder.refusing = ["turn"]
+            await machine.told(named, first)
+            await holder.refused_one("turn")
+            await machine.told(named, then)
+            await holder.told("turn")
 
 
 def tool_spec(name: str) -> JsonValue:

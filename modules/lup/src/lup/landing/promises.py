@@ -59,7 +59,13 @@ if TYPE_CHECKING:
 
 PROJECT = "harmon"
 """The project the promises land on, as it's registered with lup."""
-HOME = """
+
+
+def declared(configuration: Path) -> str:
+    """Return the home repository's declaration, as lup's own declares it, lup's default modules and the machine's parts, the operator's configuration read in `configuration`, never where theirs is; the queue trying a branch twice rather than fifteen times, so a run of a promise where it can't stays small, `Private` dropped so its own step doesn't run, its gate one step, `checked`, which tells what it prints, as a step listing what's due does, and whose program the promises stand in for passing, saying `TOLD`: the gate as an agent runs it, on the files the promise committed."""
+    return f"""
+from pathlib import Path
+
 from lup import Gate, Landing, Modules, Project, Step, Steps
 from lup.machine.module import Hosting
 
@@ -68,16 +74,11 @@ project = Project(
     .edit(Gate(steps=Steps.of(Step(name="checked", command=["checked"], tells=True))))
     .edit(Landing(attempts=2), why="a branch the queue can't take is tried twice")
     .drop("private", why="the promises' gate runs its one step alone")
-    .add(Hosting())
+    .add(Hosting(configuration=Path({str(configuration)!r})))
 )
 """
-"""The home repository's declaration, as lup's own declares it, lup's default
-modules and the machine's parts, the queue trying a branch twice rather than
-fifteen times, so a run of a promise where it can't stays small, `Private`
-dropped so its own step doesn't run,
-its gate one step, `checked`, which tells what it prints, as a step listing what's due does, and whose program the promises
-stand in for passing, saying `TOLD`: the gate as an agent runs it, on the files
-the promise committed."""
+
+
 TOLD = "historical-voice: main.py:3"
 """What the gate's step tells where it passes."""
 
@@ -217,10 +218,11 @@ def contained_with(started: Started, variable: str) -> bool:
 
 
 class Places(Model):
-    """Where a promise's repositories are: the remote's, and the project's clone of it."""
+    """Where a promise's repositories are: the remote's, and the project's clone of it; and the operator's configuration, holding the machine's layer."""
 
     remote: Path
     project: Path
+    configuration: Path
     who: list[str] = ["-c", "user.name=Agent", "-c", "user.email=agent@localhost"]
     """Who the promise's own commits are by, as git is told it."""
 
@@ -257,13 +259,17 @@ class Places(Model):
 
 @contextmanager
 def places() -> Generator[Places]:
-    """Make a remote holding `dev` with one file, and a clone of it, the project, in a temporary directory."""
+    """Make a remote holding `dev` with one file, and a clone of it, the project, in a temporary directory, beside the operator's configuration, holding the machine's layer, which no container is to be lent."""
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
         remote, project = root / "remote.git", root / "project"
+        configuration = root / "configuration"
+        machine = configuration / "lup" / "lup_project.local.py"
+        machine.parent.mkdir(parents=True)
+        machine.write_text("project = None\n")
         lup.programs.run("git", "init", "--quiet", "--bare", str(remote))
         lup.programs.run("git", "init", "--quiet", "--initial-branch=dev", str(project))
-        at = Places(remote=remote, project=project)
+        at = Places(remote=remote, project=project, configuration=configuration)
         at.git("remote", "add", "origin", str(remote))
         (project / "README.md").write_text("harmon\n")
         at.git("add", "README.md")
@@ -494,7 +500,7 @@ async def machine(
 ) -> Started:
     """Start the machine's parts, git run for real, podman stood in for (`Podman`), with the project at `at` registered, the integration branch's tip approved, as the operator answers at its first run, and the project open, as it is while its agents land: its `remote`, which landing reaches the remote through, holding the project's git directory, ssh stood in for, never run; the gate's step `step`, or `Checked`, and podman as `podman` says, or a room's gate passing; the home repository `home`, whose dashboard the harness serves: the project itself, as lup's own repository is lup's home, where it's `PROJECT`."""
     started = await by.started(
-        Repository(declaration=HOME),
+        Repository(declaration=declared(at.configuration)),
         repository=home,
         programs={
             "git": RealGit(),
