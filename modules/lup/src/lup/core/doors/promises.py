@@ -1030,14 +1030,41 @@ class Desk(Part):
         return Whom(caller=caller)
 
 
-class Clerk(Part, calls=[Desk]):
-    """A clerk in each session's room, calling the desk, which its header names."""
+class Archive(Part, project=True):
+    """The project's own archive, saying who calls it."""
+
+    @lup.service
+    async def filed(self, asking: Asking, by: Agent | Codebase) -> Whom:
+        """Say who calls."""
+        del asking
+        caller = by.id if isinstance(by, Agent) else by.repository
+        return Whom(caller=caller)
+
+
+class Registry(Part, project=True, calls=[Archive]):
+    """The project's own registry, which a room's clerk calls, and which calls the archive in turn."""
+
+    @lup.service
+    async def registered(self, asking: Asking, by: Agent) -> Whom:
+        """Ask the archive who's calling it."""
+        del by
+        return await Archive.filed(asking)
+
+
+class Clerk(Part, calls=[Desk, Registry]):
+    """A clerk in each session's room, calling the desk and the registry, which its header names."""
 
     @lup.tool
     async def asked(self, asking: Asking, by: Agent) -> Whom:
         """Ask the desk who's calling."""
         del by
         return await Desk.whom(asking)
+
+    @lup.tool
+    async def through(self, asking: Asking, by: Agent) -> Whom:
+        """Ask the registry who its archive saw calling."""
+        del by
+        return await Registry.registered(asking)
 
     @lup.tool
     async def rung(self, asking: Asking, by: Agent) -> str:
@@ -1061,7 +1088,7 @@ class Desking(Module):
     """A desk, its clerk, and a stray."""
 
     name = "desking"
-    parts: Parts = Parts.of(Desk, Clerk, Stray)
+    parts: Parts = Parts.of(Desk, Archive, Registry, Clerk, Stray)
 
 
 class Shown(Part):
@@ -1148,6 +1175,19 @@ class RoomsPromises(Part):
         asked = await started.call("asked", Asking(), agent)
         assert isinstance(asked, Accepted)
         assert asked.output == Whom(caller=agent.id)
+
+    @lup.scenario
+    async def the_projects_own_part_calls_as_the_project_wherever_it_runs(
+        self, by: Testing
+    ) -> None:
+        """Started as a session's room runs its parts, the project's own part, which its container runs, still calls as the project's code: a room's tool reaching it, and it reaching another, the second sees the project, not the agent."""
+        session, repository = by.any(str), by.any(str)
+        started = await by.started(
+            declared(Desking()), repository=repository, room=session
+        )
+        through = await started.call("through", Asking(), Agent.of(session))
+        assert isinstance(through, Accepted)
+        assert through.output == Whom(caller=repository)
 
     @lup.scenario
     async def a_part_calls_only_the_parts_its_header_names(self, by: Testing) -> None:
