@@ -709,7 +709,7 @@ export class Comments {
     }
 }
 
-/** Return the parties `shell`'s document shows, each once, in the order it shows them, called by their summary whole, how they stand with it. */
+/** Return the parties `shell`'s document shows, each once, in the order it shows them, each called by its summary's name, the span set forward (`strong`), whatever leads its line. */
 function parties(shell: Shell): Choice<Reached>[] {
     const seen = new Set<string>();
     return every(shell.document.root).flatMap((node) => {
@@ -722,7 +722,8 @@ function parties(shell: Shell): Choice<Reached>[] {
             return [];
         }
         seen.add(key);
-        return [{ name: node.block.summary.map((span) => span.text).join("").trim() || key, value: reaches as Reached }];
+        const named = node.block.summary.find((span) => span.tone === "strong") ?? node.block.summary[0];
+        return [{ name: named?.text.trim() || key, value: reaches as Reached }];
     });
 }
 
