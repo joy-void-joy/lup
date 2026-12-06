@@ -52,7 +52,7 @@ from lup.core.doors.saying import Hears, Said, saying
 from lup.core.doors.tool import ToolDoor, ToolSpec
 from lup.core.environment.declaration import Resolved, read, resolve
 from lup.core.environment.doors import Doors, Entry, Running, Serves, Witness
-from lup.core.environment.running.container import answered, answering
+from lup.core.environment.running.container import answered, call_on
 from lup.core.environment.running.planning import plan_of
 from lup.core.environment.shell import viewed
 from lup.core.environment.shell.server import Dashboard, Over, Session, Socket
@@ -889,18 +889,34 @@ class Crosser(Model, Crossing, arbitrary_types_allowed=True):
     looks: Looks
     """The kinds the parts' modules declare, which their views may name."""
 
-    async def crossed(self, text: bytes) -> bytes:
-        """Answer one message as the container running these parts would, and return what it writes on the connection: what's said as it's answered, where the message asks to be heard, a line each, then the reply."""
+    limit: int = 16 * 2**20
+    """The longest message read, in bytes, as a container reads one (`served`)."""
+
+    async def crossed(self, text: bytes, hung_up: asyncio.Event | None = None) -> bytes:
+        """Answer one message as the container running these parts would, read off its connection, and return what it writes on it: what's said as it's answered, where the message asks to be heard, a line each, then the reply; where `hung_up` is given, the caller hangs up once it's set, what answers it cut then and no reply written."""
         listened = Listened()
+        connection = asyncio.StreamReader(limit=self.limit)
+        connection.feed_data(text + b"\n")
 
         async def answer(text: bytes) -> bytes:
             return await answered(self.running, text, looks=self.looks)
 
-        reply = await answering(text, answer, listened)
+        async def hanging_up(hung_up: asyncio.Event) -> None:
+            await hung_up.wait()
+            connection.feed_eof()
+
+        hanging = (
+            None if hung_up is None else asyncio.ensure_future(hanging_up(hung_up))
+        )
+        try:
+            reply = await call_on(connection, answer, listened, limit=self.limit)
+        finally:
+            if hanging is not None:
+                hanging.cancel()
         return b"".join(
             [
                 *(each.model_dump_json().encode() + b"\n" for each in listened.said),
-                reply,
+                *([] if reply is None else [reply]),
             ]
         )
 

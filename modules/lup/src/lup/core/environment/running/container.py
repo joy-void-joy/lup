@@ -16,7 +16,7 @@ from contextvars import ContextVar
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, override
-lazy from collections.abc import Awaitable, Callable
+lazy from collections.abc import Awaitable, Callable, Coroutine
 
 from pydantic import BaseModel, JsonValue, SkipValidation, TypeAdapter, ValidationError
 
@@ -179,6 +179,67 @@ async def answering(
         return await answer(text)
 
 
+async def hung_up(reader: asyncio.StreamReader) -> None:
+    """Return once the caller on `reader` has hung up, its end of the connection closed or reset: a call is one message, so whatever it sends after it is read and set aside meanwhile.
+
+    A caller keeps its end open until it's read the reply, as `asked` does:
+    closing it, even for writing alone, is hanging up.
+    """
+    try:
+        while await reader.read(2**16):
+            continue
+    except ConnectionError:
+        return
+
+
+async def heard_out(
+    answer: Coroutine[None, None, bytes], reader: asyncio.StreamReader
+) -> bytes | None:
+    """Return what `answer` answers, or none where the caller on `reader` hangs up first: `answer` is cut then, at once, so what it holds is let go as its caller goes, rather than held until it would have answered, a week at most for a wait on the operator.
+
+    A caller hangs up as the session making the call stops, or a hop
+    carrying it is cut, which closes its own connection onward (`asked`), so
+    a hang-up reaches the last hop. Cut itself, as a stop cuts what it's
+    answering (`Calls.cut`), it cuts `answer` and waits for it to end before
+    it's cut in turn.
+    """
+    reply = asyncio.ensure_future(answer)
+    gone = asyncio.ensure_future(hung_up(reader))
+    try:
+        await asyncio.wait([reply, gone], return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        gone.cancel()
+        reply.cancel()
+        await asyncio.wait([reply, gone])
+    return None if reply.cancelled() else reply.result()
+
+
+async def call_on(
+    reader: asyncio.StreamReader,
+    answer: Callable[[bytes], Awaitable[bytes]],
+    hears: Hears,
+    *,
+    limit: int,
+) -> bytes | None:
+    """Read the one message a caller sends on `reader` and return what `answer` answers it, what's said meanwhile heard by `hears` where it asks to be heard: a message past `limit` bytes refused rather than read; none where the caller hangs up before it's answered, what answers it cut then (`heard_out`)."""
+    try:
+        text = await reader.readline()
+    except ValueError:
+        return declined(f"a message past {limit} bytes isn't read")
+    except ConnectionError:
+        return None
+    return await heard_out(answering(text, answer, hears), reader)
+
+
+async def written(writer: asyncio.StreamWriter, reply: bytes) -> None:
+    """Write `reply` on the connection, a line: where its caller hangs up as it's written, it reaches nobody, and nothing's left to do."""
+    try:
+        writer.write(reply + b"\n")
+        await writer.drain()
+    except ConnectionError:
+        return
+
+
 CUT = (
     "what answers it stopped before it could answer, as a container does as its "
     "project opens again at a newer commit, or as lup's machine stops: what it did "
@@ -251,7 +312,35 @@ async def listening(
 
     Each call being answered is kept in `calls`, where given, for a stop to
     cut (`Calls.cut`): one cut is answered with a refusal saying why, never
-    with nothing.
+    with nothing. One whose caller hangs up first is cut at once, and
+    answered to nobody (`call_on`).
+
+    >>> import tempfile
+    >>> async def hanging_up() -> bool:
+    ...     with tempfile.TemporaryDirectory() as scratch:
+    ...         inner, outer = Path(scratch) / "in.sock", Path(scratch) / "out.sock"
+    ...         began, let_go = asyncio.Event(), asyncio.Event()
+    ...         async def holds(text: bytes) -> bytes:
+    ...             began.set()
+    ...             try:
+    ...                 await asyncio.Event().wait()
+    ...             finally:
+    ...                 let_go.set()
+    ...             return text
+    ...         async def carries(text: bytes) -> bytes:
+    ...             return await asked(inner, text)
+    ...         answering = await listening(inner, holds, limit=2**16)
+    ...         carrying = await listening(outer, carries, limit=2**16)
+    ...         call = asyncio.ensure_future(asked(outer, b"{}"))
+    ...         await began.wait()
+    ...         call.cancel()
+    ...         async with asyncio.timeout(10):
+    ...             await let_go.wait()
+    ...         answering.close()
+    ...         carrying.close()
+    ...         return let_go.is_set()
+    >>> asyncio.run(hanging_up())
+    True
     """
 
     async def connected(
@@ -263,20 +352,14 @@ async def listening(
             calls.began(task)
         try:
             try:
-                text = await reader.readline()
-            except ValueError:
-                reply = declined(f"a message past {limit} bytes isn't read")
-            else:
-                try:
-                    reply = await answering(text, answer, frames)
-                except asyncio.CancelledError:
-                    frames.open = False
-                    writer.write(declined(CUT) + b"\n")
-                    await writer.drain()
-                    raise
+                reply = await call_on(reader, answer, frames, limit=limit)
+            except asyncio.CancelledError:
+                frames.open = False
+                await written(writer, declined(CUT))
+                raise
             frames.open = False
-            writer.write(reply + b"\n")
-            await writer.drain()
+            if reply is not None:
+                await written(writer, reply)
         finally:
             if calls is not None and task is not None:
                 calls.ended(task)

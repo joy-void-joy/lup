@@ -10,7 +10,10 @@ stamped with the conversation making it.
 
 Between hooks, a sweep looks at each session (`swept`): an idle one with
 something told for it is woken with a turn; one idle past its profile's idle
-time is ended, its room stopped; and one not running with something for it is
+time is ended, its room stopped; one that stopped under its agent, its holder
+gone or its room stopped by the machine's restart, is said to the inbox once,
+so an agent of it who was at work or waiting reads interrupted rather than
+still at it (`told_stopped`); and one not running with something for it is
 started again, its whole conversation resumed, so a reply always reaches it
 (`README.md` here). Where lup can't, the operator is told why once, in an item
 in the agent's name that waits on them until the session runs again
@@ -68,6 +71,7 @@ from lup.inbox.said import (
     Ended,
     Ending,
     Finishing,
+    Gone,
     Posting,
     Settling,
     Untelling,
@@ -372,6 +376,11 @@ class Sessions(
     ordered for (`woken`), from before one not running is started again: what
     waits is the turn's to tell, so their own agent's hooks tell none of it
     meanwhile."""
+    told_gone: list[str] = []
+    """The sessions, by lup's id, the inbox was told have stopped, each once
+    since it last ran (`told_stopped`): none as the machine's parts start, so
+    the first sweep tells it of every session the machine ran before, whose
+    rooms its start stopped."""
     sweeping: timedelta = timedelta(seconds=2)
     """How often the sweep looks at each session."""
     failing: str | None = None
@@ -824,6 +833,7 @@ class Sessions(
             heard=asyncio.get_running_loop().time(),
         )
         self.running = {**self.running, session.session: run}
+        self.told_gone = [each for each in self.told_gone if each != session.session]
         stretch = Stretch(
             began=datetime.now(UTC),
             begun=begin.begun,
@@ -1124,7 +1134,7 @@ class Sessions(
 
     @lup.on(Starting)
     async def swept(self, starting: Starting) -> None:
-        """Look at each session every `sweeping`, as long as the part runs: one whose holder is gone is taken for stopped, one idle with something told for it is woken, one idle past its idle time is ended, and one not running with something for it is started again.
+        """Look at each session every `sweeping`, as long as the part runs: one whose holder is gone is taken for stopped, one idle with something told for it is woken, one idle past its idle time is ended, one stopped is said to the inbox once (`told_stopped`), and one not running with something for it is started again.
 
         A look that fails ends nothing: the next looks again. Looks fail as
         the machine starts, since its own parts start before the store's
@@ -1163,6 +1173,7 @@ class Sessions(
                 await self.looked_at(each, run)
             except Exception as error:
                 await self.failed(each, f"look at {each.name}", said(error))
+        await self.told_stopped(kept)
         repositories = list(dict.fromkeys(each.repository for each in kept.values()))
         for repository in repositories:
             untold = await Inboxes.untold(Untelling(repository=repository))
@@ -1179,6 +1190,27 @@ class Sessions(
                     await self.woken(each)
                 except Exception as error:
                     await self.failed(each, doing, said(error))
+
+    async def told_stopped(self, kept: dict[str, Session]) -> None:
+        """Tell the inbox of each of `kept` not running and not told yet since it last ran, as one whose holder went away, or whose room the machine's start stopped: each of its agents with a turn under way, or holding on a wait, reads interrupted (`Inboxes.sessions_gone`).
+
+        A session starting meanwhile, not running yet, is told too, which
+        changes nothing, its agent having no turn under way; it isn't kept as
+        told where it runs once the inbox has heard, so it's told once it
+        stops.
+        """
+        stopped = [
+            each
+            for each in kept.values()
+            if each.session not in self.running and each.session not in self.told_gone
+        ]
+        for repository in dict.fromkeys(each.repository for each in stopped):
+            sessions = [
+                each.session for each in stopped if each.repository == repository
+            ]
+            await Inboxes.sessions_gone(Gone(repository=repository, sessions=sessions))
+            told = [each for each in sessions if each not in self.running]
+            self.told_gone = [*self.told_gone, *told]
 
     async def looked_at(self, session: Session, run: Run) -> None:
         """Look at a running session once: one whose holder doesn't answer is taken for stopped, one idle past its idle time is ended."""

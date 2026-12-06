@@ -785,6 +785,25 @@ class Machined(Model, arbitrary_types_allowed=True):
         ]
         return found.holder
 
+    async def stands(self, name: str) -> str | None:
+        """Return the tone the line of the agent called `name` says how they stand in, as the list of parties shows it."""
+        shown = await self.started.view(
+            "inbox", "parties", {"repository": REPOSITORY}, Operator()
+        )
+        assert isinstance(shown, Accepted), shown
+        assert isinstance(shown.output, lup.Blocks)
+        [line] = [
+            block
+            for block in shown.output.every()
+            if isinstance(block, lup.Fold)
+            and block.kind == "party"
+            and any(each.text == f"@{name}" for each in block.summary)
+        ]
+        return next(
+            (each.tone for each in line.summary if each.tone.startswith("agent-")),
+            None,
+        )
+
     async def times(self, name: str, item: int) -> int:
         """Return how many times the item numbered `item` was told to the agent called `name`."""
         inbox = await self.inboxed()
@@ -2057,6 +2076,39 @@ class SessionsPromises(Part):
             await machine.holder.told("turn")
             await machine.holder.looked(1)
             assert await machine.times(named, item) == 1
+
+    @lup.scenario
+    async def a_session_stopped_under_its_agent_reads_interrupted(
+        self, by: Testing
+    ) -> None:
+        """A session whose holder goes away mid-turn, as its room stopping or the machine's restart leaves one, has its agent read interrupted rather than at work once the sweep has looked; cleared, as `lup done` on them does, they read idle, and the sweep looking again doesn't bring it back; a reply to them starts their session again, cleared or not, its conversation resumed, and they read interrupted no more."""
+        named, words, clearing = by.any(Named).name, by.any(Words).text, by.any(bool)
+        async with machined(by) as machine:
+            session = await machine.begun(named)
+            await machine.begun("other")
+            await machine.hooked(session, "SessionStart", {"source": "startup"})
+            turned = await machine.hooked(
+                session, "UserPromptSubmit", {"prompt": "go on"}
+            )
+            assert isinstance(turned, Accepted), turned
+            assert await machine.stands(named) == "agent-running"
+            machine.holder.gone = [session]
+            while await machine.stands(named) != "agent-interrupted":
+                await machine.holder.looked(1)
+            if clearing:
+                where = TypedIn(directory=Path("/"), repository=REPOSITORY)
+                cleared = await machine.started.typed(
+                    ["done", f"@{named}"], Operator(), typed_in=where
+                )
+                assert cleared.status == 0, cleared.error
+                assert await machine.stands(named) == "agent-idle"
+                await machine.holder.looked(2)
+                assert await machine.stands(named) == "agent-idle"
+            await machine.told(named, words)
+            resumed = await machine.holder.resumed(session)
+            assert resumed.begin.known_as == session
+            await machine.holder.told("turn")
+            assert await machine.stands(named) == "agent-idle"
 
     @lup.scenario
     async def a_resume_refused_says_why_once(self, by: Testing) -> None:
