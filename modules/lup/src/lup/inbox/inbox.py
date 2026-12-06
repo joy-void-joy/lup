@@ -1441,6 +1441,12 @@ class Inbox(Model, arbitrary_types_allowed=True):
             self.tell(party, untold)
         return untold
 
+    def carried(self, party: PartyRecord, numbers: list[int]) -> None:
+        """Say each item for `party` among `numbers` was told them, in one transaction: what a turn waking them carried, told once it was ordered, never again."""
+        with self.database.writing():
+            untold = self.untold(party)
+            self.tell(party, [each for each in untold if each.number in numbers])
+
     def wakes(self, item: Item) -> bool:
         """Say whether `item` wakes whoever it's for where they're idle: everything does but an agent's end their runtime tells them of itself."""
         return not isinstance(item, AgentEnd) or item.wakes

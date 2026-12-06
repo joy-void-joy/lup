@@ -770,10 +770,11 @@ class Machined(Model, arbitrary_types_allowed=True):
         )
         assert isinstance(sent, Accepted), sent
         after = await self.inboxed()
+        known = [each.item for each in before.told]
         [number] = [
             each.item
             for each in after.told
-            if each.party == f"@{name}" and each not in before.told
+            if each.party == f"@{name}" and each.item not in known
         ]
         return number
 
@@ -2026,21 +2027,22 @@ class SessionsPromises(Part):
 
     @lup.scenario
     async def an_idle_session_with_something_for_it_is_woken(self, by: Testing) -> None:
-        """A session idle, its own agent told something in the inbox, is woken by the sweep: its holder told to start a turn on what waits, which is told once, never again at its hooks."""
+        """A session idle, its own agent told something in the inbox, is woken by the sweep: its holder told to start a turn on what waits, which is told once, never again at its hooks, the turn's own start's among them."""
         named, words, later = by.any(Named).name, by.any(Words).text, by.any(Next)
         async with machined(by) as machine:
             session = await machine.begun(named)
             item = await machine.told(named, words)
             await machine.holder.told("turn")
-            assert await machine.times(named, item) == 1
             after = await machine.hooked(session, later.hook, later.payload())
             assert spoken(after).told is None
+            await machine.holder.looked(1)
+            assert await machine.times(named, item) == 1
 
     @lup.scenario
     async def a_reply_starts_a_session_a_restart_stopped_again(
         self, by: Testing
     ) -> None:
-        """A session whose holder is gone and room stopped, as a machine's restart leaves one, not ended, is started again by a reply to it: its holder resumes its conversation, under the runtime's id for it, and the reply is told once, as its turn."""
+        """A session whose holder is gone and room stopped, as a machine's restart leaves one, not ended, is started again by a reply to it: its holder resumes its conversation, under the runtime's id for it, and the reply is told once, as its turn, never beside the start that resumes it."""
         named, words = by.any(Named).name, by.any(Words).text
         async with machined(by) as machine:
             session = await machine.begun(named)
@@ -2050,7 +2052,10 @@ class SessionsPromises(Part):
             item = await machine.told(named, words)
             resumed = await machine.holder.resumed(session)
             assert resumed.begin.known_as == session
+            start = await machine.hooked(session, "SessionStart", {"source": "resume"})
+            assert f'item="{item}"' not in (spoken(start).told or "")
             await machine.holder.told("turn")
+            await machine.holder.looked(1)
             assert await machine.times(named, item) == 1
 
     @lup.scenario
@@ -2118,6 +2123,21 @@ class SessionsPromises(Part):
             await holder.refused_one("turn")
             await machine.told(named, then)
             await holder.told("turn")
+
+    @lup.scenario
+    async def a_turn_refused_leaves_what_waits_untold(self, by: Testing) -> None:
+        """A turn waking a session that its holder doesn't answer tells its agent nothing: what waits stays untold, and the next turn that starts carries it, told once."""
+        named, words = by.any(Named).name, by.any(Words).text
+        holder = Refusing()
+        async with machined(by, holder=holder) as machine:
+            await machine.begun(named)
+            holder.refusing = ["turn"]
+            item = await machine.told(named, words)
+            await holder.refused_one("turn")
+            await holder.looked(2)
+            turns = [each.text for each in holder.orders if each.order == "turn"]
+            assert any(f'item="{item}"' in each for each in turns)
+            assert await machine.times(named, item) == 1
 
 
 def tool_spec(name: str) -> JsonValue:

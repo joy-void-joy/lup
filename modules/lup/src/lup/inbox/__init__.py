@@ -46,6 +46,7 @@ from lup.inbox.said import (
     WaitingNow,
     WaitSaid,
     WithdrawSaid,
+    Woke,
 )
 
 __all__ = [
@@ -95,4 +96,5 @@ __all__ = [
     "Waiting",
     "WaitingNow",
     "WithdrawSaid",
+    "Woke",
 ]
