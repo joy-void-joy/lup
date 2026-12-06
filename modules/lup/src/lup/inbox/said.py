@@ -305,6 +305,22 @@ class Naming(Model):
     room: str | None = None
     """The project's room their session runs in, by its name: the dev side's
     `dev`, or one on the project side."""
+    free: bool = False
+    """Whether, where another party or a concern holds `name`, they take the
+    first variant of it none holds (`name-2`), as a concern's title does,
+    rather than be refused it: a session started under a name a concern took
+    first starts all the same."""
+
+
+class AgentNamed(Model):
+    """An agent as the inbox named them: the name they have, and the concern holding the one asked for, where they took a variant of it since a concern held it."""
+
+    name: str | None = None
+    """Their name, as `@` cites it: the one asked for, or the first variant of
+    it free (`Naming.free`)."""
+    concern: int | None = None
+    """The number of the concern holding the name asked for, where they took a
+    variant of it since one does."""
 
 
 class Ending(Model):

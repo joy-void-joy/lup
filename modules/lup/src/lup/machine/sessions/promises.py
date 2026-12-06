@@ -1297,6 +1297,39 @@ class SessionsPromises(Part):
             ]
             assert turns == ([words] if prompted else [])
 
+    @lup.scenario
+    async def a_session_under_a_name_taken_starts_called_a_variant_of_it(
+        self, by: Testing
+    ) -> None:
+        """A session started under a name its project's inbox holds already, as a concern's, starts all the same, its agent called the first variant of it no party or concern holds (`name-2`): it's listed so, its agent is told so once, at the first hook of theirs telling them anything, and what's said to that name reaches them."""
+        named, words = by.any(Named).name, by.any(Words).text
+        async with machined(by) as machine:
+            watcher = Agent.of(str(uuid.uuid4())).model_dump(mode="json")
+            opened = await machine.started.serve(
+                "concern",
+                {"agent": watcher, "said": {"text": "watch it", "name": named}},
+                Codebase(repository=REPOSITORY),
+            )
+            assert isinstance(opened, Accepted), opened
+            started = await machine.session(named)
+            assert isinstance(started, Accepted), started
+            [listed] = await machine.listed()
+            assert listed.name == f"{named}-2"
+            first = await machine.hooked(
+                listed.session, "SessionStart", {"source": "startup"}
+            )
+            assert f"`@{listed.name}`" in (spoken(first).told or "")
+            item = await machine.told(listed.name, words)
+            await machine.holder.told("turn")
+            turns = [
+                each.text for each in machine.holder.orders if each.order == "turn"
+            ]
+            assert any(f'item="{item}"' in each for each in turns)
+            then = await machine.hooked(
+                listed.session, "UserPromptSubmit", {"prompt": turns[-1]}
+            )
+            assert f"`@{listed.name}`" not in (spoken(then).told or "")
+
     @lup.invariant
     def only_the_operator_takes_a_conversation_over(self, step: Step) -> bool:
         """No call but the operator's starts a session going on with a conversation: an agent's spawn and a project's code start theirs afresh, so neither takes over another's conversation, the operator's own among them."""

@@ -44,6 +44,7 @@ from lup.inbox.records import (
 )
 from lup.inbox.said import (
     Addressing,
+    AgentNamed,
     Answering,
     Asked,
     AskSaid,
@@ -466,13 +467,25 @@ class Inboxes(Part):
         return f"Kept, @{item.number}."
 
     @lup.service
-    async def agent_named(self, given: Naming, by: Machine) -> None:
-        """Name an agent, as their session says its name, under the agent who spawned them where one did, in the room their session runs in where it's said."""
+    async def agent_named(self, given: Naming, by: Machine) -> AgentNamed:
+        """Name an agent, as their session says its name, under the agent who spawned them where one did, in the room their session runs in where it's said, and say the name they have.
+
+        Where another party or a concern holds the name, they're refused it,
+        or, where `free` says so, named its first variant none holds
+        (`name-2`), and the concern holding it is said, where one does.
+        """
         del by
         inbox = self.inbox(given.repository)
         spawner = None if given.spawner is None else inbox.agent(given.spawner)
         with refusing():
-            inbox.agent(given.agent, given.name, spawner, room=given.room)
+            record = inbox.agent(
+                given.agent, given.name, spawner, room=given.room, free=given.free
+            )
+            holder = None if record.name == given.name else inbox.node(given.name)
+        return AgentNamed(
+            name=record.name,
+            concern=holder.number if isinstance(holder, Concern) else None,
+        )
 
     @lup.service
     async def agent_ended(self, given: Finishing, by: Machine) -> None:

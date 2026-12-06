@@ -139,6 +139,29 @@ def said(error: Exception) -> str:
     return f"{type(error).__name__}: {error}"
 
 
+class Renamed(Model):
+    """The name a session was started under, which its project's inbox held already, so its agent took the first variant of it free: what its agent is told once (`Sessions.arriving`)."""
+
+    asked: str
+    """The name it was started under, its branch's where it got a new one."""
+    concern: int | None = None
+    """The number of the concern holding that name, where a concern does."""
+
+    def told(self, name: str) -> str:
+        """Return what the session's agent, called `name`, is told of it.
+
+        >>> print(Renamed(asked="tab-fix", concern=12).told("tab-fix-2"))
+        You're `@tab-fix-2` in lup's inbox, where `@tab-fix`, the name you were started under, was concern @12's already.
+        """
+        whose = (
+            "another party's" if self.concern is None else f"concern @{self.concern}'s"
+        )
+        return (
+            f"You're `@{name}` in lup's inbox, where `@{self.asked}`, the name you "
+            f"were started under, was {whose} already."
+        )
+
+
 class Session(Model):
     """A session lup started, kept for good: its project, its runtime and the ids each gives it, where it works, what it's called, and each stretch it ran."""
 
@@ -152,6 +175,8 @@ class Session(Model):
     """The runtime's own id for the session, once it's said."""
     worktree: Path
     name: str
+    """What it's called, as its agent is in the project's inbox, `@` citing
+    them by it."""
     room: str = DEV
     """The project's room it runs in, by its name: `dev`, where it was started
     before rooms were."""
@@ -165,6 +190,10 @@ class Session(Model):
     """Whether it was taken over from a conversation lup didn't start, and
     isn't told yet that it goes on in this lup: told once, at its first start
     here (`Sessions.arrived`)."""
+    renamed: Renamed | None = None
+    """The name it was started under, where its project's inbox held it
+    already, as its agent isn't told yet that they're called otherwise: told
+    once (`Sessions.arriving`)."""
     stretches: list[Stretch] = []
     """Each stretch it ran, in order."""
     failed: Failed | None = None
@@ -287,18 +316,29 @@ class RoomHid(Done):
     count: int
 
 
+class NameTaken(Done):
+    """The name a session was started under, which its project's inbox held already: it's called the first variant of it free, as the start's line says."""
+
+    line: ClassVar[str] = "{asked} was another's name in the project's inbox already"
+    asked: str
+
+
 class SessionBegun(Done):
-    """A session started, in a room of its own, held by lup: how many files its room hides said under its line, each named in its data."""
+    """A session started, in a room of its own, held by lup: why it's called otherwise than asked, where it is, and how many files its room hides, said under its line, each named in its data."""
 
     line: ClassVar[str] = (
         "started {name} in the room {room}, a {runtime} session in {worktree}"
     )
     name: str
+    """What it's called, as its agent is in the project's inbox."""
     agent: Agent
     """Its own agent, whom a project's code keeps it by."""
     room: str
     runtime: str
     worktree: Path
+    taken: NameTaken | None = None
+    """The name it was started under, where the project's inbox held it
+    already."""
     hid: RoomHid | None = None
     """How many its room hides, where it hides any."""
     hidden: list[Hidden] = []
@@ -511,6 +551,13 @@ class Sessions(
     ) -> SessionBegun:
         """Start the session `starting` says, under `spawner` where an agent starts it.
 
+        It's called as `starting` says, its new worktree and branch too; but
+        where the project's inbox holds that name already, as a concern's or
+        another party's, which `@` would cite in its place, its agent and the
+        session are called the first variant of it free (`name-2`), which
+        its agent is told once (`arriving`). It's named once its room has
+        started, so a start that fails names no agent.
+
         Raise `RefusedError` where the project isn't running or has no such
         room, the runtime isn't one lup holds, a project-side session is given
         a branch to start from, the limit on sessions running is reached, a
@@ -561,23 +608,30 @@ class Sessions(
         )
         self.keep(kept)
         run = await self.opened(kept, Begin(begun="start", session=session))
-        await Inboxes.agent_named(
+        naming = await Inboxes.agent_named(
             Named2(
                 repository=kept.repository,
                 agent=Agent.of(session),
                 name=kept.name,
                 spawner=spawner,
                 room=room.name,
+                free=True,
             )
         )
+        called = naming.name or name
+        if called != name:
+            now = self.kept().get(session, kept)
+            renamed = Renamed(asked=name, concern=naming.concern)
+            self.keep(now.model_copy(update={"name": called, "renamed": renamed}))
         if starting.prompt:
             await self.ordered(session, Order(order="turn", text=starting.prompt))
         return SessionBegun(
-            name=name,
+            name=called,
             agent=Agent.of(session),
             room=room.name,
             runtime=starting.runtime,
             worktree=worktree,
+            taken=NameTaken(asked=name) if called != name else None,
             hid=RoomHid(count=len(run.hidden)) if run.hidden else None,
             hidden=run.hidden,
         )
@@ -1023,22 +1077,36 @@ class Sessions(
         return runtime.hooks.answered(given.hook, payload, answer)
 
     def arriving(self, session: Session, event: Happened | None) -> str:
-        """Return what a session taken over is told at its own conversation's first start here, once (`arrived`); nothing at any other event, or once it's told.
+        """Return what a session is told once, at the first hook of its own conversation telling it anything once it's due (its start, a turn's, a call's end): that it goes on in this lup, where it was taken over (`arrived`); what its agent is called, where the name it was started under was taken (`Renamed`). Nothing at any other event, or once told.
 
-        Told beside the start, it stays in the conversation, as a runtime
-        keeps what a session's start is told in its record and replays it on
-        a resume (Claude Code's and Codex's docs, read 2026-10-16; the second
+        A session taken over is due its word before it starts, so it's told
+        beside the start, and stays in the conversation, as a runtime keeps
+        what a session's start is told in its record and replays it on a
+        resume (Claude Code's and Codex's docs, read 2026-10-16; the second
         lup's `docs/field-notes.md`, *A conversation resumed in a later
-        launch*), whatever starts its first turn.
+        launch*), whatever starts its first turn. A session is named once its
+        room has started (`begun`), which its start's hook may come before:
+        what it's called is told at the first hook after.
         """
-        own = isinstance(event, SessionStarted) and event.agent == Agent.of(
-            session.session
-        )
-        now = self.kept().get(session.session, session) if own else session
-        if not own or not now.moved_in:
+        match event:
+            case (
+                SessionStarted(agent=agent)
+                | TurnStarted(agent=agent)
+                | CallFinished(agent=agent)
+            ) if agent == Agent.of(session.session):
+                pass
+            case _:
+                return ""
+        if not session.moved_in and session.renamed is None:
             return ""
-        self.keep(now.model_copy(update={"moved_in": False}))
-        return self.arrived
+        now = self.kept().get(session.session, session)
+        told = [
+            *([self.arrived] if now.moved_in else []),
+            *([] if now.renamed is None else [now.renamed.told(now.name)]),
+        ]
+        if told:
+            self.keep(now.model_copy(update={"moved_in": False, "renamed": None}))
+        return "\n\n".join(told)
 
     async def kept_words(self, session: Session, event: Happened | None) -> None:
         """Say in the inbox that a conversation's turn started, or ended, keeping its last words of it, which answer what the operator told them since their last: what shows the agent at work, or not."""

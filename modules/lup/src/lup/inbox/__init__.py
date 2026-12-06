@@ -5,6 +5,7 @@ Its reasons are in `README.md` here.
 
 from lup.inbox.records import Decision, Item, Laid, Question, Ruling
 from lup.inbox.said import (
+    AgentNamed,
     Answering,
     Asks,
     AskSaid,
@@ -50,6 +51,7 @@ from lup.inbox.said import (
 )
 
 __all__ = [
+    "AgentNamed",
     "Answering",
     "AskSaid",
     "Asks",
