@@ -181,21 +181,37 @@ class Inboxes(Part):
 
     @lup.service
     async def concern(self, given: Spoken[ConcernSaid], by: Codebase) -> str:
-        """Do what an agent says of a concern, and say what came of it."""
+        """Do what an agent says of a concern, and say what came of it: kept whole, or, refused, not at all.
+
+        Where `text` opens one, the rest of what they give is done to it too,
+        so `join` works in it from the start. A name that's another node's,
+        theirs among them, is refused saying whose, whether they open a concern
+        by it or say something of one (`Inbox.unheld`).
+        """
         inbox = self.inbox(by.repository)
         agent = inbox.agent(given.agent)
         said = given.said
-        with refusing():
+        with refusing(), inbox.database.writing():
             found = None if said.name is None else inbox.found_concern(said.name)
-            if found is None:
-                if said.text is None:
-                    message = f"no concern of {by.repository} is `{said.name}`: give `text` to open it"
+            if found is not None:
+                return inbox.acted(agent, found, said)
+            if said.text is None:
+                if said.name is None:
+                    message = (
+                        "give `text` to open a concern, or the `name` of one there"
+                    )
                     raise InboxError(message)
-                under = inbox.place(agent, said.under)
-                title = said.title or first_line(said.text)
-                concern = inbox.opened(agent, title, said.text, under, name=said.name)
-                return f"Opened @{concern.name or concern.number}, under {inbox.called(under)}."
-            return inbox.acted(agent, found, said)
+                name = inbox.unheld(said.name, agent)
+                message = (
+                    f"no concern of {by.repository} is `{name}`: give `text` to open it"
+                )
+                raise InboxError(message, about=[name])
+            under = inbox.place(agent, said.under)
+            title = said.title or first_line(said.text)
+            concern = inbox.opened(agent, title, said.text, under, name=said.name)
+            done = inbox.acting(agent, concern, said.model_copy(update={"text": None}))
+        opened = f"Opened {inbox.called(concern)}, under {inbox.called(under)}"
+        return f"{opened}: {'; '.join(done)}." if done else f"{opened}."
 
     @lup.service
     async def friction(
@@ -804,6 +820,7 @@ class Speaking(Part, project=True, calls=[Inboxes]):
         of it: `text` adds your words, `body` rewrites what you understand of
         it, `join` works in it, `hold` takes it, `hand` passes it on, `move`
         puts items in it, `done` says it's done for the operator to clear.
+        Where `text` opens one, the rest is done to it too.
         """
         return await Inboxes.concern(Spoken(agent=by, said=said))
 
@@ -961,8 +978,8 @@ def owns(kind: str, laid: Laid | None) -> None:
 
 @contextmanager
 def refusing() -> Generator[None]:
-    """Turn what the inbox can't do into a refusal of the call, said to whoever called it, rather than an error of lup's."""
+    """Turn what the inbox can't do into a refusal of the call, said to whoever called it, rather than an error of lup's, naming what it's about as the error named it."""
     try:
         yield
     except StoreError as refused:
-        raise RefusedError(str(refused)) from refused
+        raise RefusedError(str(refused), about=refused.about) from refused

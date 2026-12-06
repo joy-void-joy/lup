@@ -291,12 +291,25 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return made
 
     def party(self, name: str) -> PartyRecord:
-        """Return the party named `name`, `@` before it or not; raise `InboxError` where none is."""
-        found = self.database.named(self.repository, name.removeprefix("@"))
-        if not isinstance(found, PartyRecord):
+        """Return the party `name` names as the list of parties calls it (`listed`); raise `InboxError` where none is."""
+        found = self.listed(name)
+        if found is None:
             message = f"no party of {self.repository} is named `{name}`"
             raise InboxError(message, about=[name])
         return found
+
+    def listed(self, shown: str) -> PartyRecord | None:
+        """Return the party the list of parties shows as `shown` (`called`): by its name, `@` before it or not, or an agent lup hasn't named yet by lup's id for them, `agent <id>`; none where none is.
+
+        So whatever the list shows of a party opens it, the line of an agent
+        whose session hasn't said its name among it.
+        """
+        found = self.database.named(self.repository, shown.removeprefix("@"))
+        if isinstance(found, PartyRecord):
+            return found
+        return next(
+            (each for each in self.parties() if self.called(each) == shown), None
+        )
 
     def pile(self, path: str, by: PartyRecord | None = None) -> PileRecord:
         """Return the pile at `path` (`frictions/dashboard/keys`), making it, and each pile above it that isn't there yet, under its parent.
@@ -476,14 +489,12 @@ class Inbox(Model, arbitrary_types_allowed=True):
     ) -> Concern:
         """Open a concern titled `title`, under `under`, with `by`'s `words` its first item, for the operator and each of `also`: a `Friction` where `friction` says so.
 
-        It's named `name`, or after its title where none is given (`slug`),
-        with a number after where another node holds that name.
+        It's named `name`, which no other node may hold (`unheld`), or after
+        its title where none is given (`slug`), with a number after where
+        another node holds that name.
         """
         if name is not None:
-            try:
-                named(name)
-            except ValueError as wrong:
-                raise InboxError(str(wrong), about=[name]) from wrong
+            name = self.unheld(name, by)
         kind = Friction if friction else Concern
         concern = self.database.kept(
             kind(
@@ -518,6 +529,45 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
         self.edge(In, concern, item, by)
         return item
+
+    def unheld(self, name: str, by: PartyRecord) -> str:
+        """Return `name` bare, `@` before it or not, as a concern `by` opens takes it; raise `InboxError` where it can't: where no node can take it, or another holds it.
+
+        `@` cites a party and a concern alike, so a concern never takes a
+        party's name, an agent's own among them, as the concern for a
+        session's work, named after its branch as the session is, would. The
+        refusal says whose name it is and what to do instead, its `about` the
+        name and the kind of what holds it.
+        """
+        bare = name.removeprefix("@")
+        try:
+            named(bare)
+        except ValueError as wrong:
+            raise InboxError(str(wrong), about=[name]) from wrong
+        holder = self.database.named(self.repository, bare)
+        if holder is None:
+            return bare
+        match holder:
+            case AgentRecord() if holder.key == by.key:
+                whose = "your own name"
+            case AgentRecord():
+                whose = "an agent's name"
+            case PileRecord():
+                whose = "a pile's name"
+            case PartyRecord():
+                whose = f"{self.called(holder)}'s name"
+            case _:
+                whose = f"a `{holder.kind}`'s name"
+        pile = (
+            f"; `under` set to `{bare}` opens it in the pile"
+            if isinstance(holder, PileRecord)
+            else ""
+        )
+        message = (
+            f"`{bare}` is {whose}, which a concern can't take: give it another "
+            f"`name`, or none to name it after its title{pile}"
+        )
+        raise InboxError(message, about=[bare, holder.kind])
 
     def free(self, name: str | None) -> str | None:
         """Return `name`, or `name` with the first number after it that no node of the repository holds; none for none."""
@@ -566,13 +616,15 @@ class Inbox(Model, arbitrary_types_allowed=True):
         raise InboxError(message, about=[f"{item.number}.{place}"])
 
     def node(self, what: str) -> Node:
-        """Return the node `what` names: an item or a concern by its number, or a party or a concern by its name; raise `InboxError` where nothing is."""
+        """Return the node `what` names: an item or a concern by its number, a party or a concern by its name, or a party as the list of parties calls it (`listed`); raise `InboxError` where nothing is."""
         bare = what.removeprefix("@")
         found = (
             self.database.numbered(int(bare))
             if bare.isascii() and bare.isdigit()
             else self.database.named(self.repository, bare)
         )
+        if found is None:
+            found = self.listed(what)
         if found is None:
             message = f"nothing of {self.repository} is `{what}`"
             raise InboxError(message, about=[what])
@@ -614,7 +666,16 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return f"node {node.key}"
 
     def acted(self, agent: AgentRecord, concern: Concern, said: ConcernSaid) -> str:
-        """Do to `concern` what `agent` says of it, each field given one act, and say what came of it; with nothing given, say where it stands."""
+        """Do to `concern` what `agent` says of it, each field given one act (`acting`), and say what came of it; with nothing given, say where it stands."""
+        done = self.acting(agent, concern, said)
+        if not done:
+            return self.described(concern)
+        return f"{self.called(concern)}: {'; '.join(done)}."
+
+    def acting(
+        self, agent: AgentRecord, concern: Concern, said: ConcernSaid
+    ) -> list[str]:
+        """Do to `concern` what `agent` says of it, each field given one act, and say what came of each, in the order done; none where nothing's given."""
 
         def acts() -> Iterator[str]:
             if said.text is not None:
@@ -641,10 +702,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 self.done(agent, concern, said.done)
                 yield "it's done, for the operator to clear"
 
-        done = list(acts())
-        if not done:
-            return self.described(concern)
-        return f"{self.called(concern)}: {'; '.join(done)}."
+        return list(acts())
 
     def described(self, concern: Concern) -> str:
         """Say where `concern` stands, in a line: its title, who holds it, and its marks."""
