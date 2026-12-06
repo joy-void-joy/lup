@@ -617,7 +617,10 @@ class Landings(
         Raise `RefusedError` where the project isn't registered, the branch is
         the integration or release branch or isn't there, the project lands
         elsewhere, it doesn't merge cleanly, or the gate didn't pass on its
-        files.
+        files: where it doesn't hold the integration branch's tip on the
+        remote, that refusal says to merge it in first, as a branch behind it
+        runs a `lup check` of its own, which may record its pass where `land`
+        doesn't look.
         """
         opening = await Projects.registered(Asking(project=project))
         git = self.repository(opening)
@@ -647,14 +650,26 @@ class Landings(
         tree = await git.tree(tip)
         layered = await Projects.layered(Asking(project=project))
         run = passed(GateLayout(common=opening.common), keyed(tree, layered.own))
+        dev = await self.remote_tip(project, trial)
+        holds = await git.holds(dev, tip)
         if run is None:
+            upstream = f"{trial.remote}/{trial.integration}"
+            behind = (
+                ""
+                if holds
+                else (
+                    f"merge {upstream} in (`git merge {upstream}`), since "
+                    f"{landing.branch} is behind it and its own `lup check` may "
+                    "record a pass `land` doesn't find, then "
+                )
+            )
             message = (
-                f"the gate hasn't passed on {landing.branch}'s files at {tip}: commit "
-                "everything, run `lup check` in its worktree, and land again"
+                f"the gate hasn't passed on {landing.branch}'s files at {tip}: "
+                f"{behind}commit everything, run `lup check` in its worktree, and "
+                "land again"
             )
             raise RefusedError(message)
-        dev = await self.remote_tip(project, trial)
-        if await git.holds(dev, tip):
+        if holds:
             return Vetted(
                 opening=opening, trial=trial, tip=tip, tree=tree, onto=dev, run=run
             )
@@ -1117,11 +1132,12 @@ class Landings(
                 opening = await Projects.registered(Asking(project=project))
                 git = self.repository(opening)
                 dev = await self.remote_tip(project, trial)
+                upstream = f"{trial.remote}/{trial.integration}"
                 if not await git.holds(landed.onto, dev):
                     message = (
                         f"{trial.integration} doesn't hold {landed.onto}, which "
-                        f"{branch}'s review was read against: merge "
-                        f"{trial.integration} in and land it again"
+                        f"{branch}'s review was read against: merge it in (`git "
+                        f"merge {upstream}`) and land {branch} again"
                     )
                     raise SentBackError(message, about=[branch])
                 merge = (
@@ -1134,8 +1150,9 @@ class Landings(
                 if not gate.passed:
                     message = (
                         f"{branch} merged onto {trial.integration} at {dev} fails "
-                        f"the gate:{gate.failed()}\nMerge {trial.integration} in, "
-                        "fix what fails, run the gate, and land it again"
+                        f"the gate:{gate.failed()}\nMerge it in (`git merge "
+                        f"{upstream}`), fix what fails, run the gate (`lup check`), "
+                        f"and land {branch} again"
                     )
                     raise SentBackError(message, about=[branch])
             async with self.lock(project):
