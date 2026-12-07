@@ -706,6 +706,45 @@ class Stands extends WidgetType {
 }
 
 /** What a block says aside, after its first line, set back: what names it beyond what its line says, as its text form says it there. */
+/** A verb's glyph at the start of the line it marks, in what the operator does' colour, as the second lup drew a box ticked. */
+class Marking extends WidgetType {
+    constructor(readonly glyph: string) {
+        super();
+    }
+
+    override eq(other: Marking): boolean {
+        return other.glyph === this.glyph;
+    }
+
+    override toDOM(): HTMLElement {
+        const drawn = document.createElement("span");
+        drawn.className = "lup-marking";
+        drawn.textContent = `${this.glyph} `;
+        return drawn;
+    }
+}
+
+/** What a verb marked on a block will do at the send, after its first line, and why the last send kept it, where it did: drawn apart from the line, so its striking through doesn't reach it. */
+class Acting extends WidgetType {
+    constructor(
+        readonly does: string,
+        readonly reason: string | null,
+    ) {
+        super();
+    }
+
+    override eq(other: Acting): boolean {
+        return other.does === this.does && other.reason === this.reason;
+    }
+
+    override toDOM(): HTMLElement {
+        const said = document.createElement("span");
+        said.className = this.reason === null ? "lup-acting" : "lup-acting lup-acting-kept";
+        said.textContent = `  ${this.does}${this.reason === null ? "" : `  ◂ ${this.reason}`}`;
+        return said;
+    }
+}
+
 class Aside extends WidgetType {
     constructor(readonly text: string) {
         super();
@@ -823,7 +862,7 @@ const drawing = ViewPlugin.fromClass(
                         }
                     }
                     if (heading) {
-                        classes.push("lup-summary", `lup-kind-${kind}`);
+                        classes.push("lup-summary", `lup-kind-${kind}`, ...(shell.kinds.folds.get(kind)?.ruled === true ? ["lup-ruled"] : []));
                     }
                     const stood = start === line.from ? (node.block?.standing ?? null) : null;
                     if (stood !== null) {
@@ -837,11 +876,13 @@ const drawing = ViewPlugin.fromClass(
                     }
                     const verb = start === line.from && node.block !== null ? shell.marks.on(node) : null;
                     if (verb !== null) {
-                        classes.push("lup-verb");
-                        attributes["data-verb"] = `${glyphOf(verb.offer.verb)} ${verb.offer.says}${verb.held ? " (held back)" : ""}${shell.sending.has(verb.id) ? " · sending…" : ""}`;
+                        classes.push("lup-verb", `lup-verb-${verb.offer.verb}`, ...(verb.held ? ["lup-verb-held"] : []));
+                        attributes["data-verb"] = `⏎ ${verb.offer.says}${verb.held ? " (held back)" : ""}${shell.sending.has(verb.id) ? " · sending…" : ""}`;
                         if (verb.reason !== null) {
                             attributes["data-said"] = verb.reason;
                         }
+                        ranges.push(Decoration.widget({ widget: new Marking(glyphOf(verb.offer.verb)), side: -1 }).range(line.from));
+                        ranges.push(Decoration.widget({ widget: new Acting(attributes["data-verb"], verb.reason), side: 2 }).range(line.to));
                     }
                     const look = node.block?.block === "diff" || node.block?.block === "code" ? fileLook(node, line.from) : null;
                     if (look !== null && look.change !== "same") {
@@ -882,7 +923,7 @@ const drawing = ViewPlugin.fromClass(
                     for (const span of spans) {
                         const tone = shell.kinds.colour(span.tone ?? "plain");
                         const weight = shell.kinds.weight(span.tone ?? "plain");
-                        const className = `lup-tone${weight === null ? "" : ` lup-${weight}`}`;
+                        const className = `lup-tone${weight === null ? "" : ` lup-${weight}`}${shell.kinds.slanted(span.tone ?? "plain") ? " lup-slanted" : ""}`;
                         if (span.when !== null) {
                             // What ticks shows as it says now, over what it said as its view was answered.
                             const widget = new Ticks(told(span, now), className, tone);
@@ -939,13 +980,21 @@ export const look = EditorView.theme(
         ".lup-markdown": { color: "var(--lup-fold, var(--lup-fg))" },
         // A party's band keeps its kind's colour however it stands, as the second lup's agents' banners did: how it
         // stands is its glyph's and what its line says.
+        // A fold of a kind that's ruled, as an inbox item, set apart from what's before it by a rule in its kind's
+        // colour and a little room, as the second lup headed an item.
+        ".lup-line.lup-summary.lup-ruled": {
+            borderTop: "1px solid color-mix(in srgb, var(--lup-fold) 40%, var(--lup-bg))",
+            paddingTop: "4px",
+        },
+        // A party under another, a subagent under who spawned them, on a lighter band, so it reads as inside theirs.
         ".lup-line.lup-summary.lup-kind-party": {
             color: "var(--lup-fold)",
-            background: "color-mix(in srgb, var(--lup-fold) 14%, var(--lup-bg))",
+            background: "color-mix(in srgb, var(--lup-fold) calc(14% + var(--lup-depth) * 8%), var(--lup-bg))",
             borderTop: "1px solid var(--lup-fold)",
             boxShadow: "inset 4px 0 0 var(--lup-fold)",
         },
         ".lup-bold": { fontWeight: "700" },
+        ".lup-slanted": { fontStyle: "italic" },
         ".lup-aside": { color: "var(--lup-muted)", fontWeight: "400", fontStyle: "normal" },
         ".lup-dim": { opacity: "0.7" },
         // Code, as the second lup highlighted it: keywords purple, strings cyan, numbers orange, types light blue,
@@ -1032,8 +1081,15 @@ export const look = EditorView.theme(
         },
         ".lup-line.lup-mark[data-mark]::after": { content: '"  " attr(data-mark)', color: "var(--lup-marked)", fontWeight: "700" },
         // A verb marked on a block, at its first line's end: what the send will do, in what the operator wrote's colour.
-        ".lup-verb::after": { content: '"  " attr(data-verb)', color: "var(--lup-comment)", fontWeight: "700" },
-        ".lup-verb[data-said]::after": { content: '"  " attr(data-verb) "  ◂ " attr(data-said)', color: "var(--lup-trouble)", fontWeight: "700" },
+        // A verb marked on a block, as the second lup drew one: its glyph at the line's start and what the send will
+        // do at its end, in what the operator does' colour; the line between struck through and set back, in the error
+        // colour where it's declined; held back, dotted and dimmer.
+        ".lup-acting": { color: "var(--lup-comment)", fontWeight: "700", display: "inline-block", textDecoration: "none", whiteSpace: "pre" },
+        ".lup-acting.lup-acting-kept": { color: "var(--lup-trouble)" },
+        ".lup-line.lup-verb": { textDecoration: "line-through 2px var(--lup-muted)" },
+        ".lup-line.lup-verb-decline": { textDecorationColor: "var(--lup-err)" },
+        ".lup-line.lup-verb-held": { textDecorationStyle: "dotted", opacity: "0.5" },
+        ".lup-marking": { color: "var(--lup-comment)", fontWeight: "700", display: "inline-block", textDecoration: "none" },
         ".lup-standing-waiting": { fontWeight: "700" },
         ".lup-quoted": { textDecoration: "underline 2px var(--lup-comment)", textUnderlineOffset: "3px" },
         ".lup-placeholder .lup-counted": { color: "var(--lup-comment)" },
@@ -1049,7 +1105,9 @@ export const look = EditorView.theme(
         ".lup-window-body": { flex: "1", minHeight: "0" },
         ".cm-panels": { background: "var(--lup-float)", color: "var(--lup-fg)" },
         ".cm-panels-bottom": { borderTop: "0" },
-        ".lup-placeholder": { border: "1px solid currentColor", padding: "0 0.5ch", marginLeft: "1ch", cursor: "pointer" },
+        ".lup-placeholder": { border: "1px solid currentColor", padding: "0 0.5ch", marginLeft: "1ch", cursor: "pointer", display: "inline-block", textDecoration: "none" },
+        // What a click opens says so under the pointer, as the second lup's did.
+        ".lup-placeholder:hover, .lup-letter:hover": { textDecoration: "underline", background: "var(--lup-float)" },
     },
     { dark: true },
 );
@@ -1074,6 +1132,7 @@ export const overview = EditorView.theme({
     ".lup-line.lup-stands-new, .lup-line.lup-stands-waiting, .lup-line.lup-stands-held": { background: "none", boxShadow: "none" },
     // Over the document's look, whichever of the two the page puts first: a party's row is no band, and a row the
     // document shows on screen is barred, a party's too.
+    ".cm-line.lup-line.lup-summary.lup-ruled": { borderTop: "none", paddingTop: "2px" },
     ".cm-line.lup-line.lup-summary.lup-kind-party": { color: "var(--lup-fold)", background: "none", borderTop: "none", boxShadow: "none", fontWeight: "700" },
     ".cm-line.lup-line.lup-summary.lup-marked": { boxShadow: "inset 3px 0 0 var(--lup-border)", background: "var(--lup-float)" },
     ".cm-line.cm-activeLine": { background: "var(--lup-selection)" },

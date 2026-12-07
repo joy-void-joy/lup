@@ -595,6 +595,11 @@ async def viewed(started: Started, view: str, given: Model) -> Blocks:
     return answered.output
 
 
+def party_named(fold: Fold) -> str:
+    """Return the name a party's fold says, `@builder`, wherever on its line it says it."""
+    return next((each.text for each in fold.summary if each.text.startswith("@")), "")
+
+
 def folds(blocks: Blocks) -> list[Fold]:
     """Return the folds among `blocks`."""
     return [each for each in blocks.blocks if isinstance(each, Fold)]
@@ -953,7 +958,7 @@ class InboxPromises(Part):
                 for block in shown.every()
                 if isinstance(block, Fold)
                 and block.kind == "party"
-                and block.summary[0].text == "@builder"
+                and any(each.text == "@builder" for each in block.summary)
             ]
             return next(
                 (each.tone for each in line.summary if each.tone.startswith("agent-")),
@@ -1080,7 +1085,7 @@ class InboxPromises(Part):
         alone = await viewed(started, "parties", given)
         [shown] = folds(alone)
         assert shown in folds(every)
-        assert shown.summary[0].text == "@run"
+        assert party_named(shown) == "@run"
         assert len(folds(every)) > len(folds(alone))
         waits = (await viewed(started, "waiting", given)).text()
         assert "from the helper?" in waits
@@ -1108,14 +1113,13 @@ class InboxPromises(Part):
         [apart] = [each for each in folds(every) if each.id == "project-side"]
         assert apart.kind == "cleared"
         assert isinstance(apart.content, list)
-        assert [each.summary[0].text for each in folds(Blocks.of(*apart.content))] == [
+        assert [party_named(each) for each in folds(Blocks.of(*apart.content))] == [
             "@run"
         ]
-        assert "@coder" in [each.summary[0].text for each in folds(every)]
+        assert "@coder" in [party_named(each) for each in folds(every)]
         runs = PartiesOf(repository="harness", side="project")
         assert [
-            each.summary[0].text
-            for each in folds(await viewed(started, "parties", runs))
+            party_named(each) for each in folds(await viewed(started, "parties", runs))
         ] == ["@run"]
         waits = (await viewed(started, "waiting", runs)).text()
         assert "from the run?" in waits

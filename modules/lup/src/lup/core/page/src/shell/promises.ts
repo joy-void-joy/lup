@@ -5,6 +5,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { EditorView } from "@codemirror/view";
 import fc from "fast-check";
 import { expect, test } from "vitest";
 
@@ -26,6 +27,8 @@ import { beside, cursorFolds, type Beside } from "./margin";
 import { Dashboard, Laid, tabsOf, type Tab } from "./layout";
 import { Shell, type ShellState, type Tabbing } from "./shell";
 import { holding } from "./stack";
+import { arrived } from "./arrived";
+import { fromCore } from "./annotations";
 import { passed, said } from "./when";
 import times from "../generated/times.json";
 
@@ -586,6 +589,20 @@ scenario("The stack pins, over any line, each fold around it whose summary is on
         return foldKind(node) !== null && start + (node.head[0]?.length ?? 0) < position && position <= start + node.size;
     });
     expect(holding(laid, position).map((node) => node.key)).toEqual(around.sort((one, other) => offsetOf(one) - offsetOf(other) || other.size - one.size).map((node) => node.key));
+});
+
+scenario("What a view puts in as it answers again is marked as arrived, a view's first answer and what the operator types aren't", (by) => {
+    const first = by.any(fc.constantFrom("one\ntwo", "a"));
+    const added = by.any(fc.constantFrom("\nthree", "\nb\nc"));
+    const view = new EditorView({ parent: document.createElement("div"), extensions: [arrived()] });
+    const arrivedLines = (): number => view.contentDOM.querySelectorAll(".lup-arrived").length;
+    view.dispatch({ changes: { from: 0, insert: first }, annotations: fromCore.of(true) });
+    expect(arrivedLines()).toBe(0);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "typed" } });
+    expect(arrivedLines()).toBe(0);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: added }, annotations: fromCore.of(true) });
+    expect(arrivedLines()).toBe(added.split("\n").length);
+    view.destroy();
 });
 
 test("Every modal the page draws is the window: no module but its own draws a panel, a dialog or an overlay", () => {
