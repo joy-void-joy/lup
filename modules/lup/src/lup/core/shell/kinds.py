@@ -119,6 +119,7 @@ SHELL_FOLDS = [
         starts_open=True,
         colour="link",
         outlined=True,
+        ruled=True,
     ),
     FoldKind(
         name="body",

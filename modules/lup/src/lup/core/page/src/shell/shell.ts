@@ -655,6 +655,24 @@ class Stands extends WidgetType {
 }
 
 /** What a block says aside, after its first line, set back: what names it beyond what its line says, as its text form says it there. */
+/** A closed run of a file's unchanged lines, said on its first line's row: how many, and their numbers. */
+class Unchanged extends WidgetType {
+    constructor(readonly said: string) {
+        super();
+    }
+
+    override eq(other: Unchanged): boolean {
+        return other.said === this.said;
+    }
+
+    override toDOM(): HTMLElement {
+        const said = document.createElement("span");
+        said.className = "lup-unchanged";
+        said.textContent = this.said;
+        return said;
+    }
+}
+
 class Aside extends WidgetType {
     constructor(readonly text: string) {
         super();
@@ -792,9 +810,22 @@ const drawing = ViewPlugin.fromClass(
                             attributes["data-said"] = verb.reason;
                         }
                     }
-                    const look = node.block?.block === "diff" || node.block?.block === "code" ? fileLook(node, line.from) : null;
+                    // A file's line, its own or one of a run of its unchanged lines, numbered in a gutter of its own,
+                    // with how the change takes it, as the second lup's review had it.
+                    const file = node.kind === "lines" ? node.parent : node;
+                    const look = file !== null && (file.block?.block === "diff" || file.block?.block === "code") ? fileLook(file, line.from) : null;
                     if (look !== null && look.change !== "same") {
                         classes.push(`lup-${look.change}`);
+                    }
+                    if (look !== null) {
+                        classes.push("lup-code-row");
+                        attributes["data-gutter"] = `${String(look.number).padStart(5)} ${look.change === "added" ? "+" : look.change === "removed" ? "−" : " "} `;
+                    }
+                    // A closed run of unchanged lines says so on a line of its own, in place of its first line.
+                    if (look !== null && node.kind === "lines" && start === line.from && !shell.isOpen(node)) {
+                        const last = look.number + node.lines - 1;
+                        attributes["data-gutter"] = " ".repeat(8);
+                        ranges.push(Decoration.replace({ widget: new Unchanged(`${node.lines} unchanged ${node.lines === 1 ? "line" : "lines"}, ${look.number}–${last}`) }).range(line.from, line.to));
                     }
                     if (look?.mark != null) {
                         classes.push("lup-mark");
@@ -981,6 +1012,24 @@ export const look = EditorView.theme(
         ".lup-comment-first::before": { content: '"» "', color: "var(--lup-muted)" },
         // A file's lines: what a change adds and what it removes, each tinted and barred; what a mark covers barred and
         // tinted in its kind's colour, what it says at its first line's end.
+        // A file's lines, numbered in a gutter of their own with how the change takes each, a line that wraps going
+        // on under its text rather than under its number; a closed run of unchanged lines said on its own row.
+        ".lup-line.lup-code-row": {
+            paddingLeft: "calc(var(--lup-depth) * 2ch + 1ch + 8ch)",
+            textIndent: "-8ch",
+        },
+        ".lup-line.lup-code-row::before": {
+            content: "attr(data-gutter)",
+            display: "inline-block",
+            width: "8ch",
+            textIndent: "0",
+            whiteSpace: "pre",
+            color: "var(--lup-muted)",
+            opacity: "0.7",
+        },
+        ".lup-line.lup-code-row.lup-added::before": { color: "var(--lup-ok)", opacity: "1" },
+        ".lup-line.lup-code-row.lup-removed::before": { color: "var(--lup-err)", opacity: "1" },
+        ".lup-unchanged": { color: "var(--lup-muted)", fontStyle: "italic" },
         ".lup-line.lup-added": { background: "var(--lup-add-bg)", boxShadow: "inset 3px 0 0 var(--lup-ok)" },
         ".lup-line.lup-removed": { background: "var(--lup-del-bg)", boxShadow: "inset 3px 0 0 var(--lup-err)" },
         ".lup-line.lup-mark": {

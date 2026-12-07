@@ -5,9 +5,11 @@
 import type { Block, MarkKind } from "../generated/read";
 import { covering, linesOf, rowsOf, type Row } from "../document/tree";
 
-/** How one line of a file shows: how the change takes it, and the mark covering it, where one does. */
+/** How one line of a file shows: how the change takes it, its number on the side it's on, and the mark covering it, where one does. */
 export interface Look {
     readonly change: Row["change"];
+    /** Its number, from 1, in the file as the change leaves it, or as it was for a line the change removes. */
+    readonly number: number;
     /** The mark covering it, its kind's colour, and, on its first line, what it says; none where none covers it. */
     readonly mark: { readonly colour: string; readonly says: string | null } | null;
 }
@@ -41,6 +43,7 @@ export function looksOf(block: Block, kinds: ReadonlyMap<string, MarkKind>): (Lo
             const kind = covered === null ? undefined : kinds.get(covered.mark.kind);
             return {
                 change: line.change,
+                number: line.after ?? line.before ?? 0,
                 mark:
                     covered === null
                         ? null

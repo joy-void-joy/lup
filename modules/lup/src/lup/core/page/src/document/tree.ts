@@ -95,8 +95,33 @@ export function headOf(block: Block): string[] {
         case "code":
             return [oneLine([block.path, counted(linesOf(block.text).length, "line"), ...block.says].join(" · ")), ...linesOf(block.text)];
         case "diff":
-            return [oneLine([block.path, ...block.says].join(" · ")), ...rowsOf(block).map((row) => row.text)];
+            return [oneLine([block.path, changeOf(block), ...block.says].join(" · ")), ...rowsOf(block).map((row) => row.text)];
     }
+}
+
+/** Say what a change did to its file, as its header says it after its path, and as its text form does (`Diff.header`): created or deleted and how many lines, or how many it adds and removes; a binary file's sizes. */
+export function changeOf(diff: Extract<Block, { block: "diff" }>): string {
+    const sized = (side: typeof diff.before): string => (side?.kind === "binary" ? `${side.size.toLocaleString("en")} bytes` : "none");
+    const { before, after } = diff;
+    if (before?.kind === "binary" || after?.kind === "binary") {
+        if (after === null) {
+            return `deleted · binary, not shown · ${sized(before)}`;
+        }
+        if (before === null) {
+            return `created · binary, not shown · ${sized(after)}`;
+        }
+        return `changed · binary, not shown · ${sized(before)} → ${sized(after)}`;
+    }
+    const rows = rowsOf(diff);
+    if (before === null) {
+        return `created · ${counted(rows.length, "line")}`;
+    }
+    if (after === null) {
+        return `deleted · ${counted(rows.length, "line")}`;
+    }
+    const added = rows.filter((row) => row.change === "added").length;
+    const removed = rows.filter((row) => row.change === "removed").length;
+    return added + removed === 0 ? "changed · no line differs" : `changed · +${added} −${removed}`;
 }
 
 /** Say how many of a thing there are: `1 line`, `5 lines`. */
