@@ -27,7 +27,7 @@ drawn on, so a module picks among them rather than giving a value of its own."""
 
 
 class Tone(Model):
-    """How a span is drawn: its name, and the look it takes from another tone or its own colour, bolder or dimmer."""
+    """How a span is drawn: its name, and the look it takes from another tone or its own colour, bolder or dimmer, slanted or not."""
 
     name: str
     like: str | None = None
@@ -37,6 +37,8 @@ class Tone(Model):
     what it's drawn in: a fold's summary its kind's, a line how it stands."""
     weight: Literal["bold", "dim"] | None = None
     """Bolder or dimmer than the look it takes; none keeps it."""
+    slanted: bool | None = None
+    """Slanted, in italics, or upright; none keeps the look it takes."""
 
 
 class Tones(Named[Tone]):
@@ -85,6 +87,10 @@ class FoldKind(Model):
     """Whether its folds show in the outline beside the document, each under
     its summary: what's worth finding from there, as a party, a concern or an
     item, and not what's fine-grained, as a function's body or a call."""
+    ruled: bool = False
+    """Whether each of its folds is set apart from what's before it by a rule
+    over its summary and a little room, as the second lup headed an item, so
+    one reads where the last ended."""
 
 
 class Folds(Named[FoldKind]):

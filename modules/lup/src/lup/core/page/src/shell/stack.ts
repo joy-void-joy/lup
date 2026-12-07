@@ -40,7 +40,7 @@ function row(shell: Shell, node: Node, now: number): HTMLElement {
         const said = document.createElement("span");
         const tone = shell.kinds.colour(span.tone);
         const weight = shell.kinds.weight(span.tone);
-        said.className = `lup-tone${weight === null ? "" : ` lup-${weight}`}`;
+        said.className = `lup-tone${weight === null ? "" : ` lup-${weight}`}${shell.kinds.slanted(span.tone) ? " lup-slanted" : ""}`;
         if (tone !== null) {
             said.style.color = `var(--lup-${tone})`;
         }

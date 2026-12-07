@@ -47,6 +47,20 @@ export class Kinds {
         return null;
     }
 
+    /** Return whether a tone is drawn slanted, following what it takes the look of: none where nothing it takes says. */
+    slanted(tone: string): boolean {
+        const seen = new Set<string>();
+        let at = this.tones.get(tone);
+        while (at !== undefined && !seen.has(at.name)) {
+            seen.add(at.name);
+            if (at.slanted !== null) {
+                return at.slanted;
+            }
+            at = at.like === null ? undefined : this.tones.get(at.like);
+        }
+        return false;
+    }
+
     /** Return how bold or dim a tone is drawn, following what it takes the look of. */
     weight(tone: string): "bold" | "dim" | null {
         const seen = new Set<string>();

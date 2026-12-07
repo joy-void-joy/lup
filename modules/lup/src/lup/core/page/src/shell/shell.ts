@@ -811,7 +811,7 @@ const drawing = ViewPlugin.fromClass(
                         }
                     }
                     if (heading) {
-                        classes.push("lup-summary", `lup-kind-${kind}`);
+                        classes.push("lup-summary", `lup-kind-${kind}`, ...(shell.kinds.folds.get(kind)?.ruled === true ? ["lup-ruled"] : []));
                     }
                     const stood = start === line.from ? (node.block?.standing ?? null) : null;
                     if (stood !== null) {
@@ -872,7 +872,7 @@ const drawing = ViewPlugin.fromClass(
                     for (const span of spans) {
                         const tone = shell.kinds.colour(span.tone ?? "plain");
                         const weight = shell.kinds.weight(span.tone ?? "plain");
-                        const className = `lup-tone${weight === null ? "" : ` lup-${weight}`}`;
+                        const className = `lup-tone${weight === null ? "" : ` lup-${weight}`}${shell.kinds.slanted(span.tone ?? "plain") ? " lup-slanted" : ""}`;
                         if (span.when !== null) {
                             // What ticks shows as it says now, over what it said as its view was answered.
                             const widget = new Ticks(told(span, now), className, tone);
@@ -929,13 +929,21 @@ export const look = EditorView.theme(
         ".lup-markdown": { color: "var(--lup-fold, var(--lup-fg))" },
         // A party's band keeps its kind's colour however it stands, as the second lup's agents' banners did: how it
         // stands is its glyph's and what its line says.
+        // A fold of a kind that's ruled, as an inbox item, set apart from what's before it by a rule in its kind's
+        // colour and a little room, as the second lup headed an item.
+        ".lup-line.lup-summary.lup-ruled": {
+            borderTop: "1px solid color-mix(in srgb, var(--lup-fold) 40%, var(--lup-bg))",
+            paddingTop: "4px",
+        },
+        // A party under another, a subagent under who spawned them, on a lighter band, so it reads as inside theirs.
         ".lup-line.lup-summary.lup-kind-party": {
             color: "var(--lup-fold)",
-            background: "color-mix(in srgb, var(--lup-fold) 14%, var(--lup-bg))",
+            background: "color-mix(in srgb, var(--lup-fold) calc(14% + var(--lup-depth) * 8%), var(--lup-bg))",
             borderTop: "1px solid var(--lup-fold)",
             boxShadow: "inset 4px 0 0 var(--lup-fold)",
         },
         ".lup-bold": { fontWeight: "700" },
+        ".lup-slanted": { fontStyle: "italic" },
         ".lup-aside": { color: "var(--lup-muted)", fontWeight: "400", fontStyle: "normal" },
         ".lup-dim": { opacity: "0.7" },
         // Code, as the second lup highlighted it: keywords purple, strings cyan, numbers orange, types light blue,
@@ -1047,6 +1055,8 @@ export const look = EditorView.theme(
         ".cm-panels": { background: "var(--lup-float)", color: "var(--lup-fg)" },
         ".cm-panels-bottom": { borderTop: "0" },
         ".lup-placeholder": { border: "1px solid currentColor", padding: "0 0.5ch", marginLeft: "1ch", cursor: "pointer", display: "inline-block", textDecoration: "none" },
+        // What a click opens says so under the pointer, as the second lup's did.
+        ".lup-placeholder:hover, .lup-letter:hover": { textDecoration: "underline", background: "var(--lup-float)" },
     },
     { dark: true },
 );
@@ -1071,6 +1081,7 @@ export const overview = EditorView.theme({
     ".lup-line.lup-stands-new, .lup-line.lup-stands-waiting, .lup-line.lup-stands-held": { background: "none", boxShadow: "none" },
     // Over the document's look, whichever of the two the page puts first: a party's row is no band, and a row the
     // document shows on screen is barred, a party's too.
+    ".cm-line.lup-line.lup-summary.lup-ruled": { borderTop: "none", paddingTop: "2px" },
     ".cm-line.lup-line.lup-summary.lup-kind-party": { color: "var(--lup-fold)", background: "none", borderTop: "none", boxShadow: "none", fontWeight: "700" },
     ".cm-line.lup-line.lup-summary.lup-marked": { boxShadow: "inset 3px 0 0 var(--lup-border)", background: "var(--lup-float)" },
     ".cm-line.cm-activeLine": { background: "var(--lup-selection)" },
