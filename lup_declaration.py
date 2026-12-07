@@ -67,8 +67,13 @@ class Page(Module):
             name="pnpm",
             why="installs the page's packages from its lockfile, and runs its gate",
         ),
+        Package(
+            name="chromium",
+            why="shows the built page headless, through the page's `playwright-core`, "
+            "so a session changing how it looks sees it as the operator will",
+        ),
     )
-    """What a room needs to run the page's step."""
+    """What a room needs to run the page's step, and to see the page."""
 
 
 class Briefing(Part):
@@ -147,8 +152,8 @@ class InStep(Part):
 
     # lup: defer(issue=13, why="`AGENTS.md` is read by the second lup's sessions through `CLAUDE.md` until the switch, when it goes, and this list and the promise keeping the two in step with it")
     adapted: ClassVar[list[str]] = [
-        "Until this lup runs its own sessions (#13), you run on the second lup: its rooms, its tools and its guidance. Where that guidance speaks of lup's own repository (its docs, its commands, `lup-dev`), it means the second lup's, not this one.",
-        "**Everything written here was written by agents,** in this repository and its issues, `DESIGN.md` included: each line came from a conversation with the operator, and the operator approving an edit doesn't make it their ruling for the work in front of you. Their reasons are in their own words: the transcripts keep what they typed and what each answered (`lup-dev transcripts search`, `show`), and `inbox`, given a session's `conversation` with `whole`, reads what they answered through lup. Where a line bears on your work's shape, read what they said about it, and where it's still a choice, ask them.",
+        "Sessions on two lups read this file until the switch (#13), and a session tells which it runs on by its room: one with `lup-dev` runs on the second lup, one without runs on this one. On this one, the room, the tools, the `lup` command and the guidance a session is given are this repository's own. On the second lup they're all the second lup's, and where its guidance speaks of lup's own repository (its docs, its commands, `lup-dev`), it means the second lup's, not this one.",
+        "**Everything written here was written by agents,** in this repository and its issues, `DESIGN.md` included: each line came from a conversation with the operator, and the operator approving an edit doesn't make it their ruling for the work in front of you. Their reasons are in their own words: the transcripts keep what they typed and what each answered (`lup transcripts search` and `show`, `lup-dev transcripts` on the second lup), and `inbox`, given a session's `conversation` with `whole`, reads what they answered through lup. Where a line bears on your work's shape, read what they said about it, and where it's still a choice, ask them.",
     ]
     """The lines of `AGENTS.md` this repository's own section says otherwise,
     as each stands there: a session the second lup starts reads `lup-dev` and

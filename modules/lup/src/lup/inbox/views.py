@@ -187,6 +187,8 @@ def stood(state: AgentState) -> Stood:
             return Stood(glyph="", word="waiting on you")
         case "idle":
             return Stood(glyph="○ ", word="idle")
+        case "interrupted":
+            return Stood(glyph="‖ ", word="interrupted")
         case "ended":
             return Stood(glyph="✕ ", word="ended")
 
@@ -203,7 +205,7 @@ def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
 
 
 def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
-    """Return `party` as a fold of a list: its name, how many concerns it holds that aren't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, and what other modules offer on a party of its class, until it has ended."""
+    """Return `party` as a fold of a list: its name, how many concerns it holds that aren't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, clearing it while it's an agent who reads interrupted, so Space d on their line settles it, and what other modules offer on a party of its class, until it has ended."""
     reaches = reached(inbox, party)
     held = [each for each in inbox.holding(party) if not settled(inbox, each)]
     new = len(inbox.new_involving(party))
@@ -248,6 +250,16 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
                 []
                 if reaches is None
                 else [Offer.of(shows.tell, Reached(party=reaches))]
+            ),
+            *(
+                [
+                    Offer.of(
+                        shows.clear,
+                        Clearing(repository=inbox.repository, what=inbox.called(party)),
+                    )
+                ]
+                if state == "interrupted"
+                else []
             ),
             *(
                 Offer(

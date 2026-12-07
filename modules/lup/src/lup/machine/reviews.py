@@ -9,7 +9,16 @@ and offering `done`, approving it (`yes`: the approval recorded by `Approvals`,
 the project opened again at it where it's registered), and `decline`, keeping
 what runs (`keep_running`). Either answers the item. Asked again of the same
 commit, it's the same item; of a later one, the earlier is answered, saying the
-later waits (`README.md` here, *Approvals*).
+later waits (`README.md` here, *Approvals*). The machine's own parts ask the
+same (`approval_asked`), told to the operator as anything waiting on them is,
+its review comparing the commit with one they name where it isn't the one
+approved last: what's on trial asks so of the integration branch's commits it
+won't run or merge onto unreviewed. An item answered offers neither
+from then on, so the operator's Space d on it clears it (`Inbox.laid`), and
+either, reached on it another way, is refused (`still_asked`): only the item
+waiting answers for its project. A yes to a commit what runs holds, or one a
+later approval replaced, would roll back what runs, and is refused
+(`Approvals`).
 """
 
 from pathlib import PurePosixPath
@@ -19,7 +28,7 @@ lazy from pathlib import Path
 import lup
 from lup.core.doors.done import Done
 from lup.core.doors.door import RefusedError
-from lup.core.doors.parties import Operator
+from lup.core.doors.parties import Machine, Operator
 from lup.core.doors.parts import Data, Declared, Part
 from lup.core.module import Core
 from lup.core.running.plan import Name
@@ -41,6 +50,7 @@ from lup.machine.approvals import (
     Approving,
     Asking,
     CommitApproved,
+    CommitDecided,
     Question,
     Questioning,
     compared,
@@ -108,12 +118,22 @@ class Waited(Model):
     item: int
 
 
+class Awaiting(Model):
+    """What of a project waits on the operator's approval in its inbox: the commit and the item asking; none where nothing does."""
+
+    waited: Waited | None = None
+
+
 class Questioned(Model):
-    """A commit of a project to ask the operator's approval of in the inbox: the project, its common git directory, and the commit."""
+    """A commit of a project to ask the operator's approval of in the inbox: the project, its common git directory, the commit, and the one its review shows what changed since, where it isn't the one approved last."""
 
     project: Name
     common: Path
     tip: Commit
+    before: Commit | None = None
+    """The commit the review shows what changed since, as what's on trial
+    asks of the integration branch's commits beyond the one what runs is
+    built on (`lup.landing`); none for the commit approved last."""
 
 
 class ApprovalAsked(Done):
@@ -198,11 +218,12 @@ class Reviews(
         file.parent.mkdir(exist_ok=True)
         file.write_text(waited.model_dump_json())
 
-    async def answered(self, waiting: Waiting, text: str) -> None:
-        """Answer the item asking for `waiting`'s approval in `text`, and keep that none waits for its project, where it was that one.
+    def still_asked(self, waiting: Waiting) -> None:
+        """Refuse answering `waiting`'s item where it asks nothing more: answered already, or asked again of a later commit, whose item answers for its project.
 
         Raise `RefusedError` where it names no item, as a review laid before
-        its item was numbered does.
+        its item was numbered does, or one that isn't the item waiting for its
+        project, naming the one that is, where one is.
         """
         if waiting.item < 1:
             message = (
@@ -210,6 +231,30 @@ class Reviews(
                 "item of the inbox to answer"
             )
             raise RefusedError(message, about=[waiting.project])
+        found = self.waited(waiting.project)
+        if found is not None and found.item == waiting.item:
+            return
+        since = (
+            "it was answered"
+            if found is None
+            else f"{found.tip:.12} waits on your approval in its place, @{found.item}"
+        )
+        message = f"@{waiting.item} asks nothing more of {waiting.project}: {since}"
+        raise RefusedError(message, about=[waiting.project])
+
+    @lup.service
+    async def approval_waiting(self, asking: Asking, by: Machine) -> Awaiting:
+        """Return the commit of a project whose approval waits on the operator in its inbox, and the item asking; none where none does.
+
+        What another part's view names as waiting on the operator's approval,
+        as what's on trial does (`lup.landing`), so it names the commit the item
+        asks about, and nothing once the item is answered.
+        """
+        del by
+        return Awaiting(waited=self.waited(asking.project))
+
+    async def answered(self, waiting: Waiting, text: str) -> None:
+        """Answer the item asking for `waiting`'s approval in `text`, and keep that none waits for its project, where it was that one."""
         await Inboxes.settle(
             Settling(repository=waiting.project, item=waiting.item, text=text)
         )
@@ -228,12 +273,27 @@ class Reviews(
         waits. It's your own act's, so no desktop notice tells you of it.
         """
         del by
-        question = await Approvals.question(
-            Questioning(
-                project=questioned.project,
-                common=questioned.common,
-                tip=questioned.tip,
-            )
+        return await self.asking(questioned, their_own=True)
+
+    @lup.service
+    async def approval_asked(
+        self, questioned: Questioned, by: Machine
+    ) -> ApprovalAsked:
+        """Ask for the operator's approval of a project's commit in its inbox, as `ask` does, for the machine's own parts: what's on trial asks so of the integration branch's commits it won't run unreviewed (`lup.landing`), and the operator is told of it as of anything waiting on them."""
+        del by
+        return await self.asking(questioned, their_own=False)
+
+    async def asking(self, questioned: Questioned, *, their_own: bool) -> ApprovalAsked:
+        """Ask for the operator's approval of `questioned`'s commit in its project's inbox, as `ask` says, its review showing what changed since the commit it names, else since the one approved last; `their_own` where it's the operator's own act, which no desktop notice tells them of."""
+        tip = Questioning(
+            project=questioned.project,
+            common=questioned.common,
+            tip=questioned.tip,
+        )
+        question = (
+            await Approvals.question(tip)
+            if questioned.before is None
+            else await compared(tip, questioned.before)
         )
         found = self.waited(questioned.project)
         if found is not None and found.tip == questioned.tip:
@@ -255,7 +315,7 @@ class Reviews(
                 asked,
                 repository=questioned.project,
                 text=said_of(question),
-                their_own=True,
+                their_own=their_own,
             )
         )
         if found is not None:
@@ -360,12 +420,18 @@ class Reviews(
     ) -> ApprovedRunning | ApprovedForTheMachine | CommitApproved:
         """Approve a commit waiting on you, and run it.
 
-        Its project runs it from now, where it's open; the home repository's,
-        the machine's own parts too, from `lup restart`. The item asking is
-        answered.
+        Its project runs it from now, where it's open, with what's on trial
+        merged in (`lup.landing`, told as `Approvals` records it); the home
+        repository's, the machine's own parts too, from `lup restart`. The
+        item asking is answered. Refused where it asks nothing more, or where approving it
+        would roll back what runs: what runs holds it, or a later commit was
+        approved after it.
         """
         del by
-        approving = Approving(commit=waiting.tip, repository=waiting.project)
+        self.still_asked(waiting)
+        approving = Approving(
+            commit=waiting.tip, repository=waiting.project, common=waiting.common
+        )
         await Approvals.granted(approving)
         await self.answered(waiting, f"approved {waiting.tip:.12}")
         try:
@@ -381,11 +447,17 @@ class Reviews(
     async def keep_running(self, waiting: Waiting, by: Operator) -> CommitKept:
         """Keep what runs of a project, not the commit waiting on you.
 
-        The item asking is answered; the question comes again as the
-        project's running branch moves.
+        The item asking is answered, and the machine's parts hearing it are
+        told (`CommitDecided`), as what's on trial waiting on it is; the
+        question comes again as the project's running branch moves. Refused
+        where it asks nothing more.
         """
         del by
+        self.still_asked(waiting)
         await self.answered(waiting, f"kept what runs, not {waiting.tip:.12}")
+        await lup.heeded(
+            CommitDecided(project=waiting.project, commit=waiting.tip, approved=False)
+        )
         return CommitKept(commit=waiting.tip, repository=waiting.project)
 
     def home(self) -> Path | None:

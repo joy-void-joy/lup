@@ -7,6 +7,8 @@ its services, as #5's sessions will (`README.md` here).
 
 import asyncio
 import json
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -72,6 +74,7 @@ from lup.inbox import (
     Everywhere,
     Finishing,
     FrictionSaid,
+    Gone,
     Inboxed,
     Item,
     Laid,
@@ -102,6 +105,7 @@ from lup.inbox import (
     WaitingNow,
     WaitSaid,
     WithdrawSaid,
+    Woke,
 )
 
 HERE = Codebase(repository="harness")
@@ -291,8 +295,8 @@ class Brought(Model):
     bodies: int = 0
 
 
-def second_ledger(path: Path, *, grown: bool = False) -> None:
-    """Write a ledger of the second lup's at `path`: a planning session and the session it spawned, with a subagent of its own, writing three threads of the repository, a note among their words, and a thread of another repository; `grown`, as it stands once they've gone on after a conversion.
+def second_ledger(path: Path, *, grown: bool = False, over: bool = True) -> None:
+    """Write a ledger of the second lup's at `path`, over whatever's there unless not `over`: a planning session and the session it spawned, with a subagent of its own, writing three threads of the repository, a note among their words, and a thread of another repository; `grown`, as it stands once they've gone on after a conversion.
 
     - `the-port`, held by the planner, its body rewritten once, a note filed in it;
     - `the-gate`, under `the-port`, then held by the builder, with their words,
@@ -426,7 +430,8 @@ def second_ledger(path: Path, *, grown: bool = False) -> None:
         {"conversation": probe, "since": at(2), "parent": None, "name": "probe"},
     ]
     latest = {each.number: version for version, each in enumerate(versions, 1)}
-    path.unlink(missing_ok=True)
+    if over:
+        path.unlink(missing_ok=True)
     engine = create_engine(URL.create("sqlite", database=str(path)))
     with engine.begin() as connection:
         SECOND.create_all(connection)
@@ -485,6 +490,27 @@ def second_ledger(path: Path, *, grown: bool = False) -> None:
     engine.dispose()
 
 
+@contextmanager
+def second_ledger_running(path: Path, *, grown: bool = False) -> Generator[None]:
+    """Write a ledger of the second lup's at `path` as `second_ledger` does, as it stands while the second lup runs: in write-ahead mode, a reader holding it open, so everything written stays in its log beside it until the context ends, the database itself holding none of it."""
+    path.unlink(missing_ok=True)
+    holding = create_engine(URL.create("sqlite", database=str(path)))
+    try:
+        with holding.connect() as held:
+            held.exec_driver_sql("PRAGMA journal_mode=WAL").scalar()
+            held.exec_driver_sql("BEGIN")
+            held.exec_driver_sql("SELECT count(*) FROM sqlite_master").scalar()
+            second_ledger(path, grown=grown, over=False)
+            yield
+    finally:
+        holding.dispose()
+
+
+def ledger_project(ledger: Path | None) -> Project:
+    """Return a project of lup's default modules, its inbox converting the second lup's ledger at `ledger`, its directory lent; none to lend nothing."""
+    return Project(modules=Modules.default().edit(lup.Inbox(ledger=ledger)))
+
+
 async def inboxed(started: Started) -> Inboxed:
     """Read the inbox as data, as its project's code does."""
     read = await started.serve("standing", Nothing(), HERE)
@@ -505,6 +531,16 @@ async def told(started: Started, agent: Agent) -> Told:
     """Tell `agent` what's for them, as their session's next call does."""
     answered = await started.serve(
         "told", Ending(repository="harness", agent=agent), Machine()
+    )
+    assert isinstance(answered, Accepted)
+    assert isinstance(answered.output, Told)
+    return answered.output
+
+
+async def waking(started: Started, agent: Agent) -> Told:
+    """Return what a turn waking `agent` carries, as their session reads it before ordering the turn."""
+    answered = await started.serve(
+        "waking", Ending(repository="harness", agent=agent), Machine()
     )
     assert isinstance(answered, Accepted)
     assert isinstance(answered.output, Told)
@@ -660,6 +696,12 @@ class Deciding(Model):
     count: int = Field(ge=1, le=3)
 
 
+class Renaming(Model):
+    """How an agent names the concern they open once the name they gave it was refused: another name, or none, so it's named after its title."""
+
+    name: Literal["the-build"] | None
+
+
 async def asked(started: Started, text: str, agent: Agent, decisions: int = 0) -> int:
     """Ask the operator `text` as `agent`, with as many decisions, without waiting, and return the question's number."""
     asking = AskSaid(
@@ -714,6 +756,12 @@ class Asking(Model):
                 return "block"
             case way:
                 return way
+
+
+class Reaching(Model):
+    """How the operator says something to an agent: words sent to them, a comment on what they wrote, or an answer to their question."""
+
+    way: Literal["sent", "comment", "answer"]
 
 
 class InboxPromises(Part):
@@ -914,6 +962,79 @@ class InboxPromises(Part):
         shown = await viewed(started, "parties", PartiesOf(repository="harness"))
         [aside] = [each for each in folds(shown) if each.kind == "cleared"]
         assert aside is shown.blocks[-1]
+
+    @lup.scenario
+    async def an_agent_stopped_under_reads_interrupted_until_cleared(
+        self, by: Testing
+    ) -> None:
+        """An agent whose session stopped under them, a turn of theirs under way or a wait of theirs held, reads interrupted, rather than at work or waiting, and one doing neither reads as before; `lup done` on them, as Space d on their line, clears it, after which they read idle, a wait they held let go as its caller hung up, and their session said to stop again doesn't bring it back; their session starting again ends it too, and so does their next turn."""
+        started = await by.started(project())
+        working, holding, clearing = by.any(bool), by.any(bool), by.any(bool)
+        [agent] = await named(started, "builder")
+        on = Ending(repository="harness", agent=agent)
+        gone = Gone(repository="harness", sessions=[agent.session])
+
+        async def stands() -> str | None:
+            """Return the tone the agent's line says how they stand in, wherever the list of parties shows it."""
+            shown = await viewed(started, "parties", PartiesOf(repository="harness"))
+            [line] = [
+                block
+                for block in shown.every()
+                if isinstance(block, Fold)
+                and block.kind == "party"
+                and any(each.text == "@builder" for each in block.summary)
+            ]
+            return next(
+                (each.tone for each in line.summary if each.tone.startswith("agent-")),
+                None,
+            )
+
+        async def cleared() -> bool:
+            """Say whether `lup done` on the agent ran, as Space d on their line does."""
+            done = await started.typed(["done", "@builder"], Operator())
+            return done.status == 0
+
+        if working:
+            await started.serve("turn_started", on, Machine())
+        hung_up = asyncio.Event()
+        held: asyncio.Future[bytes] | None = None
+        if holding:
+            call = {
+                "format": 1,
+                "kind": "tool",
+                "tool": "wait_inbox",
+                "given": {},
+                "by": agent.model_dump(mode="json"),
+            }
+            held = asyncio.ensure_future(
+                started.crossed(json.dumps(call).encode(), hung_up)
+            )
+            while await stands() != "agent-waiting" and not held.done():
+                await asyncio.wait([held], timeout=60)
+        assert not await cleared()
+        await started.serve("sessions_gone", gone, Machine())
+        after = await stands()
+        if not working and after != "agent-interrupted":
+            # Neither at work nor holding as their session stopped: a wait of
+            # theirs may have ended by its time first, wherever the harness's
+            # clock moved, answering that nothing came.
+            assert after == "agent-idle"
+            assert held is None or await held
+            return
+        assert after == "agent-interrupted"
+        hung_up.set()
+        if held is not None:
+            await held
+        if clearing:
+            assert await cleared()
+            assert await stands() == "agent-idle"
+            await started.serve("sessions_gone", gone, Machine())
+        else:
+            await started.serve("agent_started", on, Machine())
+        assert await stands() == "agent-idle"
+        assert not await cleared()
+        await started.serve("turn_started", on, Machine())
+        assert await stands() == "agent-running"
 
     @lup.scenario
     async def the_parties_given_agents_show_those_alone(self, by: Testing) -> None:
@@ -1187,6 +1308,24 @@ class InboxPromises(Part):
         )
 
     @lup.invariant
+    def a_cleared_item_never_waits(self, step: Step[Everywhere]) -> bool:
+        """An item cleared waits on the operator no more: Space d, or `lup done`, on it ends its wait, whatever it is."""
+        return all(
+            each not in inbox.waiting
+            for inbox in step.after.inboxes
+            for each in inbox.cleared
+        )
+
+    @lup.invariant
+    def a_settled_item_is_cleared(self, step: Step[Everywhere]) -> bool:
+        """An item of a module's own kind that what came of it answered is cleared: the module's command Space d runs on it, a yes or an accept, clears it where it doesn't refuse."""
+        return all(
+            each in inbox.cleared
+            for inbox in step.after.inboxes
+            for each in inbox.settled
+        )
+
+    @lup.invariant
     def clearing_is_the_operators(self, step: Step[Everywhere]) -> bool:
         """A concern is cleared by the operator's act alone, never by anything an agent says or does."""
         return isinstance(step.by(), Operator) or all(
@@ -1219,6 +1358,35 @@ class InboxPromises(Part):
         found = placed(await inboxed(started), "the keys lag")
         assert found.kind == "inbox:friction"
         assert found.holder == "@frictions/dashboard/keys"
+
+    @lup.scenario
+    async def an_agent_opens_their_concern_under_another_name_than_theirs(
+        self, by: Testing
+    ) -> None:
+        """A concern can't take a party's name: an agent opening one under their own name is refused, the refusal saying an agent holds it, keeping nothing, and joining one by that name is refused alike, so neither refusal sends them to the other; opened under another name, or none, with `join`, it's theirs and they work in it."""
+        started = await by.started(project())
+        [agent] = await named(started, "builder")
+        about: list[list[str]] = []
+        for opening in [
+            ConcernSaid(name="builder", text="the build", join=True),
+            ConcernSaid(name="builder", join=True),
+        ]:
+            spoken = Spoken(agent=agent, said=opening)
+            refused = await started.serve("concern", spoken, HERE)
+            assert isinstance(refused, Refused), refused
+            about.append(refused.rejection.about)
+        assert "inbox:agent" in about[0]
+        assert about[1] == about[0]
+        assert not (await inboxed(started)).concerns
+        renamed = by.any(Renaming).name
+        opening = ConcernSaid(
+            name=renamed, text="the build", title="the build", join=True
+        )
+        await said(started, "concern", opening, agent)
+        await said(started, "note", NoteSaid(remark="a doubt"), agent)
+        work = placed(await inboxed(started), "the build")
+        assert work.holder == "@builder"
+        assert work.said == 2
 
     @lup.scenario
     async def an_ended_agents_concerns_wait_in_no_agent(self, by: Testing) -> None:
@@ -1442,6 +1610,30 @@ class InboxPromises(Part):
         assert await untold(started) == []
 
     @lup.scenario
+    async def what_a_waking_turn_carries_is_told_once_its_ordered(
+        self, by: Testing
+    ) -> None:
+        """What a turn waking an agent carries is told them only once the turn's ordered: reading it tells nothing, so they're still among those a session wakes, and saying the turn carried it tells what it carried alone, once."""
+        started = await by.started(project())
+        writer, reader = Agent.of("writer-id"), Agent.of("reader-id")
+        for agent, name in [(writer, "writer"), (reader, "reader")]:
+            await started.serve(
+                "agent_named",
+                Naming(repository="harness", agent=agent, name=name),
+                Machine(),
+            )
+        await said(started, "send", SendSaid(to="reader", text="over to you"), writer)
+        carried = [each.number for each in (await waking(started, reader)).items]
+        assert carried
+        assert await untold(started) == [reader]
+        await said(started, "send", SendSaid(to="reader", text="and this"), writer)
+        ordered = Woke(repository="harness", agent=reader, items=carried)
+        assert isinstance(await started.serve("woke", ordered, Machine()), Accepted)
+        later = [each.number for each in (await told(started, reader)).items]
+        assert later
+        assert not any(each in carried for each in later)
+
+    @lup.scenario
     async def the_operator_finds_each_concern_from_the_list_of_parties(
         self, by: Testing
     ) -> None:
@@ -1487,6 +1679,31 @@ class InboxPromises(Part):
         number = int(gate.id.removeprefix("concern-"))
         words = await viewed(started, "concern_view", ConcernOf(number=number))
         assert any("it hung twice" in line for line in words.text().splitlines())
+
+    @lup.scenario
+    async def a_party_opens_as_the_list_calls_it(self, by: Testing) -> None:
+        """Each party opens as the list of parties calls it, an agent lup hasn't named yet among them: their line opens on their buffer, holding what they said, and so does `lup inbox party` given what the line says, and `lup tell` given it reaches them."""
+        started = await by.started(project())
+        agent = by.any(Agent)
+        await said(started, "note", NoteSaid(remark="before my name"), agent)
+        [number] = (await inboxed(started)).new
+        listed = folds(
+            await viewed(started, "parties", PartiesOf(repository="harness"))
+        )
+        [line] = [each for each in listed if each.reaches == agent]
+        assert isinstance(line.content, Viewing)
+        opened = await started.view(
+            "inbox", line.content.view, line.content.given, Operator()
+        )
+        assert isinstance(opened, Accepted), opened
+        assert isinstance(opened.output, Blocks)
+        assert f"item-{number}" in [each.id for each in opened.output.every()]
+        called = line.summary[0].text
+        typed = await started.typed(["inbox", "party", called], Operator())
+        assert typed.status == 0, typed.error
+        told_them = await started.typed(["tell", called, "and now?"], Operator())
+        assert told_them.status == 0, told_them.error
+        assert "and now?" in [each.text for each in (await told(started, agent)).items]
 
     @lup.scenario
     async def what_waits_is_shown_as_waiting(self, by: Testing) -> None:
@@ -1561,7 +1778,7 @@ class InboxPromises(Part):
     async def a_modules_own_item_waits_until_the_module_settles_it(
         self, by: Testing
     ) -> None:
-        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, in a fold of its own module's kind under the inbox's view, until the module settles it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
+        """An item of a module's own kind, declared or, as a project's own is to the inbox, not, posted for an agent or for lup itself, waits on the operator, laid out as its kind says, in a fold of its own module's kind under the inbox's view, until the module settles it, which clears it and, where what came of it lays it out no other way, leaves it offering nothing of its kind's, so `lup done` on it clears it, and what came of it is told to the agent, never news to the operator; one lup itself posts is lup's, a party of the repository's; the inbox's own kinds can't be posted, nor an item opening another module's view."""
         started = await by.started(reviewing())
         agent = by.any(Agent)
         kind = by.any(Declaring).kind
@@ -1600,10 +1817,17 @@ class InboxPromises(Part):
         new = (await inboxed(started)).new
         settled = Settling(repository="harness", item=number, text="accepted")
         assert isinstance(await started.serve("settle", settled, HERE), Accepted)
-        assert number not in (await inboxed(started)).waiting
-        assert (await inboxed(started)).new == new
+        after = await inboxed(started)
+        assert number not in after.waiting
+        assert number in after.cleared
+        assert after.new == [each for each in new if each != number]
         assert itself or any(
             each.text == "accepted" for each in (await told(started, agent)).items
+        )
+        done = await started.typed(["done", f"@{number}"], Operator())
+        assert done.call is not None
+        assert Ran.model_validate(done.call.model_dump()) == Ran(
+            module="inbox", command="clear"
         )
         question = Posting.of(Question, by=agent, repository="harness", text="may I?")
         refused = await started.serve("post", question, Machine())
@@ -1676,9 +1900,9 @@ class InboxPromises(Part):
     @lup.scenario
     async def the_second_lups_concerns_come_over_once(self, by: Testing) -> None:
         """A repository's threads in the second lup's ledger come over once, each a friction or a concern by the tool its first words were filed with, with its body, place, holder and done mark, and the words filed in it; the notes sent into one, another repository's threads, and a second run of the same ledger bring nothing."""
-        started = await by.started(project())
         with TemporaryDirectory() as directory:
             ledger = Path(directory) / "ledger.sqlite3"
+            started = await by.started(ledger_project(ledger))
             second_ledger(ledger)
             converting = Converting(
                 ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
@@ -1723,9 +1947,9 @@ class InboxPromises(Part):
     @lup.scenario
     async def a_later_conversion_brings_what_came_since(self, by: Testing) -> None:
         """Run again once the second lup has gone on, a conversion brings what came since and nothing twice: each thread not brought yet, under the concern it's under, and, in a concern brought before, the words filed, bodies written and marks said since, words said alike an earlier one among them, none of it news; a run after brings nothing."""
-        started = await by.started(project())
         with TemporaryDirectory() as directory:
             ledger = Path(directory) / "ledger.sqlite3"
+            started = await by.started(ledger_project(ledger))
             second_ledger(ledger)
             converting = Converting(
                 ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
@@ -1760,6 +1984,80 @@ class InboxPromises(Part):
         )
         assert port.left_by is not None
         assert placed(after, "The docs").left_by == port.left_by
+
+    @lup.scenario
+    async def a_conversion_is_lent_the_ledgers_directory_and_reads_nothing_else(
+        self, by: Testing
+    ) -> None:
+        """The inbox's part, which runs in the store's container, is lent the directory of the ledger it's set to read, read-only, and nothing where it's set to none; a conversion of a ledger outside what it's lent is refused, saying what it's lent, before it reads anything."""
+        lends = by.any(bool)
+        with TemporaryDirectory() as directory:
+            lent = Path(directory) / "lent"
+            elsewhere = Path(directory) / "elsewhere"
+            lent.mkdir()
+            elsewhere.mkdir()
+            started = await by.started(
+                ledger_project(lent / "ledger.sqlite3" if lends else None),
+                machine=True,
+            )
+            [inboxes] = [
+                each
+                for each in started.plan.parts
+                if each.module == "inbox" and each.holds.store
+            ]
+            outside = elsewhere / "ledger.sqlite3"
+            second_ledger(outside)
+            refused = await started.run(
+                "inbox",
+                "convert",
+                Converting(
+                    ledger=outside, named=SECOND_REPOSITORY, repository="harness"
+                ),
+                Operator(),
+            )
+            escaping = await started.run(
+                "inbox",
+                "convert",
+                Converting(
+                    ledger=lent / ".." / "elsewhere" / "ledger.sqlite3",
+                    named=SECOND_REPOSITORY,
+                    repository="harness",
+                ),
+                Operator(),
+            )
+        assert inboxes.lent == ([lent] if lends else [])
+        assert isinstance(refused, Refused)
+        assert isinstance(escaping, Refused)
+        assert (await inboxed(started)).concerns == []
+
+    @lup.scenario
+    async def a_conversion_reads_the_ledger_as_the_second_lup_writes_it(
+        self, by: Testing
+    ) -> None:
+        """A ledger the second lup holds open in write-ahead mode is read whole, what's only in its log beside it included, and left as it was: neither the ledger nor its log is written."""
+        with TemporaryDirectory() as directory:
+            ledger = Path(directory) / "ledger.sqlite3"
+            log = ledger.with_name(f"{ledger.name}-wal")
+            started = await by.started(ledger_project(ledger))
+            with second_ledger_running(ledger):
+                before = [ledger.read_bytes(), log.read_bytes()]
+                converted = await started.run(
+                    "inbox",
+                    "convert",
+                    Converting(
+                        ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
+                    ),
+                    Operator(),
+                )
+                after = [ledger.read_bytes(), log.read_bytes()]
+        assert isinstance(converted, Accepted), converted
+        assert before[1]
+        assert after == before
+        assert [each.title for each in (await inboxed(started)).concerns] == [
+            "How the port goes",
+            "#10: the gate",
+            "the keys lag",
+        ]
 
     @lup.scenario
     async def a_concerns_words_mark_it_rather_than_the_news(self, by: Testing) -> None:
@@ -1899,6 +2197,41 @@ class InboxPromises(Part):
         again = await waited(started, writer, WaitSaid(on=[str(message)]))
         assert again.settled
         assert "done that" in again.text
+
+    @lup.scenario
+    async def a_wait_on_the_operator_ends_at_what_they_say(self, by: Testing) -> None:
+        """A wait on the operator ends once they say something to the agent, words sent to them, a comment on what they wrote or an answer to their question, and returns it, or, where its time passed first, the next wait on them returns it at once; another agent writing to them meanwhile doesn't end it."""
+        reaching = by.any(Reaching)
+        started = await by.started(project())
+        writer, reader = await named(started, "writer", "reader")
+        question = await asked(started, "Which way?", reader)
+        await said(started, "note", NoteSaid(remark="a doubt"), reader)
+        note = max((await inboxed(started)).new)
+        held = asyncio.ensure_future(
+            waited(started, reader, WaitSaid(on=["@operator"]))
+        )
+        await asyncio.wait([held], timeout=60)
+        await said(started, "send", SendSaid(to="reader", text="over to you"), writer)
+        await asyncio.wait([held], timeout=60)
+        # Before the operator says anything, only its time passing ends it.
+        assert not held.done() or not held.result().settled
+        match reaching.way:
+            case "sent":
+                sent = Commented[Reached](on=Reached(party=reader), words="go on")
+                kept = await started.run("inbox", "comment_to", sent, Operator())
+                assert isinstance(kept, Accepted), kept
+            case "comment":
+                on = OnItem(item=note)
+                await commented(started, Commented[OnItem](on=on, words="go on"))
+            case "answer":
+                answering = Answering(question=question, text="go on")
+                kept = await started.run("inbox", "answer", answering, Operator())
+                assert isinstance(kept, Accepted), kept
+        came = await held
+        if not came.settled:
+            came = await waited(started, reader, WaitSaid(on=["@operator"]))
+        assert came.settled
+        assert "go on" in came.text
 
     @lup.scenario
     async def a_wait_on_a_concern_ends_at_its_done(self, by: Testing) -> None:

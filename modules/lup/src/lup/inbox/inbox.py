@@ -49,6 +49,7 @@ from lup.inbox.records import (
     Filed,
     Friction,
     In,
+    Interrupted,
     Item,
     Laid,
     LupRecord,
@@ -105,6 +106,10 @@ OWN_KINDS = "inbox:"
 
 class InboxError(StoreError):
     """The inbox can't do what it was asked: a party, a concern or an item it doesn't hold, or an act its kind refuses."""
+
+
+type Waitable = Item | Concern | AgentRecord | OperatorRecord
+"""What an agent can wait on: an item, a concern, an agent, or the operator."""
 
 
 class Standing(Model):
@@ -244,18 +249,18 @@ class Inbox(Model, arbitrary_types_allowed=True):
         name: str | None = None,
         spawner: AgentRecord | None = None,
         room: str | None = None,
+        *,
+        free: bool = False,
     ) -> AgentRecord:
         """Return the record of `agent`, lup knowing them by their id, under `spawner` where they have one, in the project's room `room` where it's given: made the first time, and named `name` where a name is given, renamed where it changed.
 
         An agent lup hasn't named yet, as one whose session hasn't said its
-        name, has none, and is found by their id. Raise `InboxError` where
-        `name` isn't one a node can take, or another node holds it.
+        name, has none, and is found by their id. Where another node holds
+        `name`, they're named the first variant of it no node holds (`free`)
+        where `free` says so. Raise `InboxError` where `name`, or that variant,
+        isn't one a node can take, or, where `free` doesn't say so, another
+        node holds it.
         """
-        if name is not None:
-            try:
-                named(name)
-            except ValueError as wrong:
-                raise InboxError(str(wrong), about=[name]) from wrong
         known = next(
             (
                 each
@@ -264,6 +269,15 @@ class Inbox(Model, arbitrary_types_allowed=True):
             ),
             None,
         )
+        if name is not None and free:
+            holder = self.database.named(self.repository, name)
+            if holder is not None and (known is None or holder.key != known.key):
+                name = self.free(name)
+        if name is not None:
+            try:
+                named(name)
+            except ValueError as wrong:
+                raise InboxError(str(wrong), about=[name]) from wrong
         if known is not None:
             renamed = name is not None and known.name != name
             moved = room is not None and known.room != room
@@ -291,12 +305,25 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return made
 
     def party(self, name: str) -> PartyRecord:
-        """Return the party named `name`, `@` before it or not; raise `InboxError` where none is."""
-        found = self.database.named(self.repository, name.removeprefix("@"))
-        if not isinstance(found, PartyRecord):
+        """Return the party `name` names as the list of parties calls it (`listed`); raise `InboxError` where none is."""
+        found = self.listed(name)
+        if found is None:
             message = f"no party of {self.repository} is named `{name}`"
             raise InboxError(message, about=[name])
         return found
+
+    def listed(self, shown: str) -> PartyRecord | None:
+        """Return the party the list of parties shows as `shown` (`called`): by its name, `@` before it or not, or an agent lup hasn't named yet by lup's id for them, `agent <id>`; none where none is.
+
+        So whatever the list shows of a party opens it, the line of an agent
+        whose session hasn't said its name among it.
+        """
+        found = self.database.named(self.repository, shown.removeprefix("@"))
+        if isinstance(found, PartyRecord):
+            return found
+        return next(
+            (each for each in self.parties() if self.called(each) == shown), None
+        )
 
     def pile(self, path: str, by: PartyRecord | None = None) -> PileRecord:
         """Return the pile at `path` (`frictions/dashboard/keys`), making it, and each pile above it that isn't there yet, under its parent.
@@ -392,8 +419,8 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
 
     def start(self, agent: AgentRecord) -> None:
-        """Say `agent` started again, where they'd ended: what they held is theirs again."""
-        if self.ended(agent):
+        """Say `agent` started again, where they'd ended or been interrupted: what they held is theirs again, and they read as interrupted no more."""
+        if self.ended(agent) or self.interrupted(agent):
             self.edge(Started, agent, None, None)
 
     def turning(self, agent: AgentRecord) -> None:
@@ -405,13 +432,37 @@ class Inbox(Model, arbitrary_types_allowed=True):
         self.edge(Turned, agent, None, None)
 
     def at_work(self, agent: AgentRecord) -> bool:
-        """Say whether `agent` has a turn under way: their latest turn's start or end is a start, and they haven't ended."""
+        """Say whether `agent` has a turn under way: their latest turn's start, end or interruption is a start, and they haven't ended."""
         marks = [
             each
             for each in self.database.drawn_to(agent.key, Edge)
-            if isinstance(each, Turning | Turned)
+            if isinstance(each, Turning | Turned | Interrupted)
         ]
         return bool(marks) and isinstance(marks[-1], Turning) and not self.ended(agent)
+
+    def stopped_under(self, agent: AgentRecord, holding: list[int]) -> None:
+        """Say `agent`'s session stopped under them, `holding` the keys of the agents holding on a wait: where a turn of theirs was under way, or they held, they read as interrupted (`interrupted`); where neither, or they've ended, nothing's said, so saying it again of a session long stopped changes nothing."""
+        if self.ended(agent) or self.interrupted(agent):
+            return
+        if self.at_work(agent) or agent.key in holding:
+            self.edge(Interrupted, agent, None, None)
+
+    def interrupted(self, agent: AgentRecord) -> bool:
+        """Say whether `agent` reads as interrupted: their session stopped under them, and since, they haven't turned, started again nor ended, nor has the operator cleared them, as their line's Space d does.
+
+        The operator's clearing settles it, their buffer cleared whole with
+        it: they read as idle after, or ended, until something new happens,
+        since only a session stopping under a turn of theirs, or a wait,
+        draws it again (`stopped_under`).
+        """
+        marks = [
+            each
+            for each in self.database.drawn_to(agent.key, Edge)
+            if isinstance(
+                each, Interrupted | Turning | Turned | Started | Ended | Cleared
+            )
+        ]
+        return bool(marks) and isinstance(marks[-1], Interrupted)
 
     def open_for_operator(self, agent: AgentRecord) -> list[Item]:
         """Return what `agent` said to the operator that's still open: not cleared, answered nor withdrawn, oldest first."""
@@ -430,7 +481,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def state(self, agent: AgentRecord, holding: list[int]) -> AgentState:
-        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle."""
+        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): interrupted, their session stopped under them and not cleared since, whatever they were doing; at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle."""
+        if self.interrupted(agent):
+            return "interrupted"
         if self.ended(agent):
             return "waiting" if self.open_for_operator(agent) else "ended"
         if agent.key in holding:
@@ -476,14 +529,12 @@ class Inbox(Model, arbitrary_types_allowed=True):
     ) -> Concern:
         """Open a concern titled `title`, under `under`, with `by`'s `words` its first item, for the operator and each of `also`: a `Friction` where `friction` says so.
 
-        It's named `name`, or after its title where none is given (`slug`),
-        with a number after where another node holds that name.
+        It's named `name`, which no other node may hold (`unheld`), or after
+        its title where none is given (`slug`), with a number after where
+        another node holds that name.
         """
         if name is not None:
-            try:
-                named(name)
-            except ValueError as wrong:
-                raise InboxError(str(wrong), about=[name]) from wrong
+            name = self.unheld(name, by)
         kind = Friction if friction else Concern
         concern = self.database.kept(
             kind(
@@ -519,6 +570,45 @@ class Inbox(Model, arbitrary_types_allowed=True):
         self.edge(In, concern, item, by)
         return item
 
+    def unheld(self, name: str, by: PartyRecord) -> str:
+        """Return `name` bare, `@` before it or not, as a concern `by` opens takes it; raise `InboxError` where it can't: where no node can take it, or another holds it.
+
+        `@` cites a party and a concern alike, so a concern never takes a
+        party's name, an agent's own among them, as the concern for a
+        session's work, named after its branch as the session is, would. The
+        refusal says whose name it is and what to do instead, its `about` the
+        name and the kind of what holds it.
+        """
+        bare = name.removeprefix("@")
+        try:
+            named(bare)
+        except ValueError as wrong:
+            raise InboxError(str(wrong), about=[name]) from wrong
+        holder = self.database.named(self.repository, bare)
+        if holder is None:
+            return bare
+        match holder:
+            case AgentRecord() if holder.key == by.key:
+                whose = "your own name"
+            case AgentRecord():
+                whose = "an agent's name"
+            case PileRecord():
+                whose = "a pile's name"
+            case PartyRecord():
+                whose = f"{self.called(holder)}'s name"
+            case _:
+                whose = f"a `{holder.kind}`'s name"
+        pile = (
+            f"; `under` set to `{bare}` opens it in the pile"
+            if isinstance(holder, PileRecord)
+            else ""
+        )
+        message = (
+            f"`{bare}` is {whose}, which a concern can't take: give it another "
+            f"`name`, or none to name it after its title{pile}"
+        )
+        raise InboxError(message, about=[bare, holder.kind])
+
     def free(self, name: str | None) -> str | None:
         """Return `name`, or `name` with the first number after it that no node of the repository holds; none for none."""
         if name is None:
@@ -538,7 +628,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         bare = cited.removeprefix("@")
         found = (
             self.database.numbered(int(bare))
-            if bare.isdigit()
+            if bare.isascii() and bare.isdigit()
             else self.database.named(self.repository, bare)
         )
         return found if isinstance(found, Concern) else None
@@ -566,13 +656,15 @@ class Inbox(Model, arbitrary_types_allowed=True):
         raise InboxError(message, about=[f"{item.number}.{place}"])
 
     def node(self, what: str) -> Node:
-        """Return the node `what` names: an item or a concern by its number, or a party or a concern by its name; raise `InboxError` where nothing is."""
+        """Return the node `what` names: an item or a concern by its number, a party or a concern by its name, or a party as the list of parties calls it (`listed`); raise `InboxError` where nothing is."""
         bare = what.removeprefix("@")
         found = (
             self.database.numbered(int(bare))
-            if bare.isdigit()
+            if bare.isascii() and bare.isdigit()
             else self.database.named(self.repository, bare)
         )
+        if found is None:
+            found = self.listed(what)
         if found is None:
             message = f"nothing of {self.repository} is `{what}`"
             raise InboxError(message, about=[what])
@@ -614,7 +706,16 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return f"node {node.key}"
 
     def acted(self, agent: AgentRecord, concern: Concern, said: ConcernSaid) -> str:
-        """Do to `concern` what `agent` says of it, each field given one act, and say what came of it; with nothing given, say where it stands."""
+        """Do to `concern` what `agent` says of it, each field given one act (`acting`), and say what came of it; with nothing given, say where it stands."""
+        done = self.acting(agent, concern, said)
+        if not done:
+            return self.described(concern)
+        return f"{self.called(concern)}: {'; '.join(done)}."
+
+    def acting(
+        self, agent: AgentRecord, concern: Concern, said: ConcernSaid
+    ) -> list[str]:
+        """Do to `concern` what `agent` says of it, each field given one act, and say what came of each, in the order done; none where nothing's given."""
 
         def acts() -> Iterator[str]:
             if said.text is not None:
@@ -641,10 +742,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 self.done(agent, concern, said.done)
                 yield "it's done, for the operator to clear"
 
-        done = list(acts())
-        if not done:
-            return self.described(concern)
-        return f"{self.called(concern)}: {'; '.join(done)}."
+        return list(acts())
 
     def described(self, concern: Concern) -> str:
         """Say where `concern` stands, in a line: its title, who holds it, and its marks."""
@@ -703,7 +801,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         bare = cited.removeprefix("@")
         found = (
             self.database.numbered(int(bare))
-            if bare.isdigit()
+            if bare.isascii() and bare.isdigit()
             else self.database.named(self.repository, bare)
         )
         if not isinstance(found, Concern):
@@ -1141,36 +1239,55 @@ class Inbox(Model, arbitrary_types_allowed=True):
             self.edge(In, concern, kept, by)
         return kept
 
-    def settled(self, item: Item, text: str, laid: Laid | None = None) -> Outcome:
-        """Keep what came of `item` for the operator's act, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it, answering it, and laying it out as `laid` says from then on, where it says (`laid`)."""
+    def settled(
+        self, item: Item, text: str, laid: Laid | None = None, *, told: bool = True
+    ) -> Outcome:
+        """Keep what came of `item`, in `text`, as its module says it: by lup, since only a call lup sees come from the operator is theirs, told to whoever wrote it where `told` says so, answering it, clearing it, and laying it out from then on as `laid` says, or, where it says nothing, as its kind does, offering nothing (`laid`).
+
+        A settled item is done with, whatever settled it: the operator's act
+        on it, which their Space d or `lup done` runs, so the key clears the
+        item it's on unless what it runs refuses; or what came after it, a
+        branch landed again, a later commit asking for approval, which leaves
+        nothing for the operator to do on it either.
+        """
         outcome = self.database.kept(
             Outcome(
                 repository=self.repository,
                 by=None,
                 at=self.now(),
-                to=[] if item.by is None else [item.by],
+                to=[] if item.by is None or not told else [item.by],
                 text=text,
                 relaid=laid,
             )
         )
         self.edge(Answers, item, outcome, None)
+        self.edge(Cleared, item, None, None, newest=item.key)
         return outcome
 
     def laid(self, item: Item) -> Laid | None:
-        """Return how `item` is laid out beyond its words: as the last of what came of it says, where one re-lays it (`Outcome.relaid`), else as its kind says; none for its words alone.
+        """Return how `item` is laid out beyond its words: as the last of what came of it says, where one re-lays it (`Outcome.relaid`), else as its kind says, offering nothing once something came of it; none for its words alone.
 
-        Only a module's own kind of item is settled, so only such an item's
-        answers are read: the inbox's own kinds, each named `inbox:`, are
-        laid out as their kind says, with no read of the store each.
+        What its kind offers is what can be done with it while it waits on
+        the operator: once its module settled it, nothing is left to do on it
+        but what came of it says, so the key on it clears it, and no command
+        offered on it acts on what was answered already, as a yes to a commit
+        a later one replaced would roll back what runs. Only a module's own kind
+        of item is settled, so only such an item's answers are read: the
+        inbox's own kinds, each named `inbox:`, are laid out as their kind
+        says, with no read of the store each.
         """
         if item.kind.startswith(OWN_KINDS):
             return item.laid()
-        relaid = [
-            each.relaid
-            for each in self.answered_by(item)
-            if isinstance(each, Outcome) and each.relaid is not None
+        outcomes = [
+            each for each in self.answered_by(item) if isinstance(each, Outcome)
         ]
-        return relaid[-1] if relaid else item.laid()
+        relaid = [each.relaid for each in outcomes if each.relaid is not None]
+        if relaid:
+            return relaid[-1]
+        laid = item.laid()
+        if laid is None or not outcomes:
+            return laid
+        return laid.model_copy(update={"offers": []})
 
     def withdrawn(self, by: AgentRecord, item: Item, why: str) -> None:
         """Take back `by`'s `item`, saying why: it waits on nobody after."""
@@ -1182,7 +1299,11 @@ class Inbox(Model, arbitrary_types_allowed=True):
     def item(self, cited: str) -> Item:
         """Return the item `cited` names by its number, `@` before it or not; raise `InboxError` where none is."""
         bare = cited.removeprefix("@")
-        found = self.database.numbered(int(bare)) if bare.isdigit() else None
+        found = (
+            self.database.numbered(int(bare))
+            if bare.isascii() and bare.isdigit()
+            else None
+        )
         if not isinstance(found, Item) or found.repository != self.repository:
             message = f"no item of {self.repository} is `{cited}`"
             raise InboxError(message, about=[cited])
@@ -1274,7 +1395,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def waits_on_operator(self) -> list[Item | Concern]:
-        """Return what waits on the operator, oldest first: each item for them whose kind waits, answered by nobody it was for and not withdrawn; then each concern an agent says is done, not cleared or declined since.
+        """Return what waits on the operator, oldest first: each item for them whose kind waits, answered by nobody it was for, not cleared and not withdrawn; then each concern an agent says is done, not cleared or declined since.
 
         Worked out once while the store takes no write, and afresh after one:
 
@@ -1305,6 +1426,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
             if operator.key in each.to
             and each.waits()
             and not self.answered_by(each)
+            and not self.is_cleared(each)
             and not any(
                 isinstance(edge, Withdrawn)
                 for edge in self.database.drawn_to(each.key, Edge)
@@ -1428,6 +1550,12 @@ class Inbox(Model, arbitrary_types_allowed=True):
             self.tell(party, untold)
         return untold
 
+    def carried(self, party: PartyRecord, numbers: list[int]) -> None:
+        """Say each item for `party` among `numbers` was told them, in one transaction: what a turn waking them carried, told once it was ordered, never again."""
+        with self.database.writing():
+            untold = self.untold(party)
+            self.tell(party, [each for each in untold if each.number in numbers])
+
     def wakes(self, item: Item) -> bool:
         """Say whether `item` wakes whoever it's for where they're idle: everything does but an agent's end their runtime tells them of itself."""
         return not isinstance(item, AgentEnd) or item.wakes
@@ -1444,17 +1572,20 @@ class Inbox(Model, arbitrary_types_allowed=True):
 
     # Waiting
 
-    def awaitable(self, cited: str) -> Item | Concern | AgentRecord:
-        """Return what `cited` names, for an agent to wait on: an item, the item a part of it is in, a concern, or an agent; raise `InboxError` where it names another repository's, a party that says nothing to wait on, or nothing."""
+    def awaitable(self, cited: str) -> Waitable:
+        """Return what `cited` names, for an agent to wait on: an item, the item a part of it is in, a concern, an agent, or the operator; raise `InboxError` where it names another repository's, a party that says nothing to wait on, or nothing."""
+        # The operator is made the first time they're needed (`operator`):
+        # made here, citing them finds them however new the repository.
+        self.operator()
         found = self.cited(cited)
         node = found.item if isinstance(found, ItemPart) else found
         if node.repository != self.repository:
             message = f"no item or concern of {self.repository} is `{cited}`"
             raise InboxError(message, about=[cited])
-        if not isinstance(node, Item | Concern | AgentRecord):
+        if not isinstance(node, Item | Concern | AgentRecord | OperatorRecord):
             message = (
                 f"`{cited}` is {self.called(node)}, which says nothing to wait on: "
-                "wait on an item, a concern or an agent"
+                "wait on an item, a concern, an agent or the operator"
             )
             raise InboxError(message, about=[cited])
         return node
@@ -1466,9 +1597,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
             default=0,
         )
 
-    def come(
-        self, waiter: AgentRecord, on: Item | Concern | AgentRecord, since: int
-    ) -> Come:
+    def come(self, waiter: AgentRecord, on: Waitable, since: int) -> Come:
         """Return what came of `on`, which `waiter` waits on: nothing where nothing has yet.
 
         An item comes with what answers it (an answer, a comment, a module's
@@ -1477,7 +1606,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
         concern, with another than `waiter` saying it's done, the operator
         clearing or declining it, or anything another says in it, or on what's
         in it, after the item keyed `since`. An agent, with anything they say
-        to `waiter` not told them yet, or their end.
+        to `waiter` not told them yet, or their end. The operator, with
+        anything they say to `waiter` not told them yet: an answer, a comment,
+        their words sent them.
         """
         match on:
             case Item():
@@ -1489,6 +1620,11 @@ class Inbox(Model, arbitrary_types_allowed=True):
                     cited=self.called(on),
                     items=[each for each in self.untold(waiter) if each.by == on.key],
                     lines=[f"{self.called(on)} ended."] if self.ended(on) else [],
+                )
+            case OperatorRecord():
+                return Come(
+                    cited=self.called(on),
+                    items=[each for each in self.untold(waiter) if each.by == on.key],
                 )
 
     def item_come(self, item: Item) -> Come:
@@ -1557,9 +1693,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         found = None if edge.source is None else self.database.found(edge.source)
         return "lup" if found is None else self.called(found)
 
-    def woken(
-        self, waiter: AgentRecord, on: list[Item | Concern | AgentRecord], since: int
-    ) -> bool:
+    def woken(self, waiter: AgentRecord, on: list[Waitable], since: int) -> bool:
         """Say whether a wait of `waiter`'s on `on` ends: something came of one of them, or, waiting on nothing, anything's for them not told yet; whatever it waits on, the operator's news for them not told yet."""
         untold = self.untold(waiter)
         operator = self.operator()
@@ -1572,7 +1706,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
     def waited(
         self,
         waiter: AgentRecord,
-        on: list[Item | Concern | AgentRecord],
+        on: list[Waitable],
         since: int,
         within: timedelta | None = None,
     ) -> Awaited:
@@ -1602,7 +1736,7 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
 
     def inboxed(self) -> Inboxed:
-        """Read the repository's inbox as data: where each concern stands, what waits on the operator, what's new to them, what's been told, and the operator's comments."""
+        """Read the repository's inbox as data: where each concern stands, what waits on the operator, what's new to them, what's cleared and settled, what's been told, and the operator's comments."""
         with self.database.together():
             concerns = [
                 Placed(
@@ -1642,6 +1776,12 @@ class Inbox(Model, arbitrary_types_allowed=True):
                 concerns=concerns,
                 waiting=[each.number or 0 for each in self.waits_on_operator()],
                 new=[each.number or 0 for each in self.new_to_operator()],
+                cleared=[each.number or 0 for each in items if self.is_cleared(each)],
+                settled=[
+                    each.number or 0
+                    for each in items
+                    if any(isinstance(one, Outcome) for one in self.answered_by(each))
+                ],
                 told=told,
                 comments=[
                     Comments(

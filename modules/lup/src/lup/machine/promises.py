@@ -200,6 +200,12 @@ class Asked(Model):
         }
 
 
+class Firings(Model):
+    """How many times a part's own event is fired."""
+
+    times: int = Field(ge=1, le=3)
+
+
 class Hiding(Model):
     """What a container a promise starts hides, inside a directory it mounts: a file, a directory, a path that isn't there, and a link, each named among the paths it hides or not."""
 
@@ -797,6 +803,37 @@ class HostingPromises(Part):
         assert isinstance(stray, Refused)
 
     @lup.scenario
+    async def a_part_hearing_an_event_that_isnt_running_refuses_it(
+        self, by: Testing
+    ) -> None:
+        """A part's own event that a part of its project hearing it can't hear, as one waiting on a secret no container runs, is refused, naming that part, however often it's fired, and the operator is told once, in their project's inbox."""
+        fired = by.any(Firings).times
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"podman": PODMAN},
+            machine=True,
+        )
+        plan = plan_of(
+            Planned(module="notes", part="Notes"),
+            Planned(
+                module="guard", part="Guard", secrets=["key"], hears=["Publishing"]
+            ),
+        )
+        own = await placed(started, "harmon", plan, ["notes.Notes"])
+        told: JsonValue = {"directory": own, "event": "Publishing", "given": {}}
+        for _ in range(fired):
+            answered = await started.serve("fired", told, Machine())
+            assert isinstance(answered, Accepted), answered
+            heeded = lup.core.testing.Heeded.model_validate_json(answered.answer())
+            assert heeded.refused is not None
+            assert [each.part for each in heeded.unheard] == ["guard.Guard"]
+        standing = await started.serve(
+            "standing", Nothing(), Codebase(repository="harmon")
+        )
+        assert isinstance(standing, Accepted), standing
+        assert len(Inboxed.model_validate_json(standing.answer()).new) == 1
+
+    @lup.scenario
     async def a_call_from_a_room_is_by_its_session(self, by: Testing) -> None:
         """A call coming in on a session's room's socket is by that session's agent, or by the conversation of that session it names, a subagent's, whatever it says it's by; a conversation named from a project's container is refused, and so is a call from a room once it has stopped."""
         session, conversation = by.any(str), by.any(str) if by.any(bool) else None
@@ -1090,10 +1127,11 @@ class HostingPromises(Part):
 
 
 class Stored(Model):
-    """An object of git's store: its id, and its content as git hashes it."""
+    """An object of git's store: its id, its content as git hashes it, and what it is."""
 
     id: str
     content: bytes
+    kind: str = "blob"
 
     @classmethod
     def of(cls, kind: str, content: bytes) -> Stored:
@@ -1102,6 +1140,7 @@ class Stored(Model):
         return cls(
             id=hashlib.sha1(framed, usedforsecurity=False).hexdigest(),
             content=content,
+            kind=kind,
         )
 
 
@@ -1133,26 +1172,50 @@ DIFF = "diff --git a/before/README.md b/after/README.md\n"
 
 
 class Store(Model, Responding):
-    """git's object store as a promise stands it in: each object by its id, answering `git cat-file --batch=%(objectsize)` as git does, an object it lacks said missing."""
+    """git's object store as a promise stands it in: each object by its id, answering `git cat-file` as git does, an object it lacks said missing, and whether a commit's history holds another from each commit's parents, as the promise wrote them."""
 
     objects: list[Stored] = []
+    parents: dict[str, list[str]] = {}
+    """Each commit's parents, by its id; none for a commit it doesn't name."""
 
     def answered(self, arguments: list[str], given: bytes | None) -> Answering | None:
-        """Answer a `cat-file` run, each object asked on its own line: its size on a line, its content, then a newline; and a `diff` run, as git's saying two directories differ."""
+        """Answer a `cat-file` run, each object asked on its own line: its size on a line, its content, then a newline, or its kind alone where only that's asked; a `merge-base --is-ancestor` run by the commits' parents; and a `diff` run, as git's saying two directories differ."""
         if "diff" in arguments:
             return Answering(status=1, output=DIFF)
+        match arguments:
+            case [*_, "merge-base", "--is-ancestor", ancestor, commit]:
+                return Answering(status=0 if ancestor in self.history(commit) else 1)
+            case _:
+                pass
         if "cat-file" not in arguments or given is None:
             return None
-        held = {each.id: each.content for each in self.objects}
+        held = {each.id: each for each in self.objects}
+        kinds = "--batch-check=%(objecttype)" in arguments
 
         def told(asked: str) -> bytes:
-            content = held.get(asked)
-            if content is None:
+            found = held.get(asked)
+            if found is None:
                 return f"{asked} missing\n".encode()
-            return b"".join([f"{len(content)}\n".encode(), content, b"\n"])
+            if kinds:
+                return f"{found.kind}\n".encode()
+            return b"".join([f"{len(found.content)}\n".encode(), found.content, b"\n"])
 
         return Answering(
             output=b"".join(told(each) for each in given.decode().splitlines())
+        )
+
+    def history(self, commit: str) -> list[str]:
+        """Return `commit` and every commit its history holds, by the parents written."""
+        found = [commit]
+        for each in self.parents.get(commit, []):
+            found = [*found, *self.history(each)]
+        return found
+
+    def with_store(self, other: Store) -> Store:
+        """Return a store holding what this one and `other` hold."""
+        return Store(
+            objects=[*self.objects, *other.objects],
+            parents={**self.parents, **other.parents},
         )
 
 
@@ -1181,8 +1244,13 @@ class Committed(Model):
     store: Store
 
     @classmethod
-    def of(cls, files: Files, extra: list[Listed] | None = None) -> Committed:
-        """Return a commit of `files`, `extra` at its root beside them, in a store of its own."""
+    def of(
+        cls,
+        files: Files,
+        extra: list[Listed] | None = None,
+        parents: list[str] | None = None,
+    ) -> Committed:
+        """Return a commit of `files`, `extra` at its root beside them, after `parents`, in a store of its own."""
         blobs = {
             name: Stored.of("blob", text.encode()) for name, text in files.root.items()
         }
@@ -1203,9 +1271,10 @@ class Committed(Model):
             *(extra or []),
         ]
         root = tree_of(entries)
+        after = "".join(f"parent {each}\n" for each in parents or [])
         commit = Stored.of(
             "commit",
-            f"tree {root.id}\nauthor a <a> 0 +0000\ncommitter a <a> 0 +0000\n\nm\n".encode(),
+            f"tree {root.id}\n{after}author a <a> 0 +0000\ncommitter a <a> 0 +0000\n\nm\n".encode(),
         )
         objects = [
             commit,
@@ -1214,7 +1283,10 @@ class Committed(Model):
             nested,
             *(each.object for each in entries),
         ]
-        return cls(commit=commit.id, store=Store(objects=objects))
+        return cls(
+            commit=commit.id,
+            store=Store(objects=objects, parents={commit.id: parents or []}),
+        )
 
     def exporting(self) -> JsonValue:
         """Return what the machine's parts are asked to write out this commit."""
@@ -1270,7 +1342,7 @@ class TreesPromises(Part):
         named = Stored.of("blob", files.nested.encode()).id
         swapped = Store(
             objects=[
-                Stored(id=each.id, content=planted.encode())
+                Stored(id=each.id, content=planted.encode(), kind=each.kind)
                 if each.id == named
                 else each
                 for each in committed.store.objects
@@ -1384,25 +1456,68 @@ class Approved(Model):
     answering the question asked."""
 
 
+class Settles(Model):
+    """How a promise settles an approval's item: approving it, keeping what runs, or asking again of a later commit."""
+
+    how: Literal["yes", "keep_running", "later"]
+
+
+class Ran(Model):
+    """A command the command line ran, by its module and its name."""
+
+    module: str
+    command: str
+
+
+class Runs(Model):
+    """The commit of a project approved last, as a promise reads it: what of it runs; none before its first approval."""
+
+    commit: str | None = None
+
+
+def numbered(at: int) -> Listed:
+    """Return a file numbered `at`, which a promise puts at a commit's root, so each commit it writes is another."""
+    content = str(at).encode()
+    return Listed(mode="100644", name="order", object=Stored.of("blob", content))
+
+
+async def approved_last(started: Started) -> str | None:
+    """Return the commit of harmon approved last, which is what of it runs; none before its first approval."""
+    approval = await started.serve("approval", {"project": "harmon"}, Machine())
+    assert isinstance(approval, Accepted), approval
+    return Runs.model_validate_json(approval.answer()).commit
+
+
 class ApprovalsPromises(Part):
     """What the operator can count on of what runs: nothing they haven't approved, and what they're asked before it does."""
 
     @lup.scenario
     async def what_runs_is_what_was_approved_last(self, by: Testing) -> None:
-        """A project runs the commit approved last, by a landing's review or by the operator answering the question asked, and nothing before its first approval."""
+        """A project runs the commit approved last, by a landing's review or by the operator answering the question asked, where their approval isn't refused, and nothing before its first approval."""
         approvals = by.any(list[Approved])
         started = await by.started(
-            lup.core.testing.Repository(declaration=HOME), machine=True
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"git": Store()},
+            machine=True,
         )
+        kept: list[str] = []
         for each in approvals:
-            asked = {"repository": "harmon", "commit": each.commit}
+            asked = {
+                "repository": "harmon",
+                "common": "/srv/harmon.git",
+                "commit": each.commit,
+            }
             if each.landing:
-                await started.serve("landed", asked, Machine())
+                recorded = await started.serve("landed", asked, Machine())
             else:
-                await started.run("machine", "approve", asked, lup.Operator())
+                recorded = await started.run(
+                    "machine", "approve", asked, lup.Operator()
+                )
+            if isinstance(recorded, Accepted):
+                kept = [*kept, each.commit]
         approval = await started.serve("approval", {"project": "harmon"}, Machine())
         assert isinstance(approval, Accepted)
-        last = approvals[-1].commit if approvals else None
+        last = kept[-1] if kept else None
         assert json.loads(approval.answer())["commit"] == last
 
     @lup.scenario
@@ -1412,7 +1527,11 @@ class ApprovalsPromises(Part):
         started = await by.started(
             lup.core.testing.Repository(declaration=HOME), machine=True
         )
-        asked = {"repository": "harmon", "commit": by.any(Approved).commit}
+        asked = {
+            "repository": "harmon",
+            "common": "/srv/harmon.git",
+            "commit": by.any(Approved).commit,
+        }
         approved = await started.run("machine", "approve", asked, caller)
         landed = await started.serve("landed", asked, caller)
         read = await started.serve("approval", {"project": "harmon"}, caller)
@@ -1439,7 +1558,11 @@ class ApprovalsPromises(Part):
         await started.run(
             "machine",
             "approve",
-            {"repository": "harmon", "commit": before.commit},
+            {
+                "repository": "harmon",
+                "common": "/srv/harmon.git",
+                "commit": before.commit,
+            },
             lup.Operator(),
         )
         plan = plan_of(
@@ -1481,7 +1604,11 @@ class ApprovalsPromises(Part):
             machine=True,
         )
         operator = lup.Operator()
-        approve = {"repository": "harmon", "commit": before.commit}
+        approve = {
+            "repository": "harmon",
+            "common": "/srv/harmon.git",
+            "commit": before.commit,
+        }
         await started.run("machine", "approve", approve, operator)
         questioned = {
             "project": "harmon",
@@ -1521,6 +1648,148 @@ class ApprovalsPromises(Part):
         runs = after.commit if approving else before.commit
         assert json.loads(approval.answer())["commit"] == runs
         assert item not in await waiting()
+
+    @lup.scenario
+    async def an_approval_answered_offers_nothing_more(self, by: Testing) -> None:
+        """An approval's item answered, approved or kept, or asked again of a later commit, offers neither approving it nor keeping what runs: Space d on it, as `lup done`, clears it and approves nothing, and either, reached on it another way, is refused, what runs as it was."""
+        how = by.any(Settles).how
+        before, after, latest = (
+            Committed.of(by.any(Files), [numbered(at)]) for at in range(3)
+        )
+        store = Store(
+            objects=[
+                *before.store.objects,
+                *after.store.objects,
+                *latest.store.objects,
+            ]
+        )
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"git": store},
+            machine=True,
+        )
+        operator = lup.Operator()
+        approve = {
+            "repository": "harmon",
+            "common": "/srv/harmon.git",
+            "commit": before.commit,
+        }
+        await started.run("machine", "approve", approve, operator)
+        questioned = {
+            "project": "harmon",
+            "common": "/srv/harmon.git",
+            "tip": after.commit,
+        }
+        asked = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(asked, Accepted), asked
+        item: int = json.loads(asked.answer())["item"]
+        waits = {**questioned, "before": before.commit, "item": item}
+        match how:
+            case "later":
+                again = {**questioned, "tip": latest.commit}
+                settled = await started.run("machine", "ask", again, operator)
+            case "yes" | "keep_running":
+                settled = await started.run("machine", how, waits, operator)
+        assert isinstance(settled, Accepted), settled
+        runs = await approved_last(started)
+        cited = {"cite": f"@{item}", "repository": "harmon"}
+        shown = await started.view("inbox", "cited", cited, operator)
+        assert isinstance(shown, Accepted), shown
+        assert isinstance(shown.output, lup.Blocks)
+        offers = [(each.module, each.command) for each in shown.output.blocks[0].offers]
+        assert ("machine", "yes") not in offers
+        assert ("machine", "keep_running") not in offers
+        done = await started.typed(["done", f"@{item}", "-r", "harmon"], operator)
+        assert done.status == 0, done.error
+        assert done.call is not None
+        ran = Ran.model_validate(done.call.model_dump())
+        assert ran == Ran(module="inbox", command="clear")
+        for each in ["yes", "keep_running"]:
+            stale = await started.run("machine", each, waits, operator)
+            assert isinstance(stale, Refused), stale
+        assert await approved_last(started) == runs
+
+    @lup.scenario
+    async def approving_what_a_later_approval_replaced_is_refused(
+        self, by: Testing
+    ) -> None:
+        """Approving again a commit approved before a later one is refused, typed or answering an item asking about it, and what runs stays the commit approved last; where a trial approves the earlier one again after the later one, approving the later one again isn't refused, and runs it."""
+        first, second = (Committed.of(by.any(Files), [numbered(at)]) for at in range(2))
+        store = Store(objects=[*first.store.objects, *second.store.objects])
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"git": store},
+            machine=True,
+        )
+        operator = lup.Operator()
+        older = {
+            "repository": "harmon",
+            "common": "/srv/harmon.git",
+            "commit": first.commit,
+        }
+        later = {
+            "repository": "harmon",
+            "common": "/srv/harmon.git",
+            "commit": second.commit,
+        }
+        await started.run("machine", "approve", older, operator)
+        if by.any(bool):
+            await started.serve("landed", later, Machine())
+        else:
+            await started.run("machine", "approve", later, operator)
+        typed = await started.run("machine", "approve", older, operator)
+        assert isinstance(typed, Refused), typed
+        assert first.commit in typed.rejection.about
+        assert await approved_last(started) == second.commit
+        questioned = {
+            "project": "harmon",
+            "common": "/srv/harmon.git",
+            "tip": first.commit,
+        }
+        asked = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(asked, Accepted), asked
+        item: int = json.loads(asked.answer())["item"]
+        waits = {**questioned, "before": second.commit, "item": item}
+        answered = await started.run("machine", "yes", waits, operator)
+        assert isinstance(answered, Refused), answered
+        assert await approved_last(started) == second.commit
+        await started.serve("landed", older, Machine())
+        back = await started.run("machine", "approve", later, operator)
+        assert isinstance(back, Accepted), back
+        assert await approved_last(started) == second.commit
+
+    @lup.scenario
+    async def approving_a_commit_what_runs_holds_is_refused(self, by: Testing) -> None:
+        """Approving a commit what runs holds in its history, never approved itself, is refused as the rollback it would be, typed or answering an item asking about it, and what runs stays as it was; a landing's composing may go back, as a branch taken out of what's on trial does, and approving what runs again changes nothing."""
+        older = Committed.of(by.any(Files), [numbered(0)])
+        newer = Committed.of(by.any(Files), [numbered(1)], parents=[older.commit])
+        started = await by.started(
+            lup.core.testing.Repository(declaration=HOME),
+            programs={"git": older.store.with_store(newer.store)},
+            machine=True,
+        )
+        operator = lup.Operator()
+        common = "/srv/harmon.git"
+        held = {"repository": "harmon", "common": common, "commit": older.commit}
+        runs = {"repository": "harmon", "common": common, "commit": newer.commit}
+        first = await started.run("machine", "approve", runs, operator)
+        assert isinstance(first, Accepted), first
+        typed = await started.run("machine", "approve", held, operator)
+        assert isinstance(typed, Refused), typed
+        assert older.commit in typed.rejection.about
+        questioned = {"project": "harmon", "common": common, "tip": older.commit}
+        asked = await started.run("machine", "ask", questioned, operator)
+        assert isinstance(asked, Accepted), asked
+        item: int = json.loads(asked.answer())["item"]
+        waits = {**questioned, "before": newer.commit, "item": item}
+        answered = await started.run("machine", "yes", waits, operator)
+        assert isinstance(answered, Refused), answered
+        assert await approved_last(started) == newer.commit
+        again = await started.run("machine", "approve", runs, operator)
+        assert isinstance(again, Accepted), again
+        composed = await started.serve("landed", held, Machine())
+        assert isinstance(composed, Accepted), composed
+        assert await approved_last(started) == older.commit
 
     @lup.scenario
     async def the_whole_diff_is_of_what_would_run(self, by: Testing) -> None:
@@ -1574,7 +1843,11 @@ async def started_approved(
     await started.run(
         "machine",
         "approve",
-        {"repository": "harmon", "commit": approving.commit},
+        {
+            "repository": "harmon",
+            "common": "/srv/harmon.git",
+            "commit": approving.commit,
+        },
         lup.Operator(),
     )
     return started
@@ -1708,7 +1981,11 @@ class ProjectsPromises(Part):
             await started.run(
                 "machine",
                 "approve",
-                {"repository": "harmon", "commit": each.commit},
+                {
+                    "repository": "harmon",
+                    "common": "/srv/harmon.git",
+                    "commit": each.commit,
+                },
                 lup.Operator(),
             )
         opened = await started.serve("opened", Opens().given(), Machine())

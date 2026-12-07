@@ -10,9 +10,15 @@ stamped with the conversation making it.
 
 Between hooks, a sweep looks at each session (`swept`): an idle one with
 something told for it is woken with a turn; one idle past its profile's idle
-time is ended, its room stopped; and one not running with something for it is
+time is ended, its room stopped; one that stopped under its agent, its holder
+gone or its room stopped by the machine's restart, is said to the inbox once,
+so an agent of it who was at work or waiting reads interrupted rather than
+still at it (`told_stopped`); and one not running with something for it is
 started again, its whole conversation resumed, so a reply always reaches it
-(`README.md` here).
+(`README.md` here). Where lup can't, the operator is told why once, in an item
+in the agent's name that waits on them until lup gets past it, the session
+started again or a later turn carrying what waits for it (`SessionFailed`);
+what fails for one session never stops the sweep for the others.
 
 A conversation lup didn't start, as one the second lup ran, goes on in a
 session of lup's where the operator takes it over (`lup spawn NAME --resume
@@ -60,7 +66,17 @@ from lup.core.runtimes.known import named
 from lup.core.runtimes.runtime import Answer, Begin, Spoken, Stamp
 from lup.core.types import Model
 from lup.inbox.part import Inboxes
-from lup.inbox.said import Ended, Ending, Finishing, Untelling
+from lup.inbox.records import Item
+from lup.inbox.said import (
+    Ended,
+    Ending,
+    Finishing,
+    Gone,
+    Posting,
+    Settling,
+    Untelling,
+    Woke,
+)
 from lup.inbox.said import Naming as Named2
 from lup.machine.carrying import (
     Carrying,
@@ -103,6 +119,53 @@ class Stretch(Model):
     account: str
 
 
+class SessionFailed(Item):
+    """Something lup couldn't do for a session, as starting it again for a reply to it, said in its agent's name: it waits on the operator until lup gets past it, starting the session again or ordering a later turn carrying what waits for it, which settles it, telling nobody (`Sessions.recovered`)."""
+
+    kind: str = "machine:session-failed"
+
+    def waits(self) -> bool:
+        """Say it waits on the operator: what was for the session isn't reaching it."""
+        return True
+
+
+class Failed(Model):
+    """Why lup last couldn't do something for a session, as the operator was told, and the item telling them."""
+
+    why: str
+    item: int
+
+
+def said(error: Exception) -> str:
+    """Return what `error` says, as the operator is told it: a refusal's words alone, anything else's with its type, since it's a bug's."""
+    if isinstance(error, RefusedError):
+        return str(error)
+    return f"{type(error).__name__}: {error}"
+
+
+class Renamed(Model):
+    """The name a session was started under, which its project's inbox held already, so its agent took the first variant of it free: what its agent is told once (`Sessions.arriving`)."""
+
+    asked: str
+    """The name it was started under, its branch's where it got a new one."""
+    concern: int | None = None
+    """The number of the concern holding that name, where a concern does."""
+
+    def told(self, name: str) -> str:
+        """Return what the session's agent, called `name`, is told of it.
+
+        >>> print(Renamed(asked="tab-fix", concern=12).told("tab-fix-2"))
+        You're `@tab-fix-2` in lup's inbox, where `@tab-fix`, the name you were started under, was concern @12's already.
+        """
+        whose = (
+            "another party's" if self.concern is None else f"concern @{self.concern}'s"
+        )
+        return (
+            f"You're `@{name}` in lup's inbox, where `@{self.asked}`, the name you "
+            f"were started under, was {whose} already."
+        )
+
+
 class Session(Model):
     """A session lup started, kept for good: its project, its runtime and the ids each gives it, where it works, what it's called, and each stretch it ran."""
 
@@ -116,6 +179,8 @@ class Session(Model):
     """The runtime's own id for the session, once it's said."""
     worktree: Path
     name: str
+    """What it's called, as its agent is in the project's inbox, `@` citing
+    them by it."""
     room: str = DEV
     """The project's room it runs in, by its name: `dev`, where it was started
     before rooms were."""
@@ -129,8 +194,15 @@ class Session(Model):
     """Whether it was taken over from a conversation lup didn't start, and
     isn't told yet that it goes on in this lup: told once, at its first start
     here (`Sessions.arrived`)."""
+    renamed: Renamed | None = None
+    """The name it was started under, where its project's inbox held it
+    already, as its agent isn't told yet that they're called otherwise: told
+    once (`Sessions.arriving`)."""
     stretches: list[Stretch] = []
     """Each stretch it ran, in order."""
+    failed: Failed | None = None
+    """Why lup last couldn't do something for it, as the operator was told
+    once (`Sessions.failed`), until lup gets past it (`Sessions.recovered`)."""
 
 
 class Known(Model):
@@ -248,18 +320,29 @@ class RoomHid(Done):
     count: int
 
 
+class NameTaken(Done):
+    """The name a session was started under, which its project's inbox held already: it's called the first variant of it free, as the start's line says."""
+
+    line: ClassVar[str] = "{asked} was another's name in the project's inbox already"
+    asked: str
+
+
 class SessionBegun(Done):
-    """A session started, in a room of its own, held by lup: how many files its room hides said under its line, each named in its data."""
+    """A session started, in a room of its own, held by lup: why it's called otherwise than asked, where it is, and how many files its room hides, said under its line, each named in its data."""
 
     line: ClassVar[str] = (
         "started {name} in the room {room}, a {runtime} session in {worktree}"
     )
     name: str
+    """What it's called, as its agent is in the project's inbox."""
     agent: Agent
     """Its own agent, whom a project's code keeps it by."""
     room: str
     runtime: str
     worktree: Path
+    taken: NameTaken | None = None
+    """The name it was started under, where the project's inbox held it
+    already."""
     hid: RoomHid | None = None
     """How many its room hides, where it hides any."""
     hidden: list[Hidden] = []
@@ -328,13 +411,21 @@ class Sessions(
     """Each running session's holder's control socket, and its log."""
     running: dict[str, Run] = {}
     """Each session running, by lup's id for it."""
+    waking: list[str] = []
+    """The sessions, by lup's id, a turn waking them on what waits is being
+    ordered for (`woken`), from before one not running is started again: what
+    waits is the turn's to tell, so their own agent's hooks tell none of it
+    meanwhile."""
+    told_gone: list[str] = []
+    """The sessions, by lup's id, the inbox was told have stopped, each once
+    since it last ran (`told_stopped`): none as the machine's parts start, so
+    the first sweep tells it of every session the machine ran before, whose
+    rooms its start stopped."""
     sweeping: timedelta = timedelta(seconds=2)
     """How often the sweep looks at each session."""
     failing: str | None = None
     """What the sweep's last look failed with, said in the machine's log: the
     same isn't said again until a look goes; none where the last went."""
-    connecting: timedelta = timedelta(minutes=1)
-    """How long a session's room has to connect its runtime to its holder."""
     arrived: str = (
         "This conversation goes on in lup-next, the third lup, in a room of its "
         "own on the same worktree: the second lup no longer holds it. What it "
@@ -469,6 +560,13 @@ class Sessions(
     ) -> SessionBegun:
         """Start the session `starting` says, under `spawner` where an agent starts it.
 
+        It's called as `starting` says, its new worktree and branch too; but
+        where the project's inbox holds that name already, as a concern's or
+        another party's, which `@` would cite in its place, its agent and the
+        session are called the first variant of it free (`name-2`), which
+        its agent is told once (`arriving`). It's named once its room has
+        started, so a start that fails names no agent.
+
         Raise `RefusedError` where the project isn't running or has no such
         room, the runtime isn't one lup holds, a project-side session is given
         a branch to start from, the limit on sessions running is reached, a
@@ -519,23 +617,30 @@ class Sessions(
         )
         self.keep(kept)
         run = await self.opened(kept, Begin(begun="start", session=session))
-        await Inboxes.agent_named(
+        naming = await Inboxes.agent_named(
             Named2(
                 repository=kept.repository,
                 agent=Agent.of(session),
                 name=kept.name,
                 spawner=spawner,
                 room=room.name,
+                free=True,
             )
         )
+        called = naming.name or name
+        if called != name:
+            now = self.kept().get(session, kept)
+            renamed = Renamed(asked=name, concern=naming.concern)
+            self.keep(now.model_copy(update={"name": called, "renamed": renamed}))
         if starting.prompt:
             await self.ordered(session, Order(order="turn", text=starting.prompt))
         return SessionBegun(
-            name=name,
+            name=called,
             agent=Agent.of(session),
             room=room.name,
             runtime=starting.runtime,
             worktree=worktree,
+            taken=NameTaken(asked=name) if called != name else None,
             hid=RoomHid(count=len(run.hidden)) if run.hidden else None,
             hidden=run.hidden,
         )
@@ -698,7 +803,9 @@ class Sessions(
     async def opened(self, session: Session, begin: Begin) -> Run:
         """Start a session's holder, then its room, which connects its runtime to the holder, and keep it running.
 
-        The room is told its project's guidance, then each tool its agent may
+        It returns once the room has started, whether or not it has connected
+        yet: a turn ordered then is kept by the holder until it has
+        (`lup.machine.environment.sessions.holder`). The room is told its project's guidance, then each tool its agent may
         call that no section names, by its name and summary, from what its
         tool server will offer it, the machine's own tools among them, which
         no module of the project serves (`Guidance.offering`). Raise
@@ -733,39 +840,45 @@ class Sessions(
         if started.status != 0:
             message = f"{session.name}'s holder didn't start: {started.said()}"
             raise RefusedError(message)
-        await Carrying.seated(
-            SessionRoom(
-                repository=session.repository,
-                session=session.session,
-                room=room.name,
-                container=container,
-                directory=sockets,
+        try:
+            await Carrying.seated(
+                SessionRoom(
+                    repository=session.repository,
+                    session=session.session,
+                    room=room.name,
+                    container=container,
+                    directory=sockets,
+                )
             )
-        )
-        offered = await Carrying.offered(Visiting(directory=sockets))
-        told = guidance.offering(offered.plan.tools_for(type(offered.by).__name__))
-        roomed = await Rooms.readied(
-            RoomFor(
-                repository=session.repository,
-                common=session.common,
-                session=session.session,
-                runtime=session.runtime,
-                begin=begin.model_copy(
-                    update={"model": session.model, "effort": session.effort}
-                ),
-                worktree=session.worktree,
-                guidance=told.text(),
-                account=session.account,
-                packages=located.opened.plan.roomed(),
-                secret_files=located.opened.plan.secret_files,
-                caches=located.opened.plan.caches,
-                declaration=located.opening.declaration,
-                serving=[each.named() for each in located.opened.plan.served_in(room)],
-                code=None if room.side == "dev" else located.opened.root,
-                lent=located.opened.plan.lent,
-                kept=self.kept_by_rooms(),
+            offered = await Carrying.offered(Visiting(directory=sockets))
+            told = guidance.offering(offered.plan.tools_for(type(offered.by).__name__))
+            roomed = await Rooms.readied(
+                RoomFor(
+                    repository=session.repository,
+                    common=session.common,
+                    session=session.session,
+                    runtime=session.runtime,
+                    begin=begin.model_copy(
+                        update={"model": session.model, "effort": session.effort}
+                    ),
+                    worktree=session.worktree,
+                    guidance=told.text(),
+                    account=session.account,
+                    packages=located.opened.plan.roomed(),
+                    secret_files=located.opened.plan.secret_files,
+                    caches=located.opened.plan.caches,
+                    declaration=located.opening.declaration,
+                    serving=[
+                        each.named() for each in located.opened.plan.served_in(room)
+                    ],
+                    code=None if room.side == "dev" else located.opened.root,
+                    lent=located.opened.plan.lent,
+                    kept=self.kept_by_rooms(),
+                )
             )
-        )
+        except Exception:
+            await self.abandoned(session.session, control)
+            raise
         run = Run(
             container=container,
             sockets=sockets,
@@ -774,6 +887,7 @@ class Sessions(
             heard=asyncio.get_running_loop().time(),
         )
         self.running = {**self.running, session.session: run}
+        self.told_gone = [each for each in self.told_gone if each != session.session]
         stretch = Stretch(
             began=datetime.now(UTC),
             begun=begin.begun,
@@ -784,6 +898,18 @@ class Sessions(
         now = self.kept().get(session.session, session)
         self.keep(now.model_copy(update={"stretches": [*now.stretches, stretch]}))
         return run
+
+    async def abandoned(self, session: str, control: Path) -> None:
+        """End the holder listening on `control`, started for a session whose room then didn't start, and forget the room: so starting it again starts afresh, rather than beside a holder still waiting for its room.
+
+        A holder gone already has nothing left to end: the failure that
+        abandoned it is what's raised, and what's told.
+        """
+        try:
+            await self.ordered_at(control, Order(order="end"))
+        except RefusedError:
+            pass
+        await Carrying.left(Leaving(session=session))
 
     @lup.service
     async def known(self, nothing: Nothing, by: Machine) -> Known:
@@ -800,10 +926,17 @@ class Sessions(
         if run is None:
             message = "the session isn't running"
             raise RefusedError(message)
+        return await self.ordered_at(run.control, order)
+
+    async def ordered_at(self, control: Path, order: Order) -> Standing:
+        """Tell the holder listening on `control` `order`, and return where its session stands after.
+
+        Raise `RefusedError` where its holder doesn't answer.
+        """
         answered = await self.holder.ran(
             *self.running_holder,
             "order",
-            str(run.control),
+            str(control),
             given=order.model_dump_json(),
         )
         if answered.status != 0:
@@ -903,7 +1036,9 @@ class Sessions(
         What waits is told at a session's or a turn's start and at a call's
         end, never at a call's start: told there, it would reach the model
         only as the call returns, and a call waiting on the inbox would hold
-        on news its own start had taken.
+        on news its own start had taken. It's taken last, once the event's
+        hearers have answered, so a hook failing before its answer leaves it
+        untold.
 
         Raise `RefusedError` where the session isn't one lup started, or its
         runtime doesn't read the payload as one of the hook's.
@@ -929,11 +1064,6 @@ class Sessions(
             if heard.ours and heard.conversation is not None
             else None
         )
-        match heard.event:
-            case TurnStarted() | CallFinished() | SessionStarted():
-                waiting = await self.telling(session, heard.event.agent)
-            case _:
-                waiting = ""
         heeded = (
             Heeded()
             if heard.event is None
@@ -946,28 +1076,47 @@ class Sessions(
                 )
             )
         )
+        match heard.event:
+            case TurnStarted() | CallFinished() | SessionStarted():
+                waiting = await self.telling(session, heard.event.agent)
+            case _:
+                waiting = ""
         arriving = self.arriving(session, heard.event)
         told = "\n\n".join(each for each in [arriving, *heeded.told, waiting] if each)
         answer = Answer(stamp=stamp, told=told, refused=heeded.refused)
         return runtime.hooks.answered(given.hook, payload, answer)
 
     def arriving(self, session: Session, event: Happened | None) -> str:
-        """Return what a session taken over is told at its own conversation's first start here, once (`arrived`); nothing at any other event, or once it's told.
+        """Return what a session is told once, at the first hook of its own conversation telling it anything once it's due (its start, a turn's, a call's end): that it goes on in this lup, where it was taken over (`arrived`); what its agent is called, where the name it was started under was taken (`Renamed`). Nothing at any other event, or once told.
 
-        Told beside the start, it stays in the conversation, as a runtime
-        keeps what a session's start is told in its record and replays it on
-        a resume (Claude Code's and Codex's docs, read 2026-10-16; the second
+        A session taken over is due its word before it starts, so it's told
+        beside the start, and stays in the conversation, as a runtime keeps
+        what a session's start is told in its record and replays it on a
+        resume (Claude Code's and Codex's docs, read 2026-10-16; the second
         lup's `docs/field-notes.md`, *A conversation resumed in a later
-        launch*), whatever starts its first turn.
+        launch*), whatever starts its first turn. A session is named once its
+        room has started (`begun`), which its start's hook may come before:
+        what it's called is told at the first hook after.
         """
-        own = isinstance(event, SessionStarted) and event.agent == Agent.of(
-            session.session
-        )
-        now = self.kept().get(session.session, session) if own else session
-        if not own or not now.moved_in:
+        match event:
+            case (
+                SessionStarted(agent=agent)
+                | TurnStarted(agent=agent)
+                | CallFinished(agent=agent)
+            ) if agent == Agent.of(session.session):
+                pass
+            case _:
+                return ""
+        if not session.moved_in and session.renamed is None:
             return ""
-        self.keep(now.model_copy(update={"moved_in": False}))
-        return self.arrived
+        now = self.kept().get(session.session, session)
+        told = [
+            *([self.arrived] if now.moved_in else []),
+            *([] if now.renamed is None else [now.renamed.told(now.name)]),
+        ]
+        if told:
+            self.keep(now.model_copy(update={"moved_in": False, "renamed": None}))
+        return "\n\n".join(told)
 
     async def kept_words(self, session: Session, event: Happened | None) -> None:
         """Say in the inbox that a conversation's turn started, or ended, keeping its last words of it, which answer what the operator told them since their last: what shows the agent at work, or not."""
@@ -1013,7 +1162,14 @@ class Sessions(
                 pass
 
     async def telling(self, session: Session, agent: Agent) -> str:
-        """Return what waits for `agent`, told them once: each item whole, or, where they're more than a hook tells at once, each named, for `inbox` to read whole."""
+        """Return what waits for `agent`, told them once: each item whole, or, where they're more than a hook tells at once, each named, for `inbox` to read whole.
+
+        Nothing while a turn waking the session's own agent is ordered
+        (`waking`): that turn carries what waits, and its own start's hook
+        would tell it again.
+        """
+        if agent == Agent.of(session.session) and session.session in self.waking:
+            return ""
         told = await Inboxes.told(Ending(repository=session.repository, agent=agent))
         whole = "\n\n".join(each.said() for each in told.items)
         if len(whole) <= self.module.told_beside_a_hook:
@@ -1046,7 +1202,7 @@ class Sessions(
 
     @lup.on(Starting)
     async def swept(self, starting: Starting) -> None:
-        """Look at each session every `sweeping`, as long as the part runs: one whose holder is gone is taken for stopped, one idle with something told for it is woken, one idle past its idle time is ended, and one not running with something for it is started again.
+        """Look at each session every `sweeping`, as long as the part runs: one whose holder is gone is taken for stopped, one idle with something told for it is woken, one idle past its idle time is ended, one stopped is said to the inbox once (`told_stopped`), and one not running with something for it is started again.
 
         A look that fails ends nothing: the next looks again. Looks fail as
         the machine starts, since its own parts start before the store's
@@ -1069,20 +1225,23 @@ class Sessions(
                 self.failing = None
 
     async def sweep(self) -> None:
-        """Look at each session once, as the sweep does."""
+        """Look at each session once, as the sweep does.
+
+        Each session is looked at on its own: what fails for one, a holder
+        that doesn't answer or a room that doesn't start, is told the
+        operator once (`failed`), and the sweep goes on with the others, as
+        it does at its next look.
+        """
         kept = self.kept()
         for session, run in list(self.running.items()):
             each = kept.get(session)
             if each is None:
                 continue
             try:
-                standing = await self.ordered(session, Order(order="standing"))
-            except RefusedError:
-                await self.gone(each)
-                continue
-            idle = timedelta(seconds=asyncio.get_running_loop().time() - run.heard)
-            if not standing.busy and standing.up and idle > self.module.session_idle:
-                await self.ended(each)
+                await self.looked_at(each, run)
+            except Exception as error:
+                await self.failed(each, f"look at {each.name}", said(error))
+        await self.told_stopped(kept)
         repositories = list(dict.fromkeys(each.repository for each in kept.values()))
         for repository in repositories:
             untold = await Inboxes.untold(Untelling(repository=repository))
@@ -1090,49 +1249,167 @@ class Sessions(
                 each = kept.get(agent.session)
                 if each is None or agent != Agent.of(each.session):
                     continue
-                await self.woken(each)
+                doing = (
+                    f"wake {each.name}"
+                    if each.session in self.running
+                    else f"start {each.name} again"
+                )
+                try:
+                    await self.woken(each)
+                except Exception as error:
+                    await self.failed(each, doing, said(error))
+
+    async def told_stopped(self, kept: dict[str, Session]) -> None:
+        """Tell the inbox of each of `kept` not running and not told yet since it last ran, as one whose holder went away, or whose room the machine's start stopped: each of its agents with a turn under way, or holding on a wait, reads interrupted (`Inboxes.sessions_gone`).
+
+        A session starting meanwhile, not running yet, is told too, which
+        changes nothing, its agent having no turn under way; it isn't kept as
+        told where it runs once the inbox has heard, so it's told once it
+        stops.
+        """
+        stopped = [
+            each
+            for each in kept.values()
+            if each.session not in self.running and each.session not in self.told_gone
+        ]
+        for repository in dict.fromkeys(each.repository for each in stopped):
+            sessions = [
+                each.session for each in stopped if each.repository == repository
+            ]
+            await Inboxes.sessions_gone(Gone(repository=repository, sessions=sessions))
+            told = [each for each in sessions if each not in self.running]
+            self.told_gone = [*self.told_gone, *told]
+
+    async def looked_at(self, session: Session, run: Run) -> None:
+        """Look at a running session once: one whose holder doesn't answer is taken for stopped, one idle past its idle time is ended."""
+        try:
+            standing = await self.ordered(session.session, Order(order="standing"))
+        except RefusedError:
+            await self.gone(session)
+            return
+        idle = timedelta(seconds=asyncio.get_running_loop().time() - run.heard)
+        if not standing.busy and standing.up and idle > self.module.session_idle:
+            await self.ended(session)
 
     async def woken(self, session: Session) -> None:
-        """Start a turn of a session's own conversation on what waits for it: where it runs idle, at once; where it isn't running, once it's started again, its conversation resumed."""
+        """Start a turn of a session's own conversation on what waits for it: where it runs idle, at once; where it isn't running, once it's started again, its conversation resumed (`resumed`).
+
+        What waits is told once the turn carrying it is ordered, never
+        before: a start or a turn that fails leaves it untold, for the next
+        turn that starts to carry, once. Until then its own agent's hooks
+        tell none of it (`waking`), the turn's own start among them. Once it's
+        ordered, what told the operator lup couldn't reach the session is
+        settled (`recovered`): what it was about reaches it.
+
+        Raise `RefusedError` where it can't be started again, or its holder
+        doesn't answer the turn.
+        """
         run = self.running.get(session.session)
         if run is not None and run.busy:
             return
-        if run is None:
-            if session.known_as is None:
-                return
-            try:
-                self.limited(session.repository)
-                await self.opened(
-                    session,
-                    Begin(
-                        begun="resume",
-                        session=session.session,
-                        known_as=session.known_as,
-                    ),
-                )
-            except RefusedError:
-                return
-            started = self.kept().get(session.session, session)
-            self.keep(started.model_copy(update={"ended": False}))
-            await Inboxes.agent_started(
-                Ending(repository=session.repository, agent=Agent.of(session.session))
+        agent = Agent.of(session.session)
+        self.waking = [*self.waking, session.session]
+        try:
+            if run is None:
+                await self.resumed(session)
+            waiting = await Inboxes.waking(
+                Ending(repository=session.repository, agent=agent)
             )
-        told = await Inboxes.told(
+            if not waiting.items:
+                return
+            text = "\n\n".join(each.said() for each in waiting.items)
+            await self.ordered(
+                session.session,
+                Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),
+            )
+            woke = self.running.get(session.session)
+            if woke is not None:
+                stamped = woke.model_copy(
+                    update={"busy": True, "heard": asyncio.get_running_loop().time()}
+                )
+                self.running = {**self.running, session.session: stamped}
+            await Inboxes.woke(
+                Woke(
+                    repository=session.repository,
+                    agent=agent,
+                    items=[each.number for each in waiting.items],
+                )
+            )
+            await self.recovered(session, f"woke {session.name}")
+        finally:
+            self.waking = [each for each in self.waking if each != session.session]
+
+    async def resumed(self, session: Session) -> None:
+        """Start a session that isn't running again, its whole conversation resumed: what told the operator it couldn't be is settled (`recovered`).
+
+        Raise `RefusedError` where its runtime never said its id for it, so
+        there's no conversation to resume, past the limits on sessions
+        running, or where its holder or room doesn't start (`opened`).
+        """
+        if session.known_as is None:
+            message = (
+                f"{session.runtime} never said its id for {session.name}'s "
+                "conversation, so there's none to resume"
+            )
+            raise RefusedError(message, about=[session.name])
+        self.limited(session.repository)
+        await self.opened(
+            session,
+            Begin(begun="resume", session=session.session, known_as=session.known_as),
+        )
+        started = self.kept().get(session.session, session)
+        self.keep(started.model_copy(update={"ended": False}))
+        await self.recovered(started, f"started {session.name} again")
+        await Inboxes.agent_started(
             Ending(repository=session.repository, agent=Agent.of(session.session))
         )
-        if not told.items:
+
+    async def failed(self, session: Session, doing: str, why: str) -> None:
+        """Tell the operator lup couldn't `doing` for a session, and `why`, once: in an item in its agent's name, waiting on them, which a later cause settles, and so does lup getting past it (`recovered`), each telling nobody."""
+        now = self.kept().get(session.session, session)
+        told = f"lup couldn't {doing}: {why}"
+        if now.failed is not None and now.failed.why == told:
             return
-        text = "\n\n".join(each.said() for each in told.items)
-        await self.ordered(
-            session.session,
-            Order(order="turn", text=f'<channel source="lup">\n{text}\n</channel>'),
-        )
-        woke = self.running.get(session.session)
-        if woke is not None:
-            stamped = woke.model_copy(
-                update={"busy": True, "heard": asyncio.get_running_loop().time()}
+        posted = await Inboxes.post(
+            Posting.of(
+                SessionFailed,
+                by=Agent.of(session.session),
+                repository=session.repository,
+                text=told,
             )
-            self.running = {**self.running, session.session: stamped}
+        )
+        self.keep(
+            now.model_copy(update={"failed": Failed(why=told, item=posted.number)})
+        )
+        if now.failed is not None:
+            await Inboxes.settle(
+                Settling(
+                    repository=session.repository,
+                    item=now.failed.item,
+                    text=f"a later cause, @{posted.number}",
+                    told=False,
+                )
+            )
+
+    async def recovered(self, session: Session, text: str) -> None:
+        """Settle what told the operator lup couldn't do something for a session, where it did, once lup has got past it, saying `text`: it started the session again, or ordered a turn carrying what waits for it.
+
+        It's settled telling nobody (`Settling.told`): its agent never read
+        the item, which was the operator's, and what came of it, told them,
+        would wake them for nothing.
+        """
+        now = self.kept().get(session.session, session)
+        if now.failed is None:
+            return
+        self.keep(now.model_copy(update={"failed": None}))
+        await Inboxes.settle(
+            Settling(
+                repository=session.repository,
+                item=now.failed.item,
+                text=text,
+                told=False,
+            )
+        )
 
     async def gone(self, session: Session) -> None:
         """Take a session whose holder is gone for stopped: its room stopped, where it still runs, and calls from it refused from then on."""

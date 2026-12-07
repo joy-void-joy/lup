@@ -51,6 +51,7 @@ from lup.core.testing import (
     Unanswered,
     Watch,
 )
+from lup.inbox import Citing
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -334,9 +335,10 @@ class Approving(Model):
 
 
 class Approval(Model):
-    """A commit of the repository the operator approves to run."""
+    """A commit of the repository the operator approves to run, and where git keeps it."""
 
     repository: str = PROJECT
+    common: Path
     commit: str
 
 
@@ -357,10 +359,19 @@ class Titled(Model):
 
 
 class Standing(Model):
-    """What waits on the operator in the project's inbox, by number, and its concerns, frictions among them."""
+    """What waits on the operator in the project's inbox, by number, what's cleared, and its concerns, frictions among them."""
 
     waiting: list[int] = []
+    cleared: list[int] = []
     concerns: list[Titled] = []
+
+
+class Wanting(Model):
+    """An agent asking for a branch on trial to be accepted, and why."""
+
+    agent: Agent
+    branch: str
+    why: str = "my branch needs it"
 
 
 class Ending(Model):
@@ -419,6 +430,17 @@ async def standing(started: Started) -> Standing:
     assert isinstance(read, Accepted)
     assert isinstance(read.output, Model)
     return Standing.model_validate(read.output.model_dump())
+
+
+async def wanted(started: Started, branch: str, agent: Agent) -> int:
+    """Ask, for `agent`, for `branch` on trial to be accepted, as the project's code asks, and return the number of the item asking: the one waiting on the operator that didn't before."""
+    before = await waiting(started)
+    asked = await started.serve(
+        "wants", Wanting(agent=agent, branch=branch), Codebase(repository=PROJECT)
+    )
+    assert isinstance(asked, Accepted), asked
+    [item] = [each for each in await waiting(started) if each not in before]
+    return item
 
 
 async def waiting(started: Started) -> list[int]:
@@ -516,9 +538,7 @@ async def machine(
     registered = await started.run(
         "machine", "register", Registering(common=at.project / ".git"), Operator()
     )
-    first = await started.run(
-        "machine", "approve", Approval(commit=at.git("rev-parse", "dev")), Operator()
-    )
+    first = await approve(started, at, at.git("rev-parse", "dev"))
     opened = await started.run(
         "machine", "open", Registering(common=at.project / ".git"), Operator()
     )
@@ -526,6 +546,16 @@ async def machine(
     assert isinstance(first, Accepted)
     assert isinstance(opened, Accepted), opened
     return started
+
+
+async def approve(started: Started, at: Places, commit: str) -> Accepted | Refused:
+    """Approve `commit` of the project to run, as the operator does answering the question lup asks at their terminal when its running branch moved."""
+    return await started.run(
+        "machine",
+        "approve",
+        Approval(common=at.project / ".git", commit=commit),
+        Operator(),
+    )
 
 
 async def merge_gated(started: Started, at: Places, branch: str) -> bool:
@@ -581,6 +611,49 @@ async def done(started: Started, item: int) -> Called:
     return Called.model_validate(typed.call.model_dump())
 
 
+def held(at: Places, commit: str | None, paths: list[str]) -> list[str | None]:
+    """Return each file at `paths` in `commit`, as the project's store holds it, none for each it doesn't hold, or where there's no commit."""
+    return [None if commit is None else at.file_at(commit, each) for each in paths]
+
+
+def fold_cites(shown: Accepted | Refused, branch: str) -> list[str]:
+    """Return what `branch`'s fold in what's on trial cites of the inbox, as `@` cites it; none where it cites nothing, or isn't shown."""
+    assert isinstance(shown, Accepted), shown
+    assert isinstance(shown.output, Blocks)
+    return [
+        Citing.model_validate(span.refers.given).cite
+        for each in shown.output.blocks
+        if isinstance(each, Fold) and each.id == f"landing-{branch}"
+        for span in each.summary
+        if span.refers is not None
+    ]
+
+
+async def cited_on(started: Started, branch: str) -> int:
+    """Return the number of the item `branch`'s fold in what's on trial cites, once it cites one, waiting for the queue to get there, as long as an hour of the harness's clock."""
+    looks = 0
+    found = fold_cites(
+        await started.view("landing", "trial", TrialOf(), Operator()), branch
+    )
+    while not found and looks < 60:
+        await asyncio.sleep(60)
+        looks += 1
+        found = fold_cites(
+            await started.view("landing", "trial", TrialOf(), Operator()), branch
+        )
+    [cite] = found
+    return int(cite.removeprefix("@"))
+
+
+class Keeping(Model):
+    """The operator keeping what runs rather than a commit of the project the machine's item asks about, by the item."""
+
+    project: str = PROJECT
+    common: Path
+    tip: str
+    item: int
+
+
 def offered(shown: Blocks, branch: str) -> list[str]:
     """Return the commands what's on trial offers on `branch`'s landing, by name; none where it doesn't show it."""
     return [
@@ -588,6 +661,27 @@ def offered(shown: Blocks, branch: str) -> list[str]:
         for each in shown.blocks
         if isinstance(each, Fold) and each.id == f"landing-{branch}"
         for offer in each.offers
+    ]
+
+
+def live_line(shown: Accepted | Refused) -> Line:
+    """Return the line of what's on trial saying what the project runs, which it must have."""
+    assert isinstance(shown, Accepted), shown
+    assert isinstance(shown.output, Blocks)
+    [found] = [
+        each
+        for each in shown.output.blocks
+        if isinstance(each, Line) and each.id == "live"
+    ]
+    return found
+
+
+def cited(line: Line) -> list[str]:
+    """Return what `line` cites of the inbox, as `@` cites it, each by the view its span refers to; none where it cites nothing."""
+    return [
+        Citing.model_validate(each.refers.given).cite
+        for each in line.spans
+        if each.refers is not None
     ]
 
 
@@ -639,6 +733,9 @@ class LandingPromises(Part):
             at.committed("feature", "feature.txt", "feature\n")
             at.committed("dev", "other.txt", "other\n")
             at.git("push", "--quiet", "origin", "dev")
+            assert isinstance(
+                await approve(started, at, at.git("rev-parse", "dev")), Accepted
+            )
             at.git("checkout", "--quiet", "feature")
             await gated(started, at)
             gated_in_room = await landed(started, "feature", agent)
@@ -954,6 +1051,9 @@ class LandingPromises(Part):
             await started.run("landing", "yes", reviewing(at, "feature"), Operator())
             at.committed("dev", "other.txt", "other\n")
             at.git("push", "--quiet", "origin", "dev")
+            assert isinstance(
+                await approve(started, at, at.git("rev-parse", "dev")), Accepted
+            )
             at.git("checkout", "--quiet", "feature")
             at.git("merge", "--quiet", "--no-edit", "dev")
             await gated(started, at)
@@ -988,6 +1088,9 @@ class LandingPromises(Part):
             await started.run("landing", "yes", reviewing(at, "feature"), Operator())
             at.committed("dev", "README.md", "dev\n")
             at.git("push", "--quiet", "origin", "dev")
+            assert isinstance(
+                await approve(started, at, at.git("rev-parse", "dev")), Accepted
+            )
             at.git("checkout", "--quiet", "feature")
             lup.programs.run(
                 "git", *at.who, "merge", "--quiet", "dev", cwd=at.project, checked=False
@@ -1147,10 +1250,10 @@ class LandingPromises(Part):
         assert after == "feature"
 
     @lup.scenario
-    async def a_landing_is_put_on_trial_then_accepted_from_the_command_line(
+    async def a_landings_item_is_cleared_by_its_yes_and_offers_accept_no_more(
         self, by: Testing
     ) -> None:
-        """`lup done` on a landing's item puts it on trial, and on it again accepts it, which puts it on the integration branch: the item offers what can be done with it next, and `lup show` on it says how it stands."""
+        """`lup done` on a landing's item, as Space d on it, puts the branch on trial and clears the item, which waits no more; on it again, it offers nothing of the landing's, so it accepts nothing, the landing living in what's on trial from then on, which offers its accept."""
         with places() as at:
             started = await machine(by, at)
             at.branched("feature")
@@ -1160,21 +1263,85 @@ class LandingPromises(Part):
             first = await done(started, item)
             runs = await approved(started)
             running = None if runs is None else at.file_at(runs, "feature.txt")
-            on_trial = at.remote_file("dev", "feature.txt")
+            after = await standing(started)
             second = await done(started, item)
+            on_dev = at.remote_file("dev", "feature.txt")
+            trial = await started.view("landing", "trial", TrialOf(), Operator())
+        assert first == Called(module="landing", command="yes")
+        assert running == "feature"
+        assert item in after.cleared
+        assert item not in after.waiting
+        assert second == Called(module="inbox", command="clear")
+        assert on_dev is None
+        assert isinstance(trial, Accepted)
+        assert isinstance(trial.output, Blocks)
+        assert "accept" in offered(trial.output, "feature")
+
+    @lup.scenario
+    async def an_agents_ask_to_merge_is_an_item_whose_done_accepts_the_branch(
+        self, by: Testing
+    ) -> None:
+        """An agent asking for a branch on trial to be accepted posts an item waiting on the operator; `lup done` on it, as Space d, accepts the branch, which reaches the integration branch, and clears the item, the agent who asked told."""
+        asking = Agent.of("asking")
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "feature", Agent.of("landing")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            await told(started, asking)
+            item = await wanted(started, "feature", asking)
+            ran = await done(started, item)
+            after = await standing(started)
+            heard = await told(started, asking)
             looks = 0
             while at.remote_file("dev", "feature.txt") is None and looks < 60:
                 await asyncio.sleep(60)
                 looks += 1
-            after = at.remote_file("dev", "feature.txt")
-            shown = await started.typed(["show", f"@{item}", "-r", PROJECT], Operator())
-        assert first == Called(module="landing", command="yes")
-        assert running == "feature"
-        assert on_trial is None
-        assert second == Called(module="landing", command="accept")
-        assert after == "feature"
-        assert shown.status == 0, shown.error
-        assert "accepted" in shown.output
+            on_dev = at.remote_file("dev", "feature.txt")
+        assert ran == Called(module="landing", command="accept")
+        assert item in after.cleared
+        assert item not in after.waiting
+        assert heard
+        assert on_dev == "feature"
+
+    @lup.scenario
+    async def an_ask_to_merge_clears_as_its_branch_is_accepted_or_taken_off_trial(
+        self, by: Testing
+    ) -> None:
+        """An agent's ask to accept a branch clears once the operator accepts the branch from what's on trial, or takes it off trial, the agent who asked told each time."""
+        asking = Agent.of("asking")
+        with places() as at:
+            started = await machine(by, at)
+            for branch in ["kept", "dropped"]:
+                at.branched(branch)
+                at.committed(branch, f"{branch}.txt", f"{branch}\n")
+                await gated(started, at)
+                assert isinstance(
+                    await landed(started, branch, Agent.of("landing")), Accepted
+                )
+                await started.run("landing", "yes", reviewing(at, branch), Operator())
+            await told(started, asking)
+            kept = await wanted(started, "kept", asking)
+            dropped = await wanted(started, "dropped", asking)
+            accepted = await started.run(
+                "landing", "accept", Accepting(branch="kept"), Operator()
+            )
+            taken = await started.run(
+                "landing", "drop", Naming(branch="dropped"), Operator()
+            )
+            after = await standing(started)
+            heard = await told(started, asking)
+        assert isinstance(accepted, Accepted), accepted
+        assert isinstance(taken, Accepted), taken
+        assert kept in after.cleared
+        assert dropped in after.cleared
+        assert kept not in after.waiting
+        assert dropped not in after.waiting
+        assert len(heard) >= 2
 
     @lup.scenario
     async def a_landing_is_accepted_from_whats_on_trial_under_lups_own_document(
@@ -1370,3 +1537,224 @@ class LandingPromises(Part):
         assert before is None
         assert on_trial is None
         assert after == "feature"
+
+    @lup.scenario
+    async def a_push_of_the_operators_own_they_approved_waits_no_more_and_an_accept_merges_onto_it(
+        self, by: Testing
+    ) -> None:
+        """Where the integration branch moved by a push of the operator's own, outside the queue, what's on trial names as waiting on their approval the commit the machine's item asks about, citing the item, and once they approve it there, nothing waits, nor is anything lup ran before named; an accept then merges onto that tip on the remote, and what runs is that merge, holding the push."""
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("first")
+            at.committed("first", "first.txt", "first\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "first", Agent.of("first")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "first"), Operator())
+            await started.run(
+                "landing", "accept", Accepting(branch="first"), Operator()
+            )
+            ran = await approved(started)
+            assert ran is not None
+            at.git("fetch", "--quiet", "origin")
+            at.git("checkout", "--quiet", "dev")
+            at.git("merge", "--quiet", "--ff-only", "origin/dev")
+            at.branched("second")
+            pushed = at.committed("dev", "outside.txt", "outside\n")
+            at.git("push", "--quiet", "origin", "dev")
+            asked = await started.run(
+                "machine",
+                "ask",
+                Questioned(common=at.project / ".git", tip=pushed),
+                Operator(),
+            )
+            assert isinstance(asked, Accepted), asked
+            assert isinstance(asked.output, Model)
+            item = Asked.model_validate(asked.output.model_dump()).item
+            asking = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+            answered = await done(started, item)
+            runs_after = await approved(started)
+            after = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+            at.committed("second", "second.txt", "second\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "second", Agent.of("second")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "second"), Operator())
+            accepted = await started.run(
+                "landing", "accept", Accepting(branch="second"), Operator()
+            )
+            at.git("fetch", "--quiet", "origin")
+            tip = at.git("rev-parse", "origin/dev")
+            runs = await approved(started)
+            running = None if runs is None else at.file_at(runs, "outside.txt")
+            on_dev = [
+                at.remote_file("dev", each) for each in ["outside.txt", "second.txt"]
+            ]
+            settled = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+        assert answered == Called(module="machine", command="yes")
+        assert runs_after == pushed
+        assert runs_after != ran
+        assert cited(after) == []
+        assert cited(asking) == [f"@{item}"]
+        assert isinstance(accepted, Accepted), accepted
+        assert on_dev == ["outside", "second"]
+        assert runs == tip
+        assert running == "outside"
+        assert cited(settled) == []
+
+    @lup.scenario
+    async def what_runs_is_built_on_the_local_integration_branch_the_operator_approved(
+        self, by: Testing
+    ) -> None:
+        """What runs is built on the local integration branch's tip the operator approved, pushed or not: a branch put on trial runs with a commit of theirs they approved before pushing it, and keeps running with it as they take the branch out and put it back; a commit on the local integration branch they haven't approved, as a room could write, isn't run, and what's on trial cites the item asking them of it."""
+        with places() as at:
+            started = await machine(by, at)
+            own = at.committed("dev", "own.txt", "own\n")
+            assert isinstance(await approve(started, at, own), Accepted)
+            at.branched("feature", "origin/dev")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "feature", Agent.of("landing")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            both = held(at, await approved(started), ["own.txt", "feature.txt"])
+            for _ in range(2):
+                await started.run(
+                    "landing", "toggle", Naming(branch="feature"), Operator()
+                )
+            again = held(at, await approved(started), ["own.txt", "feature.txt"])
+            at.committed("dev", "unreviewed.txt", "unreviewed\n")
+            for _ in range(2):
+                await started.run(
+                    "landing", "toggle", Naming(branch="feature"), Operator()
+                )
+            runs = held(at, await approved(started), ["own.txt", "unreviewed.txt"])
+            asking = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+            waits = await waiting(started)
+        assert both == ["own", "feature"]
+        assert again == ["own", "feature"]
+        assert runs == ["own", None]
+        [cite] = cited(asking)
+        assert int(cite.removeprefix("@")) in waits
+
+    @lup.scenario
+    async def approving_a_new_tip_of_the_integration_branch_keeps_whats_on_trial_running(
+        self, by: Testing
+    ) -> None:
+        """Approving a new tip of the integration branch through the machine's question, its item's done as the terminal's yes, runs that tip with every branch on trial merged in, approved the same way, and what's on trial waits on nothing more."""
+        with places() as at:
+            started = await machine(by, at)
+            at.branched("feature")
+            at.committed("feature", "feature.txt", "feature\n")
+            await gated(started, at)
+            assert isinstance(
+                await landed(started, "feature", Agent.of("landing")), Accepted
+            )
+            await started.run("landing", "yes", reviewing(at, "feature"), Operator())
+            tip = at.committed("dev", "own.txt", "own\n")
+            asked = await started.run(
+                "machine",
+                "ask",
+                Questioned(common=at.project / ".git", tip=tip),
+                Operator(),
+            )
+            assert isinstance(asked, Accepted), asked
+            assert isinstance(asked.output, Model)
+            item = Asked.model_validate(asked.output.model_dump()).item
+            answered = await done(started, item)
+            runs = await approved(started)
+            running = held(at, runs, ["own.txt", "feature.txt"])
+            after = live_line(
+                await started.view("landing", "trial", TrialOf(), Operator())
+            )
+        assert answered == Called(module="machine", command="yes")
+        assert runs != tip
+        assert running == ["own", "feature"]
+        assert cited(after) == []
+
+    @lup.scenario
+    async def an_accept_onto_a_push_the_operator_hasnt_approved_waits_on_its_review(
+        self, by: Testing
+    ) -> None:
+        """Accepting a branch while the integration branch holds a push from outside the queue the operator hasn't approved merges nothing onto it, and runs none of it: the accept waits on their review of it, the machine's item, which the branch's line in what's on trial cites and the agent who asked for it is told of; once they approve it there, the queue goes on by itself, and the branch reaches the integration branch on top of the push, what runs holding both. Kept rather than approved, the accept is refused, nothing merged, the branch stays on trial, and the commit kept isn't asked of again as what's on trial changes."""
+        asking = Agent.of("asking")
+        with places() as at:
+            started = await machine(by, at)
+            for branch in ["first", "second"]:
+                at.branched(branch)
+                at.committed(branch, f"{branch}.txt", f"{branch}\n")
+                await gated(started, at)
+                assert isinstance(
+                    await landed(started, branch, Agent.of(branch)), Accepted
+                )
+                await started.run("landing", "yes", reviewing(at, branch), Operator())
+            at.committed("dev", "outside.txt", "outside\n")
+            at.git("push", "--quiet", "origin", "dev")
+            await told(started, asking)
+            await wanted(started, "first", asking)
+            accepting = asyncio.create_task(
+                started.run("landing", "accept", Accepting(branch="first"), Operator())
+            )
+            item = await cited_on(started, "first")
+            unmerged = [
+                at.remote_file("dev", "first.txt"),
+                *held(at, await approved(started), ["outside.txt"]),
+            ]
+            heard = await told(started, asking)
+            answered = await done(started, item)
+            accepted = await accepting
+            landed_on = [
+                at.remote_file("dev", each) for each in ["outside.txt", "first.txt"]
+            ]
+            running = held(at, await approved(started), ["outside.txt", "first.txt"])
+            at.committed("dev", "again.txt", "again\n")
+            at.git("fetch", "--quiet", "origin")
+            at.git("merge", "--quiet", "--no-edit", "origin/dev")
+            again = at.git("rev-parse", "dev")
+            at.git("push", "--quiet", "origin", "dev")
+            declining = asyncio.create_task(
+                started.run("landing", "accept", Accepting(branch="second"), Operator())
+            )
+            kept_item = await cited_on(started, "second")
+            kept = await started.run(
+                "machine",
+                "keep_running",
+                Keeping(common=at.project / ".git", tip=again, item=kept_item),
+                Operator(),
+            )
+            refused = await declining
+            second = at.remote_file("dev", "second.txt")
+            unasked = await waiting(started)
+            for _ in range(2):
+                await started.run(
+                    "landing", "toggle", Naming(branch="second"), Operator()
+                )
+            asked_again = [
+                each for each in await waiting(started) if each not in unasked
+            ]
+            shown = await started.view("landing", "trial", TrialOf(), Operator())
+        assert unmerged == [None, None]
+        assert any(f"@{item}" in each for each in heard)
+        assert answered == Called(module="machine", command="yes")
+        assert isinstance(accepted, Accepted), accepted
+        assert landed_on == ["outside", "first"]
+        assert running == ["outside", "first"]
+        assert isinstance(kept, Accepted), kept
+        assert isinstance(refused, Refused)
+        assert "second" in refused.rejection.about
+        assert second is None
+        assert asked_again == []
+        assert isinstance(shown, Accepted)
+        assert isinstance(shown.output, Blocks)
+        assert "accept" in offered(shown.output, "second")

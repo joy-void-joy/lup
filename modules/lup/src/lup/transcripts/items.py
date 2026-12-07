@@ -253,7 +253,9 @@ def named_threads(connection: Connection, named: str) -> list[Thread]:
     numbers = connection.execute(
         select(NODES.c.number).where(
             NODES.c.kind == "ledger:thread",
-            NODES.c.number == int(name) if name.isdigit() else NODES.c.name == name,
+            NODES.c.number == int(name)
+            if name.isascii() and name.isdigit()
+            else NODES.c.name == name,
         )
     ).scalars()
     return [

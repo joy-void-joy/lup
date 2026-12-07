@@ -145,9 +145,9 @@ class Keeping(MutableModel, arbitrary_types_allowed=True):
     """Where the draft is kept across restarts of the server; none where it's
     kept in memory alone."""
     pages: list[Session] = []
-    review: Blocks = Blocks()
-    """What the next send would do with the draft, as the review in the
-    page's window shows it."""
+    reviewing: asyncio.Task[None] | None = None
+    """What lays the review of the draft out, what the next send would do with
+    it, and tells it to every page open, until it has (`Dashboard.review`)."""
     sending: asyncio.Lock = Field(default_factory=asyncio.Lock)
     """Held while the draft is sent, so two pages sending at once send each
     part once."""
@@ -348,17 +348,37 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         ]
 
     async def changed(self, draft: Draft, by: Session | None = None) -> None:
-        """Keep `draft` in place of the draft, tell every page open but `by`, the page that wrote the change, which holds it already, and lay the review out again for every page.
+        """Keep `draft` in place of the draft, tell every page open but `by`, the page that wrote the change, which holds it already, and lay the review out again for every page (`review`).
 
         Told its own change back, a page would lay a copy older than what's
         been typed since over a comment being written.
         """
         self.kept.keep(draft)
-        self.kept.review = reviewed(draft, await self.going(draft))
         for page in self.kept.pages:
             if page is not by:
                 await page.tell(Drafted(draft=draft))
-            await page.tell(Reviewed(review=self.kept.review))
+        self.review()
+
+    def review(self) -> None:
+        """Lay the review of the draft out anew, beside what the pages ask, and tell it to every page open once it's laid out; one still being laid out of the draft before is dropped unfinished.
+
+        It reads the view of each part of the draft, which can take a while:
+        laid out beside the pages' frames rather than before the next is read,
+        it holds up no view a page watches, and no send.
+        """
+        kept = self.kept
+        if kept.reviewing is not None:
+            kept.reviewing.cancel()
+        laying = self.lay_out(kept.draft)
+        kept.reviewing = asyncio.get_running_loop().create_task(laying)
+
+    async def lay_out(self, draft: Draft, pages: list[Session] | None = None) -> None:
+        """Lay the review of `draft` out, and tell it to each of `pages`, every page open once it's laid out where none are given; to none where the draft changed meanwhile, since the review of the draft as it stands follows (`review`)."""
+        review = reviewed(draft, await self.going(draft))
+        if self.kept.draft != draft:
+            return
+        for page in self.kept.pages if pages is None else pages:
+            page.deliver(Reviewed(review=review))
 
     async def replying(self, draft: Draft, comment: Comment) -> Draft:
         """Return `draft`, `comment` just written in it for the first time, with what its block offers to be marked by a reply marked (`Offer.replied`), as a reply clears the item it answers; unchanged where the block offers none, can't be read, or holds a mark already. The mark goes with the comment (`Marked.comment`)."""
@@ -373,10 +393,10 @@ class Dashboard(Model, arbitrary_types_allowed=True):
 
         if any(same(each) for each in draft.marks):
             return draft
-        placed = await self.placed(quote)
-        if isinstance(placed, str):
+        block = await self.block(quote)
+        if isinstance(block, str):
             return draft
-        offer = next((each for each in placed.block.offers if each.replied), None)
+        offer = next((each for each in block.offers if each.replied), None)
         if offer is None:
             return draft
         mark = Marked(
@@ -385,8 +405,8 @@ class Dashboard(Model, arbitrary_types_allowed=True):
         return draft.marked(mark)
 
     async def going(self, draft: Draft) -> list[Going]:
-        """Say where each comment of `draft` goes at a send, and what each mark does, or why it can't, each block read once: those held back too, which the review lists unticked where they'd go; a comment going as a mark's words goes with the mark."""
-        read: dict[str, Placed | str] = {}
+        """Say where each comment of `draft` goes at a send, and what each mark does, or why it can't, each view read once for every part on it: those held back too, which the review lists unticked where they'd go; a comment going as a mark's words goes with the mark."""
+        read: dict[str, Answered | Unanswered] = {}
         riding = await self.riding(draft)
         with_mark = {each.comment.id: mark for mark, each in riding.items()}
         marks = {each.id: each for each in draft.marks}
@@ -475,29 +495,22 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             if (field := fields[mark.id]) is not None
         }
 
-    async def on(self, quote: Quote, read: dict[str, Placed | str]) -> Placed | str:
-        """Return the block `quote` is on and whom a comment on it reaches, or why it can't be read, read once for every part on it (`read`)."""
-        key = quote.model_dump_json(
-            include={"viewing": True, "repository": True, "block": True, "within": True}
-        )
-        if key not in read:
-            read[key] = await self.placed(quote)
-        return read[key]
-
-    async def does(self, mark: Marked, read: dict[str, Placed | str]) -> Going:
-        """Say what `mark` does at the next send, or why it can't: what it's on can't be read, or changed since it was marked."""
-        placed = await self.on(mark.on, read)
+    async def does(self, mark: Marked, read: dict[str, Answered | Unanswered]) -> Going:
+        """Say what `mark` does at the next send, or why it can't: what it's on can't be read, or changed since it was marked; its view read once for every part on it (`read`)."""
+        block = await self.block(mark.on, read)
         says = mark.offer.says
-        if isinstance(placed, str):
-            return Going(part=mark.id, to=says, stays=placed)
-        if mark.on.version is not None and placed.block.version != mark.on.version:
+        if isinstance(block, str):
+            return Going(part=mark.id, to=says, stays=block)
+        if mark.on.version is not None and block.version != mark.on.version:
             stays = "what it's on changed since it was marked"
             return Going(part=mark.id, to=says, stays=stays)
         return Going(part=mark.id, to=says)
 
-    async def goes(self, comment: Comment, read: dict[str, Placed | str]) -> Going:
-        """Say where `comment` goes at the next send, or why it can't, what it's on read once for every part on it (`read`)."""
-        placed = await self.on(comment.on, read)
+    async def goes(
+        self, comment: Comment, read: dict[str, Answered | Unanswered]
+    ) -> Going:
+        """Say where `comment` goes at the next send, or why it can't, each view it's read through read once for every part on it (`read`)."""
+        placed = await self.placed(comment.on, read)
         if isinstance(placed, str):
             return Going(part=comment.id, to="to what can't be read", stays=placed)
         taken = self.taking(comment, placed)
@@ -686,11 +699,13 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 await self.changed(self.kept.draft.settled(draft, done))
                 self.woken()
 
-            async def commenting(comment: Comment) -> None:
+            async def commenting(
+                comment: Comment, placed: Placed | str | None = None
+            ) -> None:
                 said = comment.words.strip()
                 await settled(
                     [comment.id],
-                    await self.commented(comment) if said else Outcome(),
+                    await self.commented(comment, placed) if said else Outcome(),
                 )
 
             async def marking(mark: Marked) -> None:
@@ -700,9 +715,10 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 with_it = [] if ridden_by is None else [ridden_by.comment.id]
                 await settled([mark.id, *with_it], Outcome(reason=reason))
 
-            # A reply's mark runs before its reply, in one task: a reply may take
-            # what it's on out of the view it was read in, as answering a question
-            # does from what waits, which the mark then couldn't find.
+            # A reply's mark runs before its reply, in one task, the reply's block
+            # found first: each may take what it's on out of the view it was read
+            # in, as answering or clearing a question does from what waits, which
+            # the other then couldn't find.
             going = [
                 each
                 for each in draft.comments
@@ -714,9 +730,12 @@ class Dashboard(Model, arbitrary_types_allowed=True):
 
             async def replying(comment: Comment) -> None:
                 mark = before.get(comment.id)
-                if mark is not None:
-                    await marking(mark)
-                await commenting(comment)
+                if mark is None:
+                    await commenting(comment)
+                    return
+                placed = await self.placed(comment.on)
+                await marking(mark)
+                await commenting(comment, placed)
 
             async with asyncio.TaskGroup() as sending:
                 for comment in going:
@@ -738,10 +757,26 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 held=[each.id for each in [*draft.comments, *draft.marks] if each.held],
             )
 
+    async def once(
+        self,
+        viewing: Viewing,
+        served: Served | None,
+        read: dict[str, Answered | Unanswered],
+    ) -> Answered | Unanswered:
+        """Answer `viewing` of the project `served`, the home repository's where none is given, as `answer` does, once however many parts are on it: what it answered kept in `read`, by the view and its project (`read_as`)."""
+        key = read_as(served or self.home(), viewing)
+        if key not in read:
+            read[key] = await self.answer(0, viewing, served)
+        return read[key]
+
     async def around(
-        self, viewing: Viewing, block: str, served: Served | None = None
+        self,
+        viewing: Viewing,
+        block: str,
+        served: Served | None = None,
+        read: dict[str, Answered | Unanswered] | None = None,
     ) -> list[Block] | str:
-        """Return the block of id `block` as `viewing`, of the project `served` or the home repository's, answers it, then each fold holding it in that answer, innermost first; why not, where it can't be read."""
+        """Return the block of id `block` as `viewing`, of the project `served` or the home repository's, answers it, then each fold holding it in that answer, innermost first; why not, where it can't be read. The view is read anew, but where `read` keeps what it answered already (`once`)."""
 
         def path(blocks: list[Block]) -> list[Block] | None:
             """Return the block of id `block` among `blocks`, then each fold holding it there; none where they hold none."""
@@ -754,35 +789,45 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                         return [*found, each]
             return None
 
-        answered = await self.answer(0, viewing, served)
+        answered = await self.once(viewing, served, {} if read is None else read)
         if isinstance(answered, Unanswered):
             return f"its view can't be read: {answered.reason}"
         found = path(answered.blocks.blocks)
         return "what it's on is gone from its view" if found is None else found
 
-    async def quoted(self, quote: Quote) -> list[Block] | str:
-        """Return the block `quote` is on as its view answers at the send, of its project, then each fold holding it there; why not, where it can't be read or its project isn't served."""
+    async def quoted(
+        self, quote: Quote, read: dict[str, Answered | Unanswered] | None = None
+    ) -> list[Block] | str:
+        """Return the block `quote` is on as its view answers at the send, of its project, then each fold holding it there; why not, where it can't be read or its project isn't served. Its view is read anew, but where `read` keeps what it answered already."""
         served = await self.project(quote.repository)
         if served is None:
             return f"its project, {quote.repository}, isn't one the dashboard serves"
-        return await self.around(quote.viewing, quote.block, served)
+        return await self.around(quote.viewing, quote.block, served, read)
 
-    async def block(self, quote: Quote) -> Block | str:
-        """Return the block `quote` is on, as its view answers at the send; why not, where it can't be read."""
-        around = await self.quoted(quote)
+    async def block(
+        self, quote: Quote, read: dict[str, Answered | Unanswered] | None = None
+    ) -> Block | str:
+        """Return the block `quote` is on, as its view answers at the send; why not, where it can't be read. Its view is read anew, but where `read` keeps what it answered already."""
+        around = await self.quoted(quote, read)
         return around if isinstance(around, str) else around[0]
 
-    async def placed(self, quote: Quote) -> Placed | str:
-        """Return the block `quote` is on as its view answers at the send, and whom a comment on it reaches; why not, where it can't be read."""
-        around = await self.quoted(quote)
+    async def placed(
+        self, quote: Quote, read: dict[str, Answered | Unanswered] | None = None
+    ) -> Placed | str:
+        """Return the block `quote` is on as its view answers at the send, and whom a comment on it reaches; why not, where it can't be read. Each view it's read through is read anew, but where `read` keeps what it answered already."""
+        around = await self.quoted(quote, read)
         if isinstance(around, str):
             return around
-        return Placed(block=around[0], reaches=await self.reached(quote, around))
+        reaches = await self.reached(quote, around, read)
+        return Placed(block=around[0], reaches=reaches)
 
     async def reached(
-        self, quote: Quote, around: list[Block]
+        self,
+        quote: Quote,
+        around: list[Block],
+        read: dict[str, Answered | Unanswered] | None = None,
     ) -> dict[str, JsonValue] | None:
-        """Return whom a comment on the first of `around`, the block `quote` is on and the folds holding it in its view, reaches: the first of them naming a party, else the first fold the view was read under (`Quote.within`) that does, or a block holding it; none where none does."""
+        """Return whom a comment on the first of `around`, the block `quote` is on and the folds holding it in its view, reaches: the first of them naming a party, else the first fold the view was read under (`Quote.within`) that does, or a block holding it; none where none does. Each view it was read under is read anew, but where `read` keeps what it answered already."""
         for each in around:
             if each.reaches is not None:
                 return each.reaches.model_dump(mode="json")
@@ -791,7 +836,7 @@ class Dashboard(Model, arbitrary_types_allowed=True):
             outer = (
                 "its project isn't served"
                 if served is None
-                else await self.around(under.viewing, under.block, served)
+                else await self.around(under.viewing, under.block, served, read)
             )
             found = (
                 None
@@ -802,9 +847,12 @@ class Dashboard(Model, arbitrary_types_allowed=True):
                 return found.model_dump(mode="json")
         return None
 
-    async def commented(self, comment: Comment) -> Outcome:
-        """Send `comment` to what its block offers for comments, and say what came of it: why it stays, where it can't go, or was written on what changed since and hasn't been sent anyway once already."""
-        placed = await self.placed(comment.on)
+    async def commented(
+        self, comment: Comment, placed: Placed | str | None = None
+    ) -> Outcome:
+        """Send `comment` to what its block offers for comments, and say what came of it: why it stays, where it can't go, or was written on what changed since and hasn't been sent anyway once already; its block as `placed` found it, where it was found before a mark replying with it ran, else found as it is sent."""
+        if placed is None:
+            placed = await self.placed(comment.on)
         if isinstance(placed, str):
             return Outcome(reason=placed)
         quote = comment.on
@@ -922,14 +970,18 @@ class Session(MutableModel, arbitrary_types_allowed=True):
     sending: asyncio.Lock = Field(default_factory=asyncio.Lock)
     watching: list[int] = []
     """The number of each view the page watches, under which it's told it."""
-    answers: asyncio.Queue[Answered | Unanswered] = Field(
-        default_factory=asyncio.Queue[Answered | Unanswered]
+    answers: asyncio.Queue[Answered | Unanswered | Reviewed] = Field(
+        default_factory=asyncio.Queue[Answered | Unanswered | Reviewed]
     )
-    """What the views it watches answered, to tell the page in the order they
-    answered, so an older answer never lands over a newer one."""
+    """What the views it watches answered, and each review of the draft laid
+    out, to tell the page in the order they came, so an older answer never
+    lands over a newer one."""
     telling: asyncio.Task[None] | None = None
     """What tells the page each of `answers`, while it's open: a send that
     fails ends the page."""
+    reviewing: asyncio.Task[None] | None = None
+    """What lays the review of the draft out for the page as it opens, until
+    it's told it."""
     served: Served | None = None
     """The project the page reads through this socket, as its first frame
     names it; none until it has."""
@@ -948,21 +1000,23 @@ class Session(MutableModel, arbitrary_types_allowed=True):
                     self.watching = []
                     self.telling.cancel()
                     self.telling = None
+                    if self.reviewing is not None:
+                        self.reviewing.cancel()
         finally:
             kept.pages = [page for page in kept.pages if page is not self]
 
-    def deliver(self, told: Answered | Unanswered) -> None:
-        """Tell the page what a view it watches answered, after what it was told before; nothing once it's gone."""
+    def deliver(self, told: Answered | Unanswered | Reviewed) -> None:
+        """Tell the page what a view it watches answered, or the review of the draft, after what it was told before; nothing once it's gone."""
         if self.telling is not None:
             self.answers.put_nowait(told)
 
     async def relayed(self) -> None:
-        """Tell the page each answer of a view it watches, in the order they came, until it's gone."""
+        """Tell the page each answer of a view it watches, and each review of the draft, in the order they came, until it's gone."""
         while True:
             await self.tell(await self.answers.get())
 
     async def read(self, answering: asyncio.TaskGroup) -> None:
-        """Read the page's frames until it goes, each watched view answered as a task of `answering`."""
+        """Read the page's frames until it goes, each watched view answered as a task of `answering`, and the draft's review, once the page opens, laid out as one: no view waits on it."""
         reading = TypeAdapter[Sent](Sent)
         opened = False
         while (text := await self.socket.received()) is not None:
@@ -1003,12 +1057,11 @@ class Session(MutableModel, arbitrary_types_allowed=True):
                         )
                     )
                     dashboard.kept.pages = [*dashboard.kept.pages, self]
-                    kept = dashboard.kept
-                    kept.review = reviewed(
-                        kept.draft, await dashboard.going(kept.draft)
+                    draft = dashboard.kept.draft
+                    await self.tell(Drafted(draft=draft))
+                    self.reviewing = answering.create_task(
+                        dashboard.lay_out(draft, [self])
                     )
-                    await self.tell(Drafted(draft=kept.draft))
-                    await self.tell(Reviewed(review=kept.review))
                 case Watch(watch=watch, viewing=viewing):
                     self.unwatched(watch)
                     self.watching = [*self.watching, watch]

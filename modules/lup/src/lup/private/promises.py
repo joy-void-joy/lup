@@ -3,7 +3,9 @@
 Checked through the harness, lup's parts started in one process: `Withholding`
 builds its list there, no project the machine runs among it, so the operator's
 home, user name and machine name are withheld, and the values a promise's
-machine layer gives.
+machine layer gives. A promise about the room lup gates its own merge in starts
+lup alone, as `lup` runs there, reaching nothing of the machine's, so
+`Withholding` isn't there at all.
 """
 
 import tempfile
@@ -11,7 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 import lup
-from lup import Agent, Codebase, Model, Part
+from lup import Agent, Codebase, Machine, Model, Operator, Part
 from lup.core.testing import (
     Accepted,
     Answering,
@@ -21,6 +23,7 @@ from lup.core.testing import (
     Scripted,
     Testing,
 )
+from lup.gate import GateLayout
 
 DEFAULT = """
 from lup import Modules, Project
@@ -74,6 +77,34 @@ class Founds(Model):
 def places(answered: Accepted) -> list[Found]:
     """Return each place a check found something."""
     return Founds.model_validate_json(answered.answer()).places
+
+
+class Unchecked(Model):
+    """A worktree the gate's check is asked of, by a directory in it."""
+
+    directory: Path
+
+
+class Left(Model):
+    """What the gate's check answers of the merge it leaves to lup's push, as the caller reads it; none where it checked the worktree."""
+
+    merge: str | None = None
+
+
+def left(answered: Accepted) -> str | None:
+    """Return the merge the gate's check left to lup's push; none where it checked."""
+    return Left.model_validate_json(answered.answer()).merge
+
+
+def checked_out(git: RealGit, work: Path, commit: str, *, apart: bool) -> Path:
+    """Check `commit` of the repository at `work` out in a worktree of its own, detached, and return it: where the gate checks a commit out apart, as lup's merge is, where `apart`, else beside `work`."""
+    place = (
+        GateLayout(common=work / ".git").apart(commit)
+        if apart
+        else work.parent / "elsewhere"
+    )
+    git.git("worktree", "add", "--quiet", "--detach", str(place), commit, cwd=work)
+    return place
 
 
 STANDING = {
@@ -157,6 +188,90 @@ class PrivatePromises(Part):
             each for each in started.ran("gh") if "issue" in each and "create" in each
         ]
         assert bool(created) != held
+
+    @lup.scenario
+    async def lups_merge_gated_beyond_the_lists_reach_is_left_to_its_push(
+        self, by: Testing
+    ) -> None:
+        """Where nothing reaches the machine's list, as in the room lup gates its own merge in, the gate's check passes on that merge, checked out where the gate checks a commit out apart, saying it leaves it to lup's push, even holding a value withheld; on a worktree anywhere else there, it's refused, since a check that didn't run lets nothing through."""
+        apart = by.any(bool)
+        git = RealGit()
+        with tempfile.TemporaryDirectory(prefix="lup-private-") as directory:
+            work = git.made(Path(directory) / "work")
+            merge = git.committed(work, {"notes.md": "at Kestrel Labs\n"}, "notes")
+            place = checked_out(git, work, merge, apart=apart)
+            started = await by.started(
+                Repository(declaration=DEFAULT, machine=KESTREL),
+                programs={"git": git},
+                alone=True,
+            )
+            checked = await started.run(
+                "private", "check", Unchecked(directory=place), Operator()
+            )
+        assert isinstance(checked, Accepted) == apart
+        if isinstance(checked, Accepted):
+            assert left(checked) == merge
+
+    @lup.scenario
+    async def a_sessions_room_checks_a_worktree_wherever_its_checked_out(
+        self, by: Testing
+    ) -> None:
+        """Where the machine's list is reached, as from a session's room, the gate's check reads the worktree and refuses one holding a value withheld, even checked out where the gate checks lup's merge apart."""
+        held = by.any(bool)
+        apart = by.any(bool)
+        session = by.any(str)
+        git = RealGit()
+        with tempfile.TemporaryDirectory(prefix="lup-private-") as directory:
+            work = git.made(Path(directory) / "work")
+            commit = git.committed(
+                work, {"notes.md": "at Kestrel Labs\n" if held else "at home\n"}
+            )
+            place = checked_out(git, work, commit, apart=apart)
+            started = await by.started(
+                Repository(declaration=DEFAULT, machine=KESTREL),
+                programs=STANDING,
+                room=session,
+            )
+            checked = await started.run(
+                "private", "check", Unchecked(directory=place), Agent.of(session)
+            )
+        assert isinstance(checked, Refused) == held
+        if isinstance(checked, Accepted):
+            assert left(checked) is None
+
+    @lup.scenario
+    async def the_machines_push_holding_a_value_withheld_leaves_nothing(
+        self, by: Testing
+    ) -> None:
+        """The machine's push onto the integration branch, as the operator's accept makes it, is refused where a commit it publishes holds a value withheld, and the branch stays where it was: what the gate's check leaves to lup's push is checked as it leaves."""
+        held = by.any(bool)
+        git = RealGit()
+        with tempfile.TemporaryDirectory(prefix="lup-private-") as directory:
+            forge = git.made(Path(directory) / "forge.git", bare=True)
+            work = git.made(Path(directory) / "work")
+            git.git("config", "remote.origin.url", str(forge), cwd=work)
+            dev = git.committed(work, {"README.md": "harmon\n"}, "start")
+            git.git("push", "--quiet", "origin", "dev:refs/heads/dev", cwd=work)
+            commit = git.committed(
+                work, {"notes.md": "at Kestrel Labs\n" if held else "at home\n"}
+            )
+            started = await by.started(
+                Repository(declaration=DEFAULT, machine=KESTREL),
+                programs=STANDING,
+                git=work / ".git",
+            )
+            pushed = await started.serve(
+                "pushed",
+                {
+                    "remote": "origin",
+                    "updates": [{"source": commit, "destination": "refs/heads/dev"}],
+                    "leases": [{"ref": "refs/heads/dev", "expected": dev}],
+                },
+                Machine(),
+            )
+            moved = git.git("rev-parse", "refs/heads/dev", cwd=forge) == commit
+        assert isinstance(pushed, Accepted), pushed
+        assert moved != held
 
 
 class Cited(Model):

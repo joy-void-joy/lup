@@ -90,16 +90,21 @@ class PapersPromises(Part):
 
     @lup.scenario
     async def each_submission_is_a_version_of_its_runs_paper(self, by: Testing) -> None:
-        """A version a run's agent uploads is kept as one of its run's paper, a run being its session; the operator reads its last version beside the run, a comment on which reaches the run's agent."""
+        """A paper a run's agent submits from its room, compiling, is kept as a version of its run's, a run being its session; the operator reads its last version beside the run, a comment on which reaches the run's agent."""
         session = by.any(str)
         times = by.any(Before).remarks + 1
-        started = await by.started(Project(modules=Modules.default().add(Papers())))
-        uploading = {"path": "papers/paths/paper.tex", "source": PAPER}
-        uploaded = [
-            await started.serve("upload", uploading, Agent.of(session))
-            for _ in range(times)
-        ]
-        assert all(isinstance(each, Accepted) for each in uploaded)
+        with tempfile.TemporaryDirectory() as made:
+            paper = written(made)
+            started = await by.started(
+                Project(modules=Modules.default().add(Papers())),
+                programs=compiling(0),
+                room=session,
+            )
+            submitted = [
+                await started.call("submit", {"path": str(paper)}, Agent.of(session))
+                for _ in range(times)
+            ]
+        assert all(isinstance(each, Accepted) for each in submitted)
         listed = await started.view("papers", "runs", {}, Operator())
         assert isinstance(listed, Accepted)
         [run] = Blocks.model_validate(listed.output).blocks

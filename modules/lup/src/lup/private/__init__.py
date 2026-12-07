@@ -23,6 +23,11 @@ mentions a user. Its decisions:
   sends every commit the remote lacks.
 - **Where the list can't be built,** with no `git` or `ssh` on the machine,
   nothing is checked, so nothing leaves.
+- **lup's own merge is checked as lup pushes it,** not where it's gated: the
+  room lup gates it in reaches nothing of the machine's, list included, so
+  the gate's step passes there, saying so, and the push is told at
+  `Publishing` as any is (`guard.Checker.check`). Anywhere else, a check that
+  can't reach the list is refused.
 - **What it doesn't cover:** what leaves through a room's own network, a
   commit's author and committer, an annotated tag's message, and what's
   published already, whose GitHub edit history only the operator clears.

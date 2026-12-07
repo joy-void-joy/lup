@@ -34,7 +34,34 @@ Its decisions:
 - **A refusal says where it found what it refuses, by its kind, never the
   value itself:** a part hearing it knows what's private, and the agent
   reading the refusal needn't.
-- **A method hearing it that fails lets nothing leave either:** what it
-  raises goes up through the push or the post, since a check that didn't run
-  let nothing through.
+- **Nothing leaves unless every part hearing it heard it,** and none
+  refused: one that isn't running, can't be reached, or fails as it hears it
+  refuses it too (`lup.core.doors.events.Heeded.unheard`), since a check that
+  didn't run lets nothing through. Whoever's refused is told which part, and
+  either to try again in a moment, where its container may be starting, or
+  that it's the operator's to fix, whom the machine tells once
+  (`lup.machine.carrying.Carrying.fired`); what failed, in its own words, is
+  the operator's alone.
 """
+
+from lup.core.publishing.events import (
+    Changed,
+    Commit,
+    Line,
+    Post,
+    Published,
+    Publishing,
+    Push,
+    Written,
+)
+
+__all__ = [
+    "Changed",
+    "Commit",
+    "Line",
+    "Post",
+    "Published",
+    "Publishing",
+    "Push",
+    "Written",
+]

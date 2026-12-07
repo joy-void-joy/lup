@@ -19,6 +19,7 @@ started.
 """
 
 import asyncio
+from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import cached_property
@@ -43,7 +44,7 @@ from lup.core.doors.door import (
     Rejection,
     served,
 )
-from lup.core.doors.events import Event, Heeded, Starting, Stopping
+from lup.core.doors.events import Event, Heeded, Starting, Stopping, Unheard
 from lup.core.doors.on import OnDoor
 from lup.core.doors.parties import (
     Agent,
@@ -55,7 +56,14 @@ from lup.core.doors.parties import (
     said,
 )
 from lup.core.doors.parts import Declared, Given, Part, Parts, Runs, SshAgent
-from lup.core.doors.service import CARRYING, DOORWAY, WITHIN, Carrier, ServiceDoor
+from lup.core.doors.service import (
+    CARRYING,
+    DOORWAY,
+    WITHIN,
+    Carrier,
+    ServiceDoor,
+    UnreachedError,
+)
 from lup.core.doors.tool import ToolDoor, ToolSpec
 from lup.core.shell.view import ViewDoor
 from lup.core.store import layout
@@ -317,6 +325,7 @@ class Doors(Model):
         room: str | None = None,
         git: Path | None = None,
         ssh: SshAgent | None = None,
+        witness: Witness | None = None,
     ) -> Running:
         """Make each part once, with its module and the value of each secret it holds, run what each runs at `Starting`, and return them running, as the project of `repository`'s code, or, in a session's room, as its agent's.
 
@@ -332,7 +341,9 @@ class Doors(Model):
         where `room` names a session, they're run in its room, and a service
         their code calls is by the agent whose call they're answering, else by
         the session's own; but a service a part one for the whole machine that
-        doesn't hold it calls is by `Machinewide`, wherever it's made
+        doesn't hold it calls is by `Machinewide`, wherever it's made, and one
+        a part not run in rooms calls, made here as the harness makes every
+        part, is by `repository`'s code, as in its own container
         (`Running.speaking`).
         A part holding the project's git directory is given `git`, and one
         holding the operator's SSH agent `ssh`; their GitHub login is among
@@ -340,6 +351,7 @@ class Doors(Model):
         store's database, it's opened once, in the store's directory under
         `data`, its records read as every module here declares them, and each
         such part is given it, so they share it; it's closed as they stop.
+        Each event a part's code tells is shown to `witness`, where it's given.
 
         Where `runs` is given, each program a part declares is checked first
         (`Program.checked`): one that isn't there, or isn't at a version the
@@ -384,6 +396,7 @@ class Doors(Model):
                 if room is None
                 else Agent.of(room)
             ),
+            project=Codebase(repository=repository),
             made=[
                 Made(
                     serves=each,
@@ -406,6 +419,7 @@ class Doors(Model):
             ],
             beyond=beyond,
             database=database,
+            witness=witness,
             unrun=[
                 Unrun(
                     part=name,
@@ -443,6 +457,14 @@ class Unrun(Model):
     """The programs it lacks, by name, which a call to it refused names."""
 
 
+class Witness(ABC):
+    """What sees each event a part's code tells (`lup.heeded`) where it's told, with what the parts hearing it answered: the harness's, so an invariant reads it beside the programs a call ran; none where lup runs for real."""
+
+    @abstractmethod
+    def witnessed(self, event: Event, heeded: Heeded) -> None:
+        """See `event` told, and answered `heeded`."""
+
+
 class Made(Model, arbitrary_types_allowed=True):
     """One part of a module, made once where it runs."""
 
@@ -473,6 +495,11 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     room, the session's agent's, who a service's call made here is by where
     it answers no agent's call of that session, and its part isn't one for
     the whole machine (`speaking`)."""
+    project: Codebase | None = None
+    """The project's own code, which a part made here that isn't run in rooms
+    speaks as where `caller` is a session's agent, as it does in its own
+    container: a room makes its own parts alone, but the harness, standing for
+    one, makes every part of the project (`speaking`)."""
     made: list[Made] = Field(frozen=True)
     """Each part made here, once: never replaced, since `parts` reads it once."""
     beyond: Carrier | None = None
@@ -486,6 +513,9 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
     database: Database | None = None
     """The store's database, where a part made here holds it: closed once
     they've stopped."""
+    witness: Witness | None = None
+    """What sees each event a part's code tells here: the harness's; none
+    where lup runs for real."""
 
     @cached_property
     def parts(self) -> dict[str, Part]:
@@ -532,22 +562,64 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             else:
                 await hook
 
+    def hearers(self, event: Event) -> list[Entry]:
+        """List every method run at `event`'s class, of every part the modules serve, wherever each runs, in the order of their modules."""
+        return [
+            entry
+            for entry in self.doors.entries()
+            if isinstance(door := entry.method.door, OnDoor)
+            and isinstance(event, door.event)
+        ]
+
     async def heard(self, event: Event) -> Heeded:
-        """Run every method run at `event`'s class made here, one after another, each as its part's code (`acting`), and return what they answered: each one's words, and the first refusal, after which none runs."""
+        """Run every method run at `event`'s class made here, one after another, each as its part's code (`acting`), and return what they answered: each one's words, the parts that heard it, and the first refusal, after which none runs.
+
+        Where it's an event a part fires (`Event.fired`), a part hearing it
+        that would run here and doesn't (`unrun`) refuses it before any
+        method runs, and a method failing as it hears it refuses it there,
+        each said in `Heeded.unheard`, since a check that didn't run, or
+        failed, lets nothing through: a failure is a bug's, its type and words
+        kept for the operator (`Unheard.detail`), rather than raised through
+        the part that fired it. At any other event, what a method raises goes
+        up as raised.
+        """
+        fired = type(event).fired
+        hearing = self.hearers(event)
+        names = [entry.serves.named() for entry in hearing]
+        unrun = [
+            Unheard(part=each.part, why=f"isn't running: {each.why}")
+            for each in self.unrun
+            if fired and each.part in names
+        ]
+        if unrun:
+            return Heeded.missing(unrun)
         told: list[str] = []
-        for entry in self.here():
-            door = entry.method.door
-            if not (isinstance(door, OnDoor) and isinstance(event, door.event)):
+        heard: list[str] = []
+        for entry in hearing:
+            instance = self.instance(entry)
+            if instance is None:
                 continue
-            instance = self.part(entry)
+            name = entry.serves.named()
             try:
                 with self.acting(type(instance), self.caller):
                     said = await entry.method.function(instance, event)
             except RefusedError as refusing:
-                return Heeded(told=told, refused=str(refusing))
+                heard = list(dict.fromkeys([*heard, name]))
+                return Heeded(told=told, refused=str(refusing), heard=heard)
+            except Exception as failed:
+                if not fired:
+                    raise
+                failing = Unheard(
+                    part=name,
+                    why="failed as it heard it, a bug of its code's",
+                    detail=f"{type(failed).__name__}: {failed}",
+                )
+                kept = [each for each in heard if each != name]
+                return Heeded(told=told, heard=kept).then(Heeded.missing([failing]))
             if isinstance(said, str) and said.strip():
                 told = [*told, said]
-        return Heeded(told=told)
+            heard = list(dict.fromkeys([*heard, name]))
+        return Heeded(told=told, heard=heard)
 
     async def hooked(self, entry: Entry, event: Event) -> None:
         """Run the method behind `entry` at `event`, on its part: nobody calls it, so it's handed no caller."""
@@ -593,7 +665,7 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             CARRYING.reset(carrying)
 
     def speaking(self, by: Party, part: type[Part] | None = None) -> Party:
-        """Return who a service's call made while answering `by`, as `part`'s code, is by: a part one for the whole machine that doesn't hold it, `Machinewide`, wherever it runs, as its container is vouched for, so what it may call never hangs on where it runs; in a session's room, the agent of that session answering, the subagent where one called, since the room's code is theirs; anywhere else, whose code this is.
+        """Return who a service's call made while answering `by`, as `part`'s code, is by: a part one for the whole machine that doesn't hold it, `Machinewide`, wherever it runs, as its container is vouched for, so what it may call never hangs on where it runs; in a session's room, the agent of that session answering, the subagent where one called, since the room's code is theirs, but the project's own code for a part not run in rooms, as in its own container (`project`); anywhere else, whose code this is.
 
         >>> running = Running(doors=Doors(), caller=Agent.of("s1"), made=[])
         >>> running.speaking(Agent.of("s1", "a7")).id, running.speaking(Agent.of("s2")).id
@@ -602,6 +674,13 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
         holds = None if part is None else part.holds()
         if holds is not None and holds.shared and not holds.machine:
             return Machinewide()
+        if (
+            isinstance(self.caller, Agent)
+            and self.project is not None
+            and holds is not None
+            and not holds.room
+        ):
+            return self.project
         if (
             isinstance(self.caller, Agent)
             and isinstance(by, Agent)
@@ -717,7 +796,7 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
 
     @override
     async def heeded(self, event: Event) -> Heeded:
-        """Tell `event` to every part hearing it made here, then, where none refused, to those made elsewhere, through `beyond`, and return what they answered.
+        """Tell `event` to every part hearing it made here, then, where none refused, to those made elsewhere, through `beyond`, and return what they answered (`told`), shown to `witness` where there's one.
 
         Raise `RefusedError` in a session's room: no part run there hears an
         event a part fires, and the room's code tells the project's parts
@@ -730,11 +809,54 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
                 "room's code tells the project's parts through their services"
             )
             raise RefusedError(message, about=[kind])
+        answered = await self.told(event)
+        if self.witness is not None:
+            self.witness.witnessed(event, answered)
+        return answered
+
+    async def told(self, event: Event) -> Heeded:
+        """Tell `event`, which a part fired, to every part hearing it made here, then, where none refused, to those made elsewhere, through `beyond`, and return what they answered, every part hearing it accounted for.
+
+        A part made elsewhere that what carries the event there doesn't say
+        heard it, or where nothing carries it from here, refuses it
+        (`Heeded.unheard`), since a check that didn't run lets nothing through:
+        so does one `beyond` tells nobody, as the machine's own parts' event
+        tells no project's part. What carries it there that doesn't say who
+        heard it (`Heeded.heard`) is taken at its refusal alone.
+        """
         here = await self.heard(event)
-        if here.refused is not None or self.beyond is None:
+        if here.refused is not None:
             return here
-        there = await self.beyond.heeded(event)
-        return Heeded(told=[*here.told, *there.told], refused=there.refused)
+        unrun = [each.part for each in self.unrun]
+        elsewhere = list(
+            dict.fromkeys(
+                entry.serves.named()
+                for entry in self.hearers(event)
+                if self.instance(entry) is None and entry.serves.named() not in unrun
+            )
+        )
+        if not elsewhere:
+            return here
+        if self.beyond is None:
+            unreached = [
+                Unheard(part=each, why="runs elsewhere, which nothing here reaches")
+                for each in elsewhere
+            ]
+            return here.then(Heeded.missing(unreached))
+        beyond = await self.beyond.heeded(event)
+        there = here.then(beyond)
+        if there.refused is not None or beyond.heard is None:
+            return there
+        accounted = [*beyond.heard, *(each.part for each in beyond.unheard)]
+        untold = [
+            Unheard(
+                part=each,
+                why="wasn't told it: what carries it from here said nothing of it",
+            )
+            for each in elsewhere
+            if each not in accounted
+        ]
+        return there.then(Heeded.missing(untold)) if untold else there
 
     @override
     async def carried(self, method: Method, value: BaseModel) -> Answer | JsonValue:
@@ -743,7 +865,10 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
         A class that would be made here, but isn't for an optional program it
         lacks (`unrun`), refuses here, saying why, rather than the call being
         carried beyond, where nothing serves it, as for one of the machine's
-        own parts calling another. Raise `RefusedError` where it's refused.
+        own parts calling another. Raise `RefusedError` where it's refused, and
+        `UnreachedError` where its class runs elsewhere and nothing here
+        carries the call there (`beyond`), as for `lup` typed with no socket to
+        the operator's machine.
         """
         name = method.taken.qualified
         project = WITHIN.get()
@@ -769,7 +894,13 @@ class Running(MutableModel, Carrier, arbitrary_types_allowed=True):
             message = f"`{name}` isn't served by any module of this project"
             raise RefusedError(message, about=[name])
         unrun = any(each.part == found.serves.named() for each in self.unrun)
-        if elsewhere and not unrun and self.beyond is not None:
+        if elsewhere and not unrun:
+            if self.beyond is None:
+                message = (
+                    f"`{name}` of `{found.serves.module.name}` runs elsewhere, "
+                    "which nothing where it was called reaches"
+                )
+                raise UnreachedError(message, about=[name])
             return await self.beyond.carried(method, value)
         answered = await self.answered(found, value.model_dump(mode="json"), caller)
         match answered:

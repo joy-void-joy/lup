@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from lup.inbox.layout import LEDGER as INBOX_LEDGER
+
 HOMES = Path("~/.local/share/lup/homes")
 """The rooms' history homes, each project's under `projects/<digest>/<runtime>`,
 and the one every project shares under `shared/<runtime>`, as the rooms keep them
@@ -12,8 +14,9 @@ ARCHIVE = Path("~/.local/share/lup/modules/transcripts")
 under its digest, then `related/<name>/` for those named beside it, then the
 runtime, then whose home it was kept from (`host`, `rooms`, `shared`)."""
 
-LEDGER = Path("~/.local/state/lup/ledger/ledger.sqlite3")
-"""The second lup's ledger, its inbox's database."""
+LEDGER = INBOX_LEDGER
+"""The second lup's ledger, its inbox's database: where the inbox reads it
+too, so the two read one ledger unless a project sets them apart."""
 
 INDEX = "index.sqlite3"
 """The index's database, in the part's own data."""
