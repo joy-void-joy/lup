@@ -404,14 +404,14 @@ class Inbox(Model, arbitrary_types_allowed=True):
         worked = self.worked.current(self.database.writes)
         if worked.hosted is None:
             worked.hosted = sorted(
-                {
+                dict.fromkeys(
                     found.session
                     for each in self.database.drawn_of(Hosted)
                     if each.repository == self.repository
                     and isinstance(
                         found := self.database.found(each.target), AgentRecord
                     )
-                }
+                )
             )
         return agent.session in worked.hosted
 
@@ -1002,7 +1002,9 @@ class Inbox(Model, arbitrary_types_allowed=True):
     def asking(self, concern: Concern) -> bool:
         """Say whether something said in `concern`, or in a concern under it, waits on the operator, as a question an agent asks there does."""
         waiting = {
-            each.key for each in self.waits_on_operator() if isinstance(each, Item)
+            each.key: each
+            for each in self.waits_on_operator()
+            if isinstance(each, Item)
         }
         return any(each.key in waiting for each in self.within(concern))
 
