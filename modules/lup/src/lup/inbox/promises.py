@@ -1721,7 +1721,8 @@ class InboxPromises(Part):
         assert isinstance(opened, Accepted), opened
         assert isinstance(opened.output, Blocks)
         assert f"item-{number}" in [each.id for each in opened.output.every()]
-        called = line.summary[0].text
+        # Their name, set forward, whatever leads their line.
+        [called] = [each.text for each in line.summary if each.tone == "strong"]
         typed = await started.typed(["inbox", "party", called], Operator())
         assert typed.status == 0, typed.error
         told_them = await started.typed(["tell", called, "and now?"], Operator())
