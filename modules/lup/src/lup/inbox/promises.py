@@ -600,6 +600,31 @@ def folds(blocks: Blocks) -> list[Fold]:
     return [each for each in blocks.blocks if isinstance(each, Fold)]
 
 
+def line_of(shown: Blocks, name: str) -> Fold:
+    """Return the line of the party `shown` calls `name`, `@builder`, however deep it lists it, which it must."""
+    [line] = [
+        each
+        for each in shown.every()
+        if isinstance(each, Fold)
+        and each.kind == "party"
+        and any(span.text == name for span in each.summary)
+    ]
+    return line
+
+
+async def stands(started: Started, name: str) -> str | None:
+    """Return the tone the line of the agent called `name` says how they stand in, wherever the list of parties shows it."""
+    listed = await viewed(started, "parties", PartiesOf(repository="harness"))
+    return next(
+        (
+            each.tone
+            for each in line_of(listed, name).summary
+            if each.tone.startswith("agent-")
+        ),
+        None,
+    )
+
+
 def placed(state: Inboxed, title: str) -> Placed:
     """Return the concern titled `title`, which must be there."""
     [found] = [each for each in state.concerns if each.title == title]
@@ -1006,7 +1031,6 @@ class InboxPromises(Part):
             )
             while await stands() != "agent-waiting" and not held.done():
                 await asyncio.wait([held], timeout=60)
-        assert not await cleared()
         await started.serve("sessions_gone", gone, Machine())
         after = await stands()
         if not working and after != "agent-interrupted":
@@ -1027,7 +1051,6 @@ class InboxPromises(Part):
         else:
             await started.serve("agent_started", on, Machine())
         assert await stands() == "agent-idle"
-        assert not await cleared()
         await started.serve("turn_started", on, Machine())
         assert await stands() == "agent-running"
 
@@ -2123,6 +2146,46 @@ class InboxPromises(Part):
         assert isinstance(answered, Accepted), answered
         after = around(await viewed(started, "party", buffer))
         assert not [each for each in after if each.standing == "waiting"]
+
+    @lup.scenario
+    async def clearing_a_partys_line_clears_what_it_holds(self, by: Testing) -> None:
+        """`lup done` on any party, as Space d on its line, clears what it holds for the operator, however it stands: an agent waiting on them, or ended, reads idle after, or ended, nothing of theirs waiting nor new, the concern they said is done among it; a pile, each concern it holds; each comes back as something new happens in it."""
+        started = await by.started(project())
+        ending = by.any(bool)
+        [agent] = await named(started, "builder")
+        await said(started, "note", NoteSaid(remark="I assumed so"), agent)
+        opening = ConcernSaid(text="first", title="a direction")
+        await said(started, "concern", opening, agent)
+        done = ConcernSaid(name="a-direction", done="it passes")
+        await said(started, "concern", done, agent)
+        friction = FrictionSaid(text="the keys lag", under="ideas")
+        await said(started, "friction", friction, agent)
+        if ending:
+            await ended(started, agent)
+        assert await stands(started, "@builder") == "agent-waiting"
+        before = await inboxed(started)
+        assert before.waiting
+        assert before.new
+        cleared = await started.typed(["done", "@builder"], Operator())
+        assert cleared.status == 0, cleared.error
+        assert await stands(started, "@builder") == (
+            "agent-ended" if ending else "agent-idle"
+        )
+        after = await inboxed(started)
+        direction = placed(after, "a direction")
+        # Ended, they hold nothing: what they held reads as in `no-agent`.
+        assert after.waiting == ([direction.number] if ending else [])
+        assert direction.cleared != ending
+        assert not after.new
+        assert not placed(after, "the keys lag").cleared
+        piled = await started.typed(["done", "@ideas"], Operator())
+        assert piled.status == 0, piled.error
+        assert placed(await inboxed(started), "the keys lag").cleared
+        await said(started, "note", NoteSaid(remark="one more thing"), agent)
+        assert await stands(started, "@builder") == "agent-waiting"
+        more = NoteSaid(remark="and here", thread="the-keys-lag")
+        await said(started, "note", more, agent)
+        assert not placed(await inboxed(started), "the keys lag").cleared
 
     @lup.scenario
     async def a_subagents_friction_reaches_its_parent_as_a_line(

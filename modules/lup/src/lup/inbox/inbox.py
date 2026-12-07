@@ -830,15 +830,35 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return [each.said for each in self.database.drawn_to(concern.key, Done)]
 
     def cleared(self, node: Node) -> None:
-        """Clear `node`, for the operator: an item, a concern, or a party's buffer whole, until something new happens in it."""
+        """Clear `node`, for the operator: an item, a concern, or a party's buffer whole, until something new happens in it.
+
+        A party's buffer whole is what it wrote or was told, and each concern
+        it holds, with every concern under one: so whatever it holds for the
+        operator is cleared, its line reading so, and each comes back as
+        something new happens in it.
+        """
         match node:
             case Concern():
                 newest = self.newest(node)
             case PartyRecord():
                 newest = max((each.key for each in self.involving(node)), default=0)
+                for each in self.holding(node):
+                    for concern in self.concerns_from(each):
+                        self.cleared(concern)
             case _:
                 newest = node.key
         self.edge(Cleared, node, self.operator(), self.operator(), newest=newest)
+
+    def concerns_from(self, concern: Concern) -> list[Concern]:
+        """Return `concern`, then each concern under it however deep."""
+        return [
+            concern,
+            *(
+                each
+                for under in self.nested(concern)
+                for each in self.concerns_from(under)
+            ),
+        ]
 
     def involving(self, party: PartyRecord) -> list[Item]:
         """Return each item `party` wrote or was for, oldest first: what their buffer shows."""
