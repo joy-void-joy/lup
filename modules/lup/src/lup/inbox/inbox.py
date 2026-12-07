@@ -912,6 +912,20 @@ class Inbox(Model, arbitrary_types_allowed=True):
             if isinstance(found := self.database.found(key), Concern)
         ]
 
+    def within(self, concern: Concern) -> list[Item]:
+        """Return each item said in `concern`, then in each concern under it however deep, oldest first in each: what its fold holds."""
+        return [
+            *self.said_in(concern),
+            *(item for each in self.nested(concern) for item in self.within(each)),
+        ]
+
+    def asking(self, concern: Concern) -> bool:
+        """Say whether something said in `concern`, or in a concern under it, waits on the operator, as a question an agent asks there does."""
+        waiting = {
+            each.key for each in self.waits_on_operator() if isinstance(each, Item)
+        }
+        return any(each.key in waiting for each in self.within(concern))
+
     def top(self) -> list[PartyRecord]:
         """Return each party at the top of the repository, in the order made: an agent no other spawned, and a pile under none; never the operator, whose list it is."""
         return [
@@ -1512,8 +1526,8 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def fresh(self, concern: Concern) -> bool:
-        """Say whether something in `concern` hasn't been on the operator's screen: its line is new to them until they've opened it."""
-        return any(self.unseen(each) for each in self.said_in(concern))
+        """Say whether something in `concern`, or in a concern under it, hasn't been on the operator's screen: its line is new to them until they've seen what's in it."""
+        return any(self.unseen(each) for each in self.within(concern))
 
     def shown(self, items: list[Item]) -> None:
         """Say `items` have been on the operator's screen: none of them is new to them after."""

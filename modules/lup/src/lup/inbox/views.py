@@ -264,7 +264,19 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
 
 
 def concern_fold(inbox: Inbox, concern: Concern, shows: Shows) -> Fold:
-    """Return `concern` as a fold of its kind, a friction's own where it is one: its title alone, and aside its @name, who left it and whether it was declined; what's in it read as it opens."""
+    """Return `concern` as a fold of its kind, a friction's own where it is one: its title alone, and aside its @name, who left it and whether it was declined; under it what it holds, given whole.
+
+    What it holds is given rather than read as it opens, so a search on the
+    page finds what's said in a concern while its fold is closed, as vim's
+    finds what any closed fold holds.
+
+    It waits on the operator where its agent says it's done, or where
+    something said in it, or in a concern under it, waits on them, as a
+    question an agent asks there does; else it's new where something in it
+    hasn't been on their screen. Either opens it, so what's asked or said in a
+    concern is seen without opening anything by hand, each item in it marked
+    waiting or new as one in a party's buffer is.
+    """
     standing = inbox.standing(concern)
     marks = [
         inbox.called(concern),
@@ -275,18 +287,20 @@ def concern_fold(inbox: Inbox, concern: Concern, shows: Shows) -> Fold:
         "done"
         if standing.cleared or standing.declined is not None
         else "waiting"
-        if standing.done is not None
+        if standing.done is not None or inbox.asking(concern)
         else "new"
         if inbox.fresh(concern)
         else None
     )
+    opens = stands == "waiting" or stands == "new"
     return Fold(
         id=f"concern-{concern.number}",
         kind="friction" if concern.kind == "inbox:friction" else "concern",
         standing=stands,
+        open=True if opens else None,
         summary=[Span(text=concern.title, tone="strong")],
         aside=[Span(text=each, tone="muted") for each in marks if each],
-        content=Viewing.of(shows.concern, ConcernOf(number=concern.number or 0)),
+        content=held_in(inbox, concern, shows),
         home=home_of(inbox, concern, shows),
         reaches=reached(inbox, standing.holder),
         offers=[
@@ -603,12 +617,17 @@ def buffer(inbox: Inbox, party: PartyRecord, shows: Shows) -> Blocks:
 
 def concern(inbox: Inbox, concern: Concern, shows: Shows) -> Blocks:
     """Return `concern` whole: its body, the concerns under it, then what's been said in it; what's been cleared of them at the end, set aside."""
+    return Blocks.of(*held_in(inbox, concern, shows))
+
+
+def held_in(inbox: Inbox, concern: Concern, shows: Shows) -> list[Block]:
+    """Return what `concern` holds, as its view and its fold lay it out: its body, the concerns under it, then what's been said in it; what's been cleared of them at the end, set aside."""
     body = (
         [Markdown(id=f"concern-{concern.number}-body", text=concern.body, tone="muted")]
         if concern.body
         else []
     )
-    return Blocks.of(
+    return [
         *body,
         *laid_out(
             inbox,
@@ -619,7 +638,7 @@ def concern(inbox: Inbox, concern: Concern, shows: Shows) -> Blocks:
             shows,
             inbox.holder(concern),
         ),
-    )
+    ]
 
 
 def cited(inbox: Inbox, found: Node | ItemPart, shows: Shows) -> Blocks:

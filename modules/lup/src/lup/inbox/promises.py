@@ -2082,6 +2082,49 @@ class InboxPromises(Part):
         assert placed(after, "a direction").new
 
     @lup.scenario
+    async def a_question_in_a_concern_is_seen_without_opening_it(
+        self, by: Testing
+    ) -> None:
+        """A question an agent asks in a concern, nested in another or not, is seen in their buffer without opening anything by hand: each concern around it opens on its own and waits, holding what's said in it whole, the question marked waiting; once it's answered, they wait no more."""
+        started = await by.started(project())
+        nested = by.any(bool)
+        [agent] = await named(started, "builder")
+        opening = ConcernSaid(text="first", title="a direction")
+        await said(started, "concern", opening, agent)
+        deeper = ConcernSaid(text="deeper", title="a detail", under="a-direction")
+        if nested:
+            await said(started, "concern", deeper, agent)
+        thread = "a-detail" if nested else "a-direction"
+        asking = AskSaid(question="which way?", thread=thread)
+        await said(started, "ask", asking, agent)
+        [number] = (await inboxed(started)).waiting
+        buffer = PartyOf(repository="harness", name="builder")
+
+        def around(shown: Blocks) -> list[Fold]:
+            """Return each concern's fold `shown` holds, however deep."""
+            return [
+                each
+                for each in shown.every()
+                if isinstance(each, Fold) and each.kind == "concern"
+            ]
+
+        shown = await viewed(started, "party", buffer)
+        concerns = around(shown)
+        assert len(concerns) == (2 if nested else 1)
+        assert all(each.open and each.standing == "waiting" for each in concerns)
+        [question] = [
+            each
+            for each in shown.every()
+            if isinstance(each, Fold) and each.id == f"item-{number}"
+        ]
+        assert question.standing == "waiting"
+        answering = Answering(question=number, text="this way")
+        answered = await started.run("inbox", "answer", answering, Operator())
+        assert isinstance(answered, Accepted), answered
+        after = around(await viewed(started, "party", buffer))
+        assert not [each for each in after if each.standing == "waiting"]
+
+    @lup.scenario
     async def a_subagents_friction_reaches_its_parent_as_a_line(
         self, by: Testing
     ) -> None:
