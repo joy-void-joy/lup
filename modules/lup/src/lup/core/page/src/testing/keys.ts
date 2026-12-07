@@ -39,6 +39,23 @@ export async function press(shell: Shell, keys: readonly string[]): Promise<void
     }
 }
 
+/** Search `shell`'s document for `query` as the operator does: `/`, the query typed in vim's prompt, and Enter. */
+export async function searched(shell: Shell, query: string): Promise<void> {
+    await press(shell, ["/"]);
+    const opened = getCM(shell.view)?.state as { dialog?: HTMLElement | null } | undefined;
+    const prompt = opened?.dialog?.querySelector("input") ?? null;
+    if (prompt === null) {
+        throw new Error("vim's search opened no prompt");
+    }
+    prompt.value = query;
+    // vim's prompt reads Enter by its key code, which browsers still send beside its name.
+    prompt.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
+    // Closing, the prompt gives the editor the focus, where the harness tells of a selection the editor draws at once,
+    // inside the editor's own update, as a browser never does: what follows runs unfocused, as every other promise does.
+    shell.view.contentDOM.blur();
+    await settled();
+}
+
 /** Let what a key left for once it's handled run, as the browser does before the next key event. */
 async function settled(): Promise<void> {
     await new Promise<void>((resolve) => {

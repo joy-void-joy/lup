@@ -585,7 +585,7 @@ def converted(inbox: Inbox, ledger: Ledger) -> Converted:
 
     @cache
     def agent(conversation: Conversation) -> AgentRecord:
-        """Return the agent `conversation` is here, made the first time, under the conversation that spawned them, named as the second lup named them where this lup can take the name."""
+        """Return the agent `conversation` is here, made the first time, under the conversation that spawned them, named as the second lup named them where this lup can take the name; nothing said of lup's machine holding their session, which it never ran (`Inbox.hosted`)."""
         caller = conversation.caller()
         spawned = ledger.spawner(conversation)
         spawner = None if spawned is None else agent(spawned)
@@ -597,7 +597,9 @@ def converted(inbox: Inbox, ledger: Ledger) -> Converted:
             else None
         )
         at = first_seen.get(conversation)
-        return inbox.model_copy(update={"at": at}).agent(caller, name, spawner)
+        return inbox.model_copy(update={"at": at}).agent(
+            caller, name, spawner, hosted=False
+        )
 
     def writer(by: Writer) -> PartyRecord:
         """Return the party here who wrote what `by` wrote in the second lup."""

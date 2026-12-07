@@ -205,7 +205,14 @@ def reached(inbox: Inbox, party: PartyRecord) -> Agent | Pile | None:
 
 
 def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
-    """Return `party` as a fold of a list: its name, how many concerns it holds that aren't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, clearing it while it's an agent who reads interrupted, so Space d on their line settles it, and what other modules offer on a party of its class, until it has ended."""
+    """Return `party` as a fold of a list: its name, how many concerns it holds that aren't cleared, and what of it is new or waits; its buffer read as it opens, offering to tell it something, where it's an agent or a pile, to clear it, and what other modules offer on a party of its class, until it has ended.
+
+    Clearing it is offered whatever it is and however it stands, so Space d on
+    its line, as `lup done` on it, clears its buffer whole (`Inbox.cleared`):
+    an agent with something said to the operator open, or interrupted, reads
+    idle after, or ended, nothing of theirs new, until something new happens
+    there; one holding a wait on the operator reads waiting while it holds.
+    """
     reaches = reached(inbox, party)
     held = [each for each in inbox.holding(party) if not settled(inbox, each)]
     new = len(inbox.new_involving(party))
@@ -251,15 +258,9 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
                 if reaches is None
                 else [Offer.of(shows.tell, Reached(party=reaches))]
             ),
-            *(
-                [
-                    Offer.of(
-                        shows.clear,
-                        Clearing(repository=inbox.repository, what=inbox.called(party)),
-                    )
-                ]
-                if state == "interrupted"
-                else []
+            Offer.of(
+                shows.clear,
+                Clearing(repository=inbox.repository, what=inbox.called(party)),
             ),
             *(
                 Offer(
@@ -279,7 +280,19 @@ def party_fold(inbox: Inbox, party: PartyRecord, shows: Shows) -> Fold:
 
 
 def concern_fold(inbox: Inbox, concern: Concern, shows: Shows) -> Fold:
-    """Return `concern` as a fold of its kind, a friction's own where it is one: its title alone, and aside its @name, who left it and whether it was declined; what's in it read as it opens."""
+    """Return `concern` as a fold of its kind, a friction's own where it is one: its title alone, and aside its @name, who left it and whether it was declined; under it what it holds, given whole.
+
+    What it holds is given rather than read as it opens, so a search on the
+    page finds what's said in a concern while its fold is closed, as vim's
+    finds what any closed fold holds.
+
+    It waits on the operator where its agent says it's done, or where
+    something said in it, or in a concern under it, waits on them, as a
+    question an agent asks there does; else it's new where something in it
+    hasn't been on their screen. Either opens it, so what's asked or said in a
+    concern is seen without opening anything by hand, each item in it marked
+    waiting or new as one in a party's buffer is.
+    """
     standing = inbox.standing(concern)
     marks = [
         inbox.called(concern),
@@ -290,18 +303,20 @@ def concern_fold(inbox: Inbox, concern: Concern, shows: Shows) -> Fold:
         "done"
         if standing.cleared or standing.declined is not None
         else "waiting"
-        if standing.done is not None
+        if standing.done is not None or inbox.asking(concern)
         else "new"
         if inbox.fresh(concern)
         else None
     )
+    opens = stands == "waiting" or stands == "new"
     return Fold(
         id=f"concern-{concern.number}",
         kind="friction" if concern.kind == "inbox:friction" else "concern",
         standing=stands,
+        open=True if opens else None,
         summary=[Span(text=concern.title, tone="concern")],
         aside=[Span(text=each, tone="muted") for each in marks if each],
-        content=Viewing.of(shows.concern, ConcernOf(number=concern.number or 0)),
+        content=held_in(inbox, concern, shows),
         home=home_of(inbox, concern, shows),
         reaches=reached(inbox, standing.holder),
         offers=[
@@ -501,20 +516,18 @@ def parties(
     Where no side is given, the project side's agents are set aside after the
     dev side's, in one fold of the `cleared` kind saying how many, closed, so
     the runs of a project's own dashboard never crowd the work on its code. An
-    agent ended with nothing open for the operator is set aside at the end, in
-    one fold of the same kind, closed, which a comment starting them again, or
-    something of theirs opening, brings them back out of.
+    agent who reads ended, with nothing open for the operator or never run by
+    lup, and a pile holding nothing (`empty`), are set aside at the end, in
+    one fold of the same kind saying how many of each, closed, which something
+    of theirs opening, or a comment starting an agent again, brings them back
+    out of. A pile set aside there takes no line of its own, and the picker
+    and a search still find it, as they do whatever a closed fold holds: so a
+    pile the operator made and wrote nothing in yet is one key away.
     """
     top = inbox.top() if among is None else among
     shown = [each for each in top if side is None or side_of(each) == side]
     apart = [each for each in shown if side is None and side_of(each) == "project"]
-    gone = [
-        each
-        for each in shown
-        if each not in apart
-        and isinstance(each, AgentRecord)
-        and inbox.state(each, shows.holding) == "ended"
-    ]
+    gone = [each for each in shown if each not in apart and aside(inbox, each, shows)]
     live = [
         party_fold(inbox, each, shows)
         for each in shown
@@ -526,13 +539,41 @@ def parties(
         summary=[Span(text=f"project side: {len(apart)}", tone="muted")],
         content=[party_fold(inbox, each, shows) for each in apart],
     )
+    agents = sum(isinstance(each, AgentRecord) for each in gone)
+    counts = [
+        f"ended: {agents}" if agents else "",
+        f"empty: {len(gone) - agents}" if len(gone) > agents else "",
+    ]
     ended = Fold(
         id="ended",
         kind="cleared",
-        summary=[Span(text=f"ended: {len(gone)}", tone="muted")],
+        summary=[Span(text=", ".join(each for each in counts if each), tone="muted")],
         content=[party_fold(inbox, each, shows) for each in gone],
     )
     return Blocks.of(*live, *([project] if apart else []), *([ended] if gone else []))
+
+
+def aside(inbox: Inbox, party: PartyRecord, shows: Shows) -> bool:
+    """Say whether `party`'s line is set aside at the end of the list of parties: an agent who reads ended, or a pile holding nothing (`empty`)."""
+    match party:
+        case AgentRecord():
+            return inbox.state(party, shows.holding) == "ended"
+        case PileRecord():
+            return empty(inbox, party)
+        case _:
+            return False
+
+
+def empty(inbox: Inbox, pile: PileRecord) -> bool:
+    """Say whether `pile` holds nothing for the operator: every concern it holds cleared or declined, everything said to it cleared, and each party under it a pile as empty."""
+    return (
+        all(settled(inbox, each) for each in inbox.holding(pile))
+        and all(inbox.is_cleared(each) for each in inbox.involving(pile))
+        and all(
+            isinstance(each, PileRecord) and empty(inbox, each)
+            for each in inbox.beneath(pile)
+        )
+    )
 
 
 def settled(inbox: Inbox, concern: Concern) -> bool:
@@ -618,12 +659,17 @@ def buffer(inbox: Inbox, party: PartyRecord, shows: Shows) -> Blocks:
 
 def concern(inbox: Inbox, concern: Concern, shows: Shows) -> Blocks:
     """Return `concern` whole: its body, the concerns under it, then what's been said in it; what's been cleared of them at the end, set aside."""
+    return Blocks.of(*held_in(inbox, concern, shows))
+
+
+def held_in(inbox: Inbox, concern: Concern, shows: Shows) -> list[Block]:
+    """Return what `concern` holds, as its view and its fold lay it out: its body, the concerns under it, then what's been said in it; what's been cleared of them at the end, set aside."""
     body = (
         [Markdown(id=f"concern-{concern.number}-body", text=concern.body, tone="muted")]
         if concern.body
         else []
     )
-    return Blocks.of(
+    return [
         *body,
         *laid_out(
             inbox,
@@ -634,7 +680,7 @@ def concern(inbox: Inbox, concern: Concern, shows: Shows) -> Blocks:
             shows,
             inbox.holder(concern),
         ),
-    )
+    ]
 
 
 def cited(inbox: Inbox, found: Node | ItemPart, shows: Shows) -> Blocks:

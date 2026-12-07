@@ -605,6 +605,31 @@ def folds(blocks: Blocks) -> list[Fold]:
     return [each for each in blocks.blocks if isinstance(each, Fold)]
 
 
+def line_of(shown: Blocks, name: str) -> Fold:
+    """Return the line of the party `shown` calls `name`, `@builder`, however deep it lists it, which it must."""
+    [line] = [
+        each
+        for each in shown.every()
+        if isinstance(each, Fold)
+        and each.kind == "party"
+        and any(span.text == name for span in each.summary)
+    ]
+    return line
+
+
+async def stands(started: Started, name: str) -> str | None:
+    """Return the tone the line of the agent called `name` says how they stand in, wherever the list of parties shows it."""
+    listed = await viewed(started, "parties", PartiesOf(repository="harness"))
+    return next(
+        (
+            each.tone
+            for each in line_of(listed, name).summary
+            if each.tone.startswith("agent-")
+        ),
+        None,
+    )
+
+
 def placed(state: Inboxed, title: str) -> Placed:
     """Return the concern titled `title`, which must be there."""
     [found] = [each for each in state.concerns if each.title == title]
@@ -1011,7 +1036,6 @@ class InboxPromises(Part):
             )
             while await stands() != "agent-waiting" and not held.done():
                 await asyncio.wait([held], timeout=60)
-        assert not await cleared()
         await started.serve("sessions_gone", gone, Machine())
         after = await stands()
         if not working and after != "agent-interrupted":
@@ -1032,7 +1056,6 @@ class InboxPromises(Part):
         else:
             await started.serve("agent_started", on, Machine())
         assert await stands() == "agent-idle"
-        assert not await cleared()
         await started.serve("turn_started", on, Machine())
         assert await stands() == "agent-running"
 
@@ -1698,6 +1721,7 @@ class InboxPromises(Part):
         assert isinstance(opened, Accepted), opened
         assert isinstance(opened.output, Blocks)
         assert f"item-{number}" in [each.id for each in opened.output.every()]
+        # Their name, set forward, whatever leads their line.
         [called] = [each.text for each in line.summary if each.tone == "strong"]
         typed = await started.typed(["inbox", "party", called], Operator())
         assert typed.status == 0, typed.error
@@ -1945,6 +1969,75 @@ class InboxPromises(Part):
         assert isinstance(probe, Accepted), probe
 
     @lup.scenario
+    async def a_pile_holding_nothing_takes_no_line(self, by: Testing) -> None:
+        """A pile holding nothing for the operator takes no line in the list of parties: one the operator makes and writes nothing in yet, or one whose concerns are all cleared, is set aside at its end with the ended agents, where it's still listed; something said in it brings it back."""
+        started = await by.started(project())
+        cleared_out = by.any(bool)
+        if cleared_out:
+            [agent] = await named(started, "builder")
+            friction = FrictionSaid(text="the keys lag", under="ideas")
+            await said(started, "friction", friction, agent)
+            done = await started.typed(["done", "@ideas"], Operator())
+            assert done.status == 0, done.error
+        else:
+            piling = {"repository": "harness", "path": "ideas"}
+            made = await started.run("inbox", "pile", piling, Operator())
+            assert isinstance(made, Accepted), made
+
+        def at_top(listed: Blocks) -> bool:
+            """Say whether the pile has a line of its own in `listed`."""
+            return any(
+                span.text == "@ideas" for each in folds(listed) for span in each.summary
+            )
+
+        listed = await viewed(started, "parties", PartiesOf(repository="harness"))
+        assert not at_top(listed)
+        [aside] = [each for each in folds(listed) if each.id == "ended"]
+        assert aside.open is not True
+        assert isinstance(aside.content, list)
+        line_of(Blocks.of(*aside.content), "@ideas")
+        pile = Pile(repository="harness", path="ideas")
+        telling = Commented[Reached](on=Reached(party=pile), words="group these")
+        told_it = await started.run("inbox", "comment_to", telling, Operator())
+        assert isinstance(told_it, Accepted), told_it
+        assert at_top(await viewed(started, "parties", PartiesOf(repository="harness")))
+
+    @lup.scenario
+    async def an_agent_lup_never_ran_reads_ended(self, by: Testing) -> None:
+        """An agent whose session lup's machine holds no record of, as one a conversion brings over from the second lup, reads ended and is set aside with the ended, whatever they said to the operator that's open, while an agent of a session the machine names reads as before; once the machine says it holds their session, taking it over or telling it stopped, they read as any agent does."""
+        taking_over = by.any(bool)
+        with TemporaryDirectory() as directory:
+            ledger = Path(directory) / "ledger.sqlite3"
+            started = await by.started(ledger_project(ledger))
+            second_ledger(ledger)
+            converting = Converting(
+                ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
+            )
+            converted = await started.run("inbox", "convert", converting, Operator())
+            assert isinstance(converted, Accepted), converted
+        [ours] = await named(started, "ours")
+        await said(started, "note", NoteSaid(remark="mine"), ours)
+        planner = Agent.of("s-plan")
+        listed = await viewed(started, "parties", PartiesOf(repository="harness"))
+        assert ours in [each.reaches for each in folds(listed)]
+        assert planner not in [each.reaches for each in folds(listed)]
+        [aside] = [each for each in folds(listed) if each.id == "ended"]
+        assert isinstance(aside.content, list)
+        assert planner in [each.reaches for each in folds(Blocks.of(*aside.content))]
+        assert await stands(started, "@ours") == "agent-waiting"
+        assert await stands(started, f"agent {planner.id}") == "agent-ended"
+        if taking_over:
+            # As the machine names an agent of the second lup's whose
+            # conversation it takes over.
+            naming = Naming(repository="harness", agent=planner, name="planner")
+            await started.serve("agent_named", naming, Machine())
+        else:
+            gone = Gone(repository="harness", sessions=[planner.session])
+            await started.serve("sessions_gone", gone, Machine())
+        called = "@planner" if taking_over else f"agent {planner.id}"
+        assert await stands(started, called) == "agent-waiting"
+
+    @lup.scenario
     async def a_later_conversion_brings_what_came_since(self, by: Testing) -> None:
         """Run again once the second lup has gone on, a conversion brings what came since and nothing twice: each thread not brought yet, under the concern it's under, and, in a concern brought before, the words filed, bodies written and marks said since, words said alike an earlier one among them, none of it news; a run after brings nothing."""
         with TemporaryDirectory() as directory:
@@ -2084,6 +2177,89 @@ class InboxPromises(Part):
         after = await inboxed(started)
         assert after.new
         assert placed(after, "a direction").new
+
+    @lup.scenario
+    async def a_question_in_a_concern_is_seen_without_opening_it(
+        self, by: Testing
+    ) -> None:
+        """A question an agent asks in a concern, nested in another or not, is seen in their buffer without opening anything by hand: each concern around it opens on its own and waits, holding what's said in it whole, the question marked waiting; once it's answered, they wait no more."""
+        started = await by.started(project())
+        nested = by.any(bool)
+        [agent] = await named(started, "builder")
+        opening = ConcernSaid(text="first", title="a direction")
+        await said(started, "concern", opening, agent)
+        deeper = ConcernSaid(text="deeper", title="a detail", under="a-direction")
+        if nested:
+            await said(started, "concern", deeper, agent)
+        thread = "a-detail" if nested else "a-direction"
+        asking = AskSaid(question="which way?", thread=thread)
+        await said(started, "ask", asking, agent)
+        [number] = (await inboxed(started)).waiting
+        buffer = PartyOf(repository="harness", name="builder")
+
+        def around(shown: Blocks) -> list[Fold]:
+            """Return each concern's fold `shown` holds, however deep."""
+            return [
+                each
+                for each in shown.every()
+                if isinstance(each, Fold) and each.kind == "concern"
+            ]
+
+        shown = await viewed(started, "party", buffer)
+        concerns = around(shown)
+        assert len(concerns) == (2 if nested else 1)
+        assert all(each.open and each.standing == "waiting" for each in concerns)
+        [question] = [
+            each
+            for each in shown.every()
+            if isinstance(each, Fold) and each.id == f"item-{number}"
+        ]
+        assert question.standing == "waiting"
+        answering = Answering(question=number, text="this way")
+        answered = await started.run("inbox", "answer", answering, Operator())
+        assert isinstance(answered, Accepted), answered
+        after = around(await viewed(started, "party", buffer))
+        assert not [each for each in after if each.standing == "waiting"]
+
+    @lup.scenario
+    async def clearing_a_partys_line_clears_what_it_holds(self, by: Testing) -> None:
+        """`lup done` on any party, as Space d on its line, clears what it holds for the operator, however it stands: an agent waiting on them, or ended, reads idle after, or ended, nothing of theirs waiting nor new, the concern they said is done among it; a pile, each concern it holds; each comes back as something new happens in it."""
+        started = await by.started(project())
+        ending = by.any(bool)
+        [agent] = await named(started, "builder")
+        await said(started, "note", NoteSaid(remark="I assumed so"), agent)
+        opening = ConcernSaid(text="first", title="a direction")
+        await said(started, "concern", opening, agent)
+        done = ConcernSaid(name="a-direction", done="it passes")
+        await said(started, "concern", done, agent)
+        friction = FrictionSaid(text="the keys lag", under="ideas")
+        await said(started, "friction", friction, agent)
+        if ending:
+            await ended(started, agent)
+        assert await stands(started, "@builder") == "agent-waiting"
+        before = await inboxed(started)
+        assert before.waiting
+        assert before.new
+        cleared = await started.typed(["done", "@builder"], Operator())
+        assert cleared.status == 0, cleared.error
+        assert await stands(started, "@builder") == (
+            "agent-ended" if ending else "agent-idle"
+        )
+        after = await inboxed(started)
+        direction = placed(after, "a direction")
+        # Ended, they hold nothing: what they held reads as in `no-agent`.
+        assert after.waiting == ([direction.number] if ending else [])
+        assert direction.cleared != ending
+        assert not after.new
+        assert not placed(after, "the keys lag").cleared
+        piled = await started.typed(["done", "@ideas"], Operator())
+        assert piled.status == 0, piled.error
+        assert placed(await inboxed(started), "the keys lag").cleared
+        await said(started, "note", NoteSaid(remark="one more thing"), agent)
+        assert await stands(started, "@builder") == "agent-waiting"
+        more = NoteSaid(remark="and here", thread="the-keys-lag")
+        await said(started, "note", more, agent)
+        assert not placed(await inboxed(started), "the keys lag").cleared
 
     @lup.scenario
     async def a_subagents_friction_reaches_its_parent_as_a_line(

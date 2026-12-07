@@ -143,6 +143,11 @@ export class Shell {
     #stopReviews: () => void = () => {};
     /** Whether the operator opened or closed each fold, by its key: what they did, kept as views answer again. */
     readonly #opened = new Map<string, boolean>();
+    /**
+     * The folds a view opened, by their keys: kept open as it answers again without saying so, once what it opened them
+     * to show has been seen among it, until the operator closes them or the view says they're closed.
+     */
+    readonly #viewOpened = new Set<string>();
     /** Each fold's view watched while it's open, by the fold's key: which view, whether it's answered yet, and what stops it. */
     readonly #watching = new Map<string, { view: string; answered: boolean; stop: () => void }>();
     /** The keys of the folds chosen, for an action to act on every one of. */
@@ -219,6 +224,9 @@ export class Shell {
                         }
                         if (update.selectionSet) {
                             shell.outline?.followed();
+                        }
+                        if (update.selectionSet && !update.transactions.some((each) => each.annotation(fromCore) === true) && shell.#searched()) {
+                            shell.#openOver(update.state.selection.main.head);
                         }
                         if (update.selectionSet || update.docChanged) {
                             placing.moved?.(shell);
@@ -352,9 +360,10 @@ export class Shell {
     }
 
     /**
-     * Fold or unfold each fold in `nodes` as the operator left it, else as its view or its kind says, in one
-     * transaction; and read what each open fold that shows reads as it opens, and stop reading what a fold closed, or
-     * hidden under one, or gone from the document read: every read of a view is the server's work, again and again.
+     * Fold or unfold each fold in `nodes` as the operator left it, else as its view says or said (`isOpen`), else as
+     * its kind says, in one transaction; and read what each open fold that shows reads as it opens, and stop reading
+     * what a fold closed, or hidden under one, or gone from the document read: every read of a view is the server's
+     * work, again and again.
      */
     #settle(nodes: readonly Node[]): void {
         for (const [key, watched] of [...this.#watching]) {
@@ -374,6 +383,12 @@ export class Shell {
         const placed = [...unique.values()].map((node) => ({ node, start: offsetOf(node) })).sort((one, other) => one.start - other.start);
         for (const { node: each, start } of placed) {
             const range = foldRange(each, start);
+            const said = each.block !== null && "open" in each.block ? each.block.open : null;
+            if (said === true) {
+                this.#viewOpened.add(each.key);
+            } else if (said === false) {
+                this.#viewOpened.delete(each.key);
+            }
             const open = this.isOpen(each);
             const reads = open && this.shows(each) ? opening(each) : null;
             const watched = this.#watching.get(each.key);
@@ -401,14 +416,50 @@ export class Shell {
         this.outline?.laid();
     }
 
-    /** Say whether the fold `node` is open: as the operator left it, else as its view says, else as its kind says. */
+    /**
+     * Say whether the fold `node` is open: as the operator left it, else as its view says, else open where its view
+     * opened it before, else as its kind says.
+     */
     isOpen(node: Node): boolean {
         const kind = foldKind(node);
         if (kind === null) {
             return true;
         }
         const set = node.block !== null && "open" in node.block ? node.block.open : null;
-        return this.#opened.get(node.key) ?? set ?? this.kinds.startsOpen(kind);
+        return this.#opened.get(node.key) ?? set ?? (this.#viewOpened.has(node.key) || this.kinds.startsOpen(kind));
+    }
+
+    /**
+     * Say whether vim's last move of the cursor was a search's: `/` or `?` and Enter, `n`, `N`, `*` or `#`, none of
+     * the shell's commands run since.
+     */
+    #searched(): boolean {
+        // @replit/codemirror-vim 6.4.0, its core 0.1.0, seen 2026-12-07: each of those moves the cursor through the
+        // motion named `findNext`, which vim keeps as its state's `lastMotion` until its next motion or action.
+        const vim = getCM(this.view)?.state.vim as { lastMotion?: { readonly name: string } | null } | undefined;
+        return vim?.lastMotion?.name === "findNext";
+    }
+
+    /**
+     * Open each closed fold a search took the cursor inside of, as vim's `foldopen` opens one for a search: the editor
+     * shows a fold the cursor comes to rest inside as open, and the shell's folds follow it. vim's other motions open
+     * none, as `G` may leave the cursor in one.
+     */
+    #openOver(head: number): void {
+        const over: string[] = [];
+        for (let at: Node | null = nodeAt(this.document.root, head); at !== null; at = at.parent) {
+            const range = foldKind(at) === null || this.isOpen(at) ? null : foldRange(at, offsetOf(at));
+            // Inside it as the editor reads a fold the cursor touches: past its summary line, before its end.
+            if (range !== null && range.from < head && head < range.to) {
+                over.push(at.key);
+            }
+        }
+        if (over.length > 0) {
+            // The editor takes no transaction while it tells of one, so the folds open once it's told.
+            queueMicrotask(() => {
+                this.fold(over, true);
+            });
+        }
     }
 
     /** Read what the fold keyed `key` reads as it opens, and keep it under the fold, answered again as it changes. */

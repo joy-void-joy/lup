@@ -450,6 +450,12 @@ class Turned(Edge):
     kind: str = "inbox:turned"
 
 
+class Hosted(Edge):
+    """lup's machine holding an agent's session, said of the agent once, by lup: it started the session or took it over, and keeps it, ended or not. An agent none of whose session's agents has one, as one a conversion brought over from the second lup, reads as ended."""
+
+    kind: str = "inbox:hosted"
+
+
 NODES: list[type[Node]] = [
     PartyRecord,
     OperatorRecord,
@@ -489,6 +495,7 @@ EDGES: list[type[Edge]] = [
     Interrupted,
     Turning,
     Turned,
+    Hosted,
 ]
 """The inbox's kinds of edge."""
 

@@ -48,6 +48,7 @@ from lup.inbox.records import (
     Felt,
     Filed,
     Friction,
+    Hosted,
     In,
     Interrupted,
     Item,
@@ -158,6 +159,8 @@ class Worked(MutableModel):
     writes: int = -1
     waiting: list[Item | Concern] | None = None
     new: list[Item] | None = None
+    hosted: list[str] | None = None
+    """The sessions lup's machine holds, by lup's id for each (`Inbox.hosted`)."""
 
     def current(self, writes: int) -> Worked:
         """Return itself, forgetting what it kept where the store has taken a write since: its answers worked out at `writes` from then on."""
@@ -165,6 +168,7 @@ class Worked(MutableModel):
             self.writes = writes
             self.waiting = None
             self.new = None
+            self.hosted = None
         return self
 
 
@@ -244,6 +248,28 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
 
     def agent(
+        self,
+        agent: Agent,
+        name: str | None = None,
+        spawner: AgentRecord | None = None,
+        room: str | None = None,
+        *,
+        free: bool = False,
+        hosted: bool = True,
+    ) -> AgentRecord:
+        """Return the record of `agent`, as `recorded` finds or makes it, saying lup's machine holds their session (`host`) unless `hosted` says otherwise.
+
+        An agent lup knows through its doors, by their own act or by what the
+        machine says of them, is one whose session the machine holds: only a
+        conversion, bringing over an agent of the second lup's, says nothing
+        of it.
+        """
+        record = self.recorded(agent, name, spawner, room, free=free)
+        if hosted:
+            self.host(record)
+        return record
+
+    def recorded(
         self,
         agent: Agent,
         name: str | None = None,
@@ -364,6 +390,31 @@ class Inbox(Model, arbitrary_types_allowed=True):
             return found
         return self.pile(path, by)
 
+    def host(self, agent: AgentRecord) -> None:
+        """Say lup's machine holds `agent`'s session, where nothing has said so of them yet (`hosted`)."""
+        if not self.database.drawn_to(agent.key, Hosted):
+            self.edge(Hosted, agent, None, None)
+
+    def hosted(self, agent: AgentRecord) -> bool:
+        """Say whether lup's machine holds `agent`'s session, running or ended: an agent of it was known through lup's doors (`agent`), or the machine said it stopped (`Inboxes.sessions_gone`), as it says of every session it holds at its first look after it starts.
+
+        Never one a conversion alone brought over from the second lup, which
+        lup never ran.
+        """
+        worked = self.worked.current(self.database.writes)
+        if worked.hosted is None:
+            worked.hosted = sorted(
+                {
+                    found.session
+                    for each in self.database.drawn_of(Hosted)
+                    if each.repository == self.repository
+                    and isinstance(
+                        found := self.database.found(each.target), AgentRecord
+                    )
+                }
+            )
+        return agent.session in worked.hosted
+
     def ended(self, agent: AgentRecord) -> bool:
         """Say whether `agent` has ended: their latest `Ended` or `Started` is an `Ended`."""
         marks = [
@@ -481,11 +532,20 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def state(self, agent: AgentRecord, holding: list[int]) -> AgentState:
-        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): interrupted, their session stopped under them and not cleared since, whatever they were doing; at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle."""
+        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): interrupted, their session stopped under them and not cleared since, whatever they were doing; at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle.
+
+        Ended, they wait on the operator while something they said to them is
+        open only where lup's machine holds their session (`hosted`): one it
+        never ran, as one a conversion brought over from the second lup and
+        ended, reads ended whatever of theirs is open, until the machine takes
+        their session over. Every other agent is known through lup's doors, so
+        the machine holds theirs, and an agent who ends here ends through them.
+        """
         if self.interrupted(agent):
             return "interrupted"
         if self.ended(agent):
-            return "waiting" if self.open_for_operator(agent) else "ended"
+            opens = self.hosted(agent) and bool(self.open_for_operator(agent))
+            return "waiting" if opens else "ended"
         if agent.key in holding:
             return "waiting"
         if self.at_work(agent):
@@ -830,15 +890,35 @@ class Inbox(Model, arbitrary_types_allowed=True):
         return [each.said for each in self.database.drawn_to(concern.key, Done)]
 
     def cleared(self, node: Node) -> None:
-        """Clear `node`, for the operator: an item, a concern, or a party's buffer whole, until something new happens in it."""
+        """Clear `node`, for the operator: an item, a concern, or a party's buffer whole, until something new happens in it.
+
+        A party's buffer whole is what it wrote or was told, and each concern
+        it holds, with every concern under one: so whatever it holds for the
+        operator is cleared, its line reading so, and each comes back as
+        something new happens in it.
+        """
         match node:
             case Concern():
                 newest = self.newest(node)
             case PartyRecord():
                 newest = max((each.key for each in self.involving(node)), default=0)
+                for each in self.holding(node):
+                    for concern in self.concerns_from(each):
+                        self.cleared(concern)
             case _:
                 newest = node.key
         self.edge(Cleared, node, self.operator(), self.operator(), newest=newest)
+
+    def concerns_from(self, concern: Concern) -> list[Concern]:
+        """Return `concern`, then each concern under it however deep."""
+        return [
+            concern,
+            *(
+                each
+                for under in self.nested(concern)
+                for each in self.concerns_from(under)
+            ),
+        ]
 
     def involving(self, party: PartyRecord) -> list[Item]:
         """Return each item `party` wrote or was for, oldest first: what their buffer shows."""
@@ -911,6 +991,20 @@ class Inbox(Model, arbitrary_types_allowed=True):
             for key in keys
             if isinstance(found := self.database.found(key), Concern)
         ]
+
+    def within(self, concern: Concern) -> list[Item]:
+        """Return each item said in `concern`, then in each concern under it however deep, oldest first in each: what its fold holds."""
+        return [
+            *self.said_in(concern),
+            *(item for each in self.nested(concern) for item in self.within(each)),
+        ]
+
+    def asking(self, concern: Concern) -> bool:
+        """Say whether something said in `concern`, or in a concern under it, waits on the operator, as a question an agent asks there does."""
+        waiting = {
+            each.key for each in self.waits_on_operator() if isinstance(each, Item)
+        }
+        return any(each.key in waiting for each in self.within(concern))
 
     def top(self) -> list[PartyRecord]:
         """Return each party at the top of the repository, in the order made: an agent no other spawned, and a pile under none; never the operator, whose list it is."""
@@ -1512,8 +1606,8 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def fresh(self, concern: Concern) -> bool:
-        """Say whether something in `concern` hasn't been on the operator's screen: its line is new to them until they've opened it."""
-        return any(self.unseen(each) for each in self.said_in(concern))
+        """Say whether something in `concern`, or in a concern under it, hasn't been on the operator's screen: its line is new to them until they've seen what's in it."""
+        return any(self.unseen(each) for each in self.within(concern))
 
     def shown(self, items: list[Item]) -> None:
         """Say `items` have been on the operator's screen: none of them is new to them after."""
