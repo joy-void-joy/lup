@@ -200,7 +200,8 @@ export const placeholder: Extension = codeFolding({
         if (shell === null || node === null || kind === null || foldRange(node, offsetOf(node))?.to !== range.to) {
             return null;
         }
-        return { key: node.key, colour: shell.kinds.folds.get(kind)?.colour ?? "muted", hidden: node.lines - 1, comments: shell.comments.within(node) };
+        // A run of unchanged lines says how many it holds on its own row, so its placeholder says nothing more.
+        return { key: node.key, colour: shell.kinds.folds.get(kind)?.colour ?? "muted", hidden: kind === "lines" ? 0 : node.lines - 1, comments: shell.comments.within(node) };
     },
     placeholderDOM(view, _onclick, prepared: { key: string; colour: string; hidden: number; comments: number } | null) {
         const shown = document.createElement("span");
@@ -210,7 +211,7 @@ export const placeholder: Extension = codeFolding({
             shown.textContent = "⋯";
             return shown;
         }
-        shown.textContent = `⋯ ${prepared.hidden} ${prepared.hidden === 1 ? "line" : "lines"}`;
+        shown.textContent = prepared.hidden === 0 ? "⋯" : `⋯ ${prepared.hidden} ${prepared.hidden === 1 ? "line" : "lines"}`;
         if (prepared.comments > 0) {
             const counted = document.createElement("span");
             counted.className = "lup-counted";
