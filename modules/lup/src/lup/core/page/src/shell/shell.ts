@@ -23,6 +23,7 @@ import { framed } from "./frame";
 import { Outline } from "./outline";
 import { Panes } from "./panes";
 import { told } from "./when";
+import { tokensOf } from "./highlighted";
 import { said, say, Window } from "./window";
 
 /** Where views are read from and the draft is kept: the core, through the server, or the harness. */
@@ -816,6 +817,14 @@ const drawing = ViewPlugin.fromClass(
                     const look = file !== null && (file.block?.block === "diff" || file.block?.block === "code") ? fileLook(file, line.from) : null;
                     if (look !== null && look.change !== "same") {
                         classes.push(`lup-${look.change}`);
+                    }
+                    if (look !== null && file?.block != null) {
+                        // Its tokens, by its file's language, on the side of the file it's on.
+                        for (const token of tokensOf(file.block, look.change === "removed" ? "before" : "after", look.number)) {
+                            if (line.from + token.to <= line.to) {
+                                ranges.push(Decoration.mark({ class: token.classes }).range(line.from + token.from, line.from + token.to));
+                            }
+                        }
                     }
                     if (look !== null) {
                         classes.push("lup-code-row");

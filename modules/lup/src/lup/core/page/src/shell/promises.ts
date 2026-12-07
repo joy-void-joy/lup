@@ -27,6 +27,7 @@ import { beside, cursorFolds, type Beside } from "./margin";
 import { Dashboard, Laid, tabsOf, type Tab } from "./layout";
 import { Shell, type ShellState, type Tabbing } from "./shell";
 import { holding } from "./stack";
+import { tokensOf } from "./highlighted";
 import { arrived } from "./arrived";
 import { fromCore } from "./annotations";
 import { passed, said } from "./when";
@@ -603,6 +604,16 @@ scenario("What a view puts in as it answers again is marked as arrived, a view's
     view.dispatch({ changes: { from: view.state.doc.length, insert: added }, annotations: fromCore.of(true) });
     expect(arrivedLines()).toBe(added.split("\n").length);
     view.destroy();
+});
+
+scenario("A file's line is highlighted by the language its path names, on the side of the change it's on, and a file of no language known is drawn as it is", (by) => {
+    const name = by.any(fc.constantFrom("def", "class"));
+    const kept = `${name} x():\n    pass\n`;
+    const diff: Block = { block: "diff", id: "f", version: null, offers: [], reaches: null, sighted: null, standing: null, aside: [], home: null, beside: null, path: "a.py", before: { kind: "text", text: kept }, after: { kind: "text", text: `${kept}y = "z"\n` }, says: [], marks: [], context: 3, open: null };
+    const keyword = tokensOf(diff, "before", 1).find((each) => each.from === 0);
+    expect(keyword?.classes).toContain("tok-keyword");
+    expect(tokensOf(diff, "after", 3).some((each) => each.classes.includes("tok-string"))).toBe(true);
+    expect(tokensOf({ ...diff, path: "a.unknown" }, "after", 1)).toEqual([]);
 });
 
 test("Every modal the page draws is the window: no module but its own draws a panel, a dialog or an overlay", () => {
