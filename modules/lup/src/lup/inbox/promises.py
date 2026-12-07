@@ -1964,6 +1964,40 @@ class InboxPromises(Part):
         assert isinstance(probe, Accepted), probe
 
     @lup.scenario
+    async def a_pile_holding_nothing_takes_no_line(self, by: Testing) -> None:
+        """A pile holding nothing for the operator takes no line in the list of parties: one the operator makes and writes nothing in yet, or one whose concerns are all cleared, is set aside at its end with the ended agents, where it's still listed; something said in it brings it back."""
+        started = await by.started(project())
+        cleared_out = by.any(bool)
+        if cleared_out:
+            [agent] = await named(started, "builder")
+            friction = FrictionSaid(text="the keys lag", under="ideas")
+            await said(started, "friction", friction, agent)
+            done = await started.typed(["done", "@ideas"], Operator())
+            assert done.status == 0, done.error
+        else:
+            piling = {"repository": "harness", "path": "ideas"}
+            made = await started.run("inbox", "pile", piling, Operator())
+            assert isinstance(made, Accepted), made
+
+        def at_top(listed: Blocks) -> bool:
+            """Say whether the pile has a line of its own in `listed`."""
+            return any(
+                span.text == "@ideas" for each in folds(listed) for span in each.summary
+            )
+
+        listed = await viewed(started, "parties", PartiesOf(repository="harness"))
+        assert not at_top(listed)
+        [aside] = [each for each in folds(listed) if each.id == "ended"]
+        assert aside.open is not True
+        assert isinstance(aside.content, list)
+        line_of(Blocks.of(*aside.content), "@ideas")
+        pile = Pile(repository="harness", path="ideas")
+        telling = Commented[Reached](on=Reached(party=pile), words="group these")
+        told_it = await started.run("inbox", "comment_to", telling, Operator())
+        assert isinstance(told_it, Accepted), told_it
+        assert at_top(await viewed(started, "parties", PartiesOf(repository="harness")))
+
+    @lup.scenario
     async def an_agent_lup_never_ran_reads_ended(self, by: Testing) -> None:
         """An agent whose session lup's machine holds no record of, as one a conversion brings over from the second lup, reads ended and is set aside with the ended, whatever they said to the operator that's open, while an agent of a session the machine names reads as before; once the machine says it holds their session, taking it over or telling it stopped, they read as any agent does."""
         taking_over = by.any(bool)

@@ -501,20 +501,18 @@ def parties(
     Where no side is given, the project side's agents are set aside after the
     dev side's, in one fold of the `cleared` kind saying how many, closed, so
     the runs of a project's own dashboard never crowd the work on its code. An
-    agent ended with nothing open for the operator is set aside at the end, in
-    one fold of the same kind, closed, which a comment starting them again, or
-    something of theirs opening, brings them back out of.
+    agent who reads ended, with nothing open for the operator or never run by
+    lup, and a pile holding nothing (`empty`), are set aside at the end, in
+    one fold of the same kind saying how many of each, closed, which something
+    of theirs opening, or a comment starting an agent again, brings them back
+    out of. A pile set aside there takes no line of its own, and the picker
+    and a search still find it, as they do whatever a closed fold holds: so a
+    pile the operator made and wrote nothing in yet is one key away.
     """
     top = inbox.top() if among is None else among
     shown = [each for each in top if side is None or side_of(each) == side]
     apart = [each for each in shown if side is None and side_of(each) == "project"]
-    gone = [
-        each
-        for each in shown
-        if each not in apart
-        and isinstance(each, AgentRecord)
-        and inbox.state(each, shows.holding) == "ended"
-    ]
+    gone = [each for each in shown if each not in apart and aside(inbox, each, shows)]
     live = [
         party_fold(inbox, each, shows)
         for each in shown
@@ -526,13 +524,41 @@ def parties(
         summary=[Span(text=f"project side: {len(apart)}", tone="muted")],
         content=[party_fold(inbox, each, shows) for each in apart],
     )
+    agents = sum(isinstance(each, AgentRecord) for each in gone)
+    counts = [
+        f"ended: {agents}" if agents else "",
+        f"empty: {len(gone) - agents}" if len(gone) > agents else "",
+    ]
     ended = Fold(
         id="ended",
         kind="cleared",
-        summary=[Span(text=f"ended: {len(gone)}", tone="muted")],
+        summary=[Span(text=", ".join(each for each in counts if each), tone="muted")],
         content=[party_fold(inbox, each, shows) for each in gone],
     )
     return Blocks.of(*live, *([project] if apart else []), *([ended] if gone else []))
+
+
+def aside(inbox: Inbox, party: PartyRecord, shows: Shows) -> bool:
+    """Say whether `party`'s line is set aside at the end of the list of parties: an agent who reads ended, or a pile holding nothing (`empty`)."""
+    match party:
+        case AgentRecord():
+            return inbox.state(party, shows.holding) == "ended"
+        case PileRecord():
+            return empty(inbox, party)
+        case _:
+            return False
+
+
+def empty(inbox: Inbox, pile: PileRecord) -> bool:
+    """Say whether `pile` holds nothing for the operator: every concern it holds cleared or declined, everything said to it cleared, and each party under it a pile as empty."""
+    return (
+        all(settled(inbox, each) for each in inbox.holding(pile))
+        and all(inbox.is_cleared(each) for each in inbox.involving(pile))
+        and all(
+            isinstance(each, PileRecord) and empty(inbox, each)
+            for each in inbox.beneath(pile)
+        )
+    )
 
 
 def settled(inbox: Inbox, concern: Concern) -> bool:
