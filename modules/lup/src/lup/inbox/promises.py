@@ -1964,6 +1964,41 @@ class InboxPromises(Part):
         assert isinstance(probe, Accepted), probe
 
     @lup.scenario
+    async def an_agent_lup_never_ran_reads_ended(self, by: Testing) -> None:
+        """An agent whose session lup's machine holds no record of, as one a conversion brings over from the second lup, reads ended and is set aside with the ended, whatever they said to the operator that's open, while an agent of a session the machine names reads as before; once the machine says it holds their session, taking it over or telling it stopped, they read as any agent does."""
+        taking_over = by.any(bool)
+        with TemporaryDirectory() as directory:
+            ledger = Path(directory) / "ledger.sqlite3"
+            started = await by.started(ledger_project(ledger))
+            second_ledger(ledger)
+            converting = Converting(
+                ledger=ledger, named=SECOND_REPOSITORY, repository="harness"
+            )
+            converted = await started.run("inbox", "convert", converting, Operator())
+            assert isinstance(converted, Accepted), converted
+        [ours] = await named(started, "ours")
+        await said(started, "note", NoteSaid(remark="mine"), ours)
+        planner = Agent.of("s-plan")
+        listed = await viewed(started, "parties", PartiesOf(repository="harness"))
+        assert ours in [each.reaches for each in folds(listed)]
+        assert planner not in [each.reaches for each in folds(listed)]
+        [aside] = [each for each in folds(listed) if each.id == "ended"]
+        assert isinstance(aside.content, list)
+        assert planner in [each.reaches for each in folds(Blocks.of(*aside.content))]
+        assert await stands(started, "@ours") == "agent-waiting"
+        assert await stands(started, f"agent {planner.id}") == "agent-ended"
+        if taking_over:
+            # As the machine names an agent of the second lup's whose
+            # conversation it takes over.
+            naming = Naming(repository="harness", agent=planner, name="planner")
+            await started.serve("agent_named", naming, Machine())
+        else:
+            gone = Gone(repository="harness", sessions=[planner.session])
+            await started.serve("sessions_gone", gone, Machine())
+        called = "@planner" if taking_over else f"agent {planner.id}"
+        assert await stands(started, called) == "agent-waiting"
+
+    @lup.scenario
     async def a_later_conversion_brings_what_came_since(self, by: Testing) -> None:
         """Run again once the second lup has gone on, a conversion brings what came since and nothing twice: each thread not brought yet, under the concern it's under, and, in a concern brought before, the words filed, bodies written and marks said since, words said alike an earlier one among them, none of it news; a run after brings nothing."""
         with TemporaryDirectory() as directory:

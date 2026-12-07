@@ -512,12 +512,18 @@ class Inboxes(Part):
 
     @lup.service
     async def sessions_gone(self, given: Gone, by: Machine) -> None:
-        """Say sessions stopped under their agents, as a room or a holder going away stops one: each of their agents with a turn under way, or holding on a wait, reads interrupted until the operator clears them or they start again (`Inbox.stopped_under`)."""
+        """Say sessions stopped under their agents, as a room or a holder going away stops one: each of their agents with a turn under way, or holding on a wait, reads interrupted until the operator clears them or they start again (`Inbox.stopped_under`).
+
+        The machine holds each of them, as it tells of every session it holds
+        at its first look after it starts: each of their agents is said to be
+        held by it (`Inbox.host`).
+        """
         del by
         inbox = self.inbox(given.repository)
         with inbox.database.writing():
             for agent in inbox.agents():
                 if agent.session in given.sessions:
+                    inbox.host(agent)
                     inbox.stopped_under(agent, self.holding)
 
     # What modules say, in their own kinds of item

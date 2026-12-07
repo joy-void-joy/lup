@@ -48,6 +48,7 @@ from lup.inbox.records import (
     Felt,
     Filed,
     Friction,
+    Hosted,
     In,
     Interrupted,
     Item,
@@ -158,6 +159,8 @@ class Worked(MutableModel):
     writes: int = -1
     waiting: list[Item | Concern] | None = None
     new: list[Item] | None = None
+    hosted: list[str] | None = None
+    """The sessions lup's machine holds, by lup's id for each (`Inbox.hosted`)."""
 
     def current(self, writes: int) -> Worked:
         """Return itself, forgetting what it kept where the store has taken a write since: its answers worked out at `writes` from then on."""
@@ -165,6 +168,7 @@ class Worked(MutableModel):
             self.writes = writes
             self.waiting = None
             self.new = None
+            self.hosted = None
         return self
 
 
@@ -244,6 +248,28 @@ class Inbox(Model, arbitrary_types_allowed=True):
         )
 
     def agent(
+        self,
+        agent: Agent,
+        name: str | None = None,
+        spawner: AgentRecord | None = None,
+        room: str | None = None,
+        *,
+        free: bool = False,
+        hosted: bool = True,
+    ) -> AgentRecord:
+        """Return the record of `agent`, as `recorded` finds or makes it, saying lup's machine holds their session (`host`) unless `hosted` says otherwise.
+
+        An agent lup knows through its doors, by their own act or by what the
+        machine says of them, is one whose session the machine holds: only a
+        conversion, bringing over an agent of the second lup's, says nothing
+        of it.
+        """
+        record = self.recorded(agent, name, spawner, room, free=free)
+        if hosted:
+            self.host(record)
+        return record
+
+    def recorded(
         self,
         agent: Agent,
         name: str | None = None,
@@ -364,6 +390,31 @@ class Inbox(Model, arbitrary_types_allowed=True):
             return found
         return self.pile(path, by)
 
+    def host(self, agent: AgentRecord) -> None:
+        """Say lup's machine holds `agent`'s session, where nothing has said so of them yet (`hosted`)."""
+        if not self.database.drawn_to(agent.key, Hosted):
+            self.edge(Hosted, agent, None, None)
+
+    def hosted(self, agent: AgentRecord) -> bool:
+        """Say whether lup's machine holds `agent`'s session, running or ended: an agent of it was known through lup's doors (`agent`), or the machine said it stopped (`Inboxes.sessions_gone`), as it says of every session it holds at its first look after it starts.
+
+        Never one a conversion alone brought over from the second lup, which
+        lup never ran.
+        """
+        worked = self.worked.current(self.database.writes)
+        if worked.hosted is None:
+            worked.hosted = sorted(
+                {
+                    found.session
+                    for each in self.database.drawn_of(Hosted)
+                    if each.repository == self.repository
+                    and isinstance(
+                        found := self.database.found(each.target), AgentRecord
+                    )
+                }
+            )
+        return agent.session in worked.hosted
+
     def ended(self, agent: AgentRecord) -> bool:
         """Say whether `agent` has ended: their latest `Ended` or `Started` is an `Ended`."""
         marks = [
@@ -481,11 +532,20 @@ class Inbox(Model, arbitrary_types_allowed=True):
         ]
 
     def state(self, agent: AgentRecord, holding: list[int]) -> AgentState:
-        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): interrupted, their session stopped under them and not cleared since, whatever they were doing; at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle."""
+        """Say how `agent` stands, `holding` the keys of the agents holding on the operator (an `ask` they wait on, a `wait_inbox`): interrupted, their session stopped under them and not cleared since, whatever they were doing; at work, a turn under way; waiting on the operator, holding on them or with something said to them still open; ended, their session stopped; else idle.
+
+        Ended, they wait on the operator while something they said to them is
+        open only where lup's machine holds their session (`hosted`): one it
+        never ran, as one a conversion brought over from the second lup and
+        ended, reads ended whatever of theirs is open, until the machine takes
+        their session over. Every other agent is known through lup's doors, so
+        the machine holds theirs, and an agent who ends here ends through them.
+        """
         if self.interrupted(agent):
             return "interrupted"
         if self.ended(agent):
-            return "waiting" if self.open_for_operator(agent) else "ended"
+            opens = self.hosted(agent) and bool(self.open_for_operator(agent))
+            return "waiting" if opens else "ended"
         if agent.key in holding:
             return "waiting"
         if self.at_work(agent):
