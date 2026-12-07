@@ -11,7 +11,7 @@ import { expect, test } from "vitest";
 import type { Block, Blocks, Diff, Fold, Layout, Line, Markdown, Offer, Viewing } from "../generated/read";
 import { every, foldKind, nodeAt, offsetOf, ownLines, section, textOf, type Node } from "../document/tree";
 import { blocks, fold } from "../testing/blocks";
-import { press } from "../testing/keys";
+import { press, searched } from "../testing/keys";
 import { Memory, looks } from "../testing/memory";
 import { law, scenario, type Machine } from "../testing/promise";
 import { quotedIn } from "./comments";
@@ -1214,6 +1214,54 @@ scenario("]a goes to the next block waiting on the operator, opening the fold ov
         expect(opened.isOpen(opened.document.node("root/f") ?? opened.document.root)).toBe(true);
         await press(opened, ["[", "a"]);
         expect(opened.state().said).toContain("no thing waiting on you before");
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("/ finds what a closed fold holds and opens each fold over it, n going on to the next match and opening its own, while the folds a match isn't in stay closed", async (by) => {
+    const query = by.any(fc.constantFrom("needle", "need"));
+    const first: Fold = { ...foldOf("f", [lineOf("x", "said once: the needle")]), open: false };
+    const inner: Fold = { ...foldOf("h", [lineOf("y", "a needle again")]), open: false };
+    const second: Fold = { ...foldOf("g", [lineOf("z", "nothing here"), inner]), open: false };
+    const { shell: opened, parent } = shellOn([lineOf("top", "the top"), first, second, lineOf("end", "the end")]);
+    const at = (): string => nodeAt(opened.document.root, opened.view.state.selection.main.head).key;
+    const open = (key: string): boolean => opened.isOpen(opened.document.node(key) ?? opened.document.root);
+    try {
+        opened.go(0);
+        await searched(opened, query);
+        expect(at()).toBe("root/f/x");
+        expect([open("root/f"), open("root/g"), open("root/g/h")]).toEqual([true, false, false]);
+        await press(opened, ["n"]);
+        expect(at()).toBe("root/g/h/y");
+        expect([open("root/f"), open("root/g"), open("root/g/h")]).toEqual([true, true, true]);
+    } finally {
+        opened.destroy();
+        parent.remove();
+    }
+});
+
+scenario("A fold its view opens stays open as the view answers again without saying so, until the operator closes it or the view says it's closed", async (by) => {
+    const words = by.any(fc.constantFrom("asked", "said"));
+    const told = (open: boolean | null): Fold => ({ ...foldOf("c", [lineOf("in", words)]), open });
+    const { shell: opened, memory, parent } = shellOn([told(true)]);
+    const open = (): boolean => opened.isOpen(opened.document.node("root/c") ?? opened.document.root);
+    try {
+        expect(open()).toBe(true);
+        memory.set(root, answer([told(null)]));
+        expect(open()).toBe(true);
+        memory.set(root, answer([told(false)]));
+        expect(open()).toBe(false);
+        memory.set(root, answer([told(null)]));
+        expect(open()).toBe(false);
+        memory.set(root, answer([told(true)]));
+        opened.go(0);
+        await press(opened, ["z", "c"]);
+        memory.set(root, answer([told(null)]));
+        expect(open()).toBe(false);
+        memory.set(root, answer([told(true)]));
+        expect(open()).toBe(false);
     } finally {
         opened.destroy();
         parent.remove();
